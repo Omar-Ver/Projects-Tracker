@@ -1,0 +1,294 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw } from 'lucide-react'
+import { api, qs } from '../api'
+import { useSystem, useToast } from '../context'
+import { fmtDate, money } from '../format'
+import { Field, PageHeader, useDebounced } from '../components/ui'
+
+const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '' }
+
+// One-click demo presets (mirror the seeded data so the duplicate rules can be tried instantly).
+const PRESETS = [
+  { key: 'valid', label: 'Valid candidate', tone: 'emerald',
+    data: { fullName: 'Aisha Khan', email: 'aisha.khan@example.com', phone: '+1 (555) 321-7788', role: 'Senior Java Developer', experienceYears: 7, skills: 'Java, Spring Boot, AWS, Kafka', monthlySalary: 6900 } },
+  { key: 'dup', label: 'Duplicate (active employee)', tone: 'amber',
+    data: { fullName: 'Sarah M. Duplicate', email: ' Sarah.Mitchell@Example.com ', phone: '+1 555 010 1001', role: 'Senior Java Developer', experienceYears: 9, skills: 'Java, Spring', monthlySalary: 7000 } },
+  { key: 'resigned', label: 'Phone of a resigned employee', tone: 'rose',
+    data: { fullName: 'Mike Brownson', email: 'mike.brownson@example.com', phone: '+1-555-010-6006', role: 'Business Analyst', experienceYears: 6, skills: 'BPMN, SQL', monthlySalary: 5000 } },
+]
+
+export default function AddCandidate() {
+  const toast = useToast()
+  const navigate = useNavigate()
+  const { date, refresh } = useSystem()
+  const [params] = useSearchParams()
+  const [form, setForm] = useState(EMPTY)
+  const [autoId, setAutoId] = useState(true)
+  const [conflicts, setConflicts] = useState({})
+  const [serverErrors, setServerErrors] = useState({})
+  const [checking, setChecking] = useState(false)
+  const [options, setOptions] = useState([])
+  const [allocMode, setAllocMode] = useState(params.get('vacancy') ? 'vacancy' : 'line')
+  const [poNumber, setPoNumber] = useState('')
+  const [lineItemId, setLineItemId] = useState('')
+  const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
+  const [parsed, setParsed] = useState(null)
+  const [parsing, setParsing] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const fileRef = useRef()
+
+  // defaults: next Employee ID, hire date = system date, allocation options
+  const loadNextId = () => api.get('/api/employees/next-id').then((r) => setForm((f) => ({ ...f, employeeId: r.employeeId }))).catch(() => {})
+  useEffect(() => { if (autoId) loadNextId() }, [autoId])
+  useEffect(() => { if (date && !form.hireDate) setForm((f) => ({ ...f, hireDate: date.systemDate })) }, [date]) // eslint-disable-line
+  useEffect(() => { api.get('/api/allocation-options').then(setOptions).catch(() => {}) }, [])
+
+  // ---- real-time duplicate check (debounced) on Employee ID, email, phone
+  const checkInput = useMemo(() => ({ employeeId: form.employeeId, email: form.email, phone: form.phone }),
+    [form.employeeId, form.email, form.phone])
+  const key = useDebounced(checkInput, 400)
+  useEffect(() => {
+    if (!key.employeeId && !key.email && !key.phone) { setConflicts({}); return }
+    let cancel = false
+    setChecking(true)
+    api.get('/api/employees/check-unique' + qs(key))
+      .then((r) => !cancel && setConflicts(r.conflicts || {}))
+      .catch(() => {})
+      .finally(() => !cancel && setChecking(false))
+    return () => { cancel = true }
+  }, [key])
+
+  const lineOptions = options.filter((o) => o.type === 'LINE_ITEM')
+  const vacancyOptions = options.filter((o) => o.type === 'VACANCY')
+  const poNumbers = [...new Set(lineOptions.map((o) => o.poNumber))]
+  const selected = allocMode === 'vacancy'
+    ? vacancyOptions.find((o) => String(o.vacancyId) === String(vacancyId))
+    : lineOptions.find((o) => String(o.lineItemId) === String(lineItemId))
+
+  const set = (k) => (e) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }))
+    setServerErrors((s) => ({ ...s, [k]: undefined }))
+  }
+
+  const errorFor = (k) => conflicts[k] || serverErrors[k]
+  const required = ['employeeId', 'fullName', 'email', 'phone', 'role', 'hireDate']
+  const missing = required.filter((k) => !String(form[k] || '').trim())
+  const allocationMissing = !selected
+  const hasConflicts = Object.keys(conflicts).length > 0
+  const canSubmit = !missing.length && !allocationMissing && !hasConflicts && !checking && !submitting
+
+  // ---- resume upload
+  const handleFile = async (file) => {
+    if (!file) return
+    if (!/\.(pdf|docx|txt)$/i.test(file.name)) { toast.error('Unsupported file', 'Upload a PDF, DOCX or TXT resume.'); return }
+    setParsing(true)
+    try {
+      const r = await api.upload('/api/resumes/parse', file)
+      applyParsed(r)
+      if (Object.keys(r.conflicts || {}).length) toast.warning('Possible duplicate detected', Object.values(r.conflicts)[0])
+      else toast.success('Resume parsed', `${r.fullName || 'Candidate'} — review the pre-filled fields before saving.`)
+    } catch (e) {
+      toast.error('Could not parse resume', e.message)
+    } finally { setParsing(false) }
+  }
+
+  const applyParsed = (r) => {
+    setParsed({ fileName: r.fileName, skills: r.skills || [], warnings: r.warnings || [], preview: r.textPreview })
+    setForm((f) => ({
+      ...f,
+      fullName: r.fullName || f.fullName, email: r.email || f.email, phone: r.phone || f.phone, role: r.role || f.role,
+      experienceYears: r.experienceYears ?? f.experienceYears, skills: (r.skills || []).join(', ') || f.skills,
+    }))
+    setConflicts(r.conflicts || {})
+    setServerErrors({})
+  }
+
+  const applyPreset = (p) => {
+    applyParsed({ fileName: `${p.label} (test preset)`, ...p.data, skills: p.data.skills.split(', '), warnings: [] })
+    setForm((f) => ({ ...f, monthlySalary: p.data.monthlySalary }))
+    // pick a sensible allocation so the only blocker left is the duplicate rule
+    const match = lineOptions.find((o) => o.description === p.data.role) || lineOptions[0]
+    if (match && allocMode === 'line' && !lineItemId) { setPoNumber(match.poNumber); setLineItemId(String(match.lineItemId)) }
+  }
+
+  const reset = () => {
+    setForm({ ...EMPTY, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({})
+    if (autoId) loadNextId()
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    if (allocationMissing) { setServerErrors((s) => ({ ...s, allocation: 'Select a PO Number and Line Item (or an open vacant position).' })); toast.error('PO allocation required', 'Every hire must be linked to a PO line item.'); return }
+    setSubmitting(true)
+    try {
+      const body = {
+        ...form,
+        employeeId: form.employeeId.trim(),
+        autoGenerateId: autoId,
+        monthlySalary: form.monthlySalary === '' ? null : Number(form.monthlySalary),
+        experienceYears: form.experienceYears === '' ? null : Number(form.experienceYears),
+        lineItemId: allocMode === 'line' ? Number(lineItemId) : null,
+        vacancyId: allocMode === 'vacancy' ? Number(vacancyId) : null,
+      }
+      const created = await api.post('/api/employees', body)
+      toast.success('Employee onboarded', `${created.employeeId} · ${created.fullName} assigned to ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}`)
+      if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position #${vacancyId} is now closed.`)
+      refresh()
+      navigate(`/employees/${created.id}`)
+    } catch (err) {
+      setServerErrors(err.fieldErrors || {})
+      toast.error(err.status === 409 ? 'Duplicate detected' : 'Could not save', Object.values(err.fieldErrors || {})[0] || err.message)
+    } finally { setSubmitting(false) }
+  }
+
+  return (
+    <div>
+      <PageHeader title="Add Candidate / Resume Upload" subtitle="Manual entry or drag-and-drop a resume. Employee ID, email and phone must be unique across all employees — including resigned ones." />
+
+      <div className="grid gap-6 lg:grid-cols-5">
+        {/* Left column: resume + presets */}
+        <div className="space-y-6 lg:col-span-2">
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFile(e.dataTransfer.files[0]) }}
+            onClick={() => fileRef.current?.click()}
+            className={`card flex cursor-pointer flex-col items-center justify-center border-2 border-dashed p-8 text-center transition ${
+              dragOver ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-slate-300 hover:border-indigo-400 dark:border-slate-700'
+            }`}
+            role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && fileRef.current?.click()}
+          >
+            <input ref={fileRef} type="file" accept=".pdf,.docx,.txt" className="hidden" onChange={(e) => { handleFile(e.target.files[0]); e.target.value = '' }} />
+            {parsing ? <Loader2 className="h-10 w-10 animate-spin text-indigo-500" /> : <UploadCloud className="h-10 w-10 text-indigo-500" />}
+            <p className="mt-3 font-semibold">{parsing ? 'Parsing resume…' : 'Drop a resume here'}</p>
+            <p className="mt-1 text-sm text-slate-500">PDF, DOCX or TXT · max 10 MB · or click to browse</p>
+            <p className="mt-3 text-xs text-slate-400">Extracts name, email, phone, role, experience and skills, then checks for duplicates immediately.</p>
+          </div>
+
+          {parsed && (
+            <div className="card p-5">
+              <p className="flex items-center gap-2 text-sm font-semibold"><FileText className="h-4 w-4 text-indigo-500" />{parsed.fileName}</p>
+              {parsed.skills.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {parsed.skills.map((s) => <span key={s} className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{s}</span>)}
+                </div>
+              )}
+              {parsed.warnings.map((w) => <p key={w} className="mt-2 flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{w}</p>)}
+            </div>
+          )}
+
+          <div className="card p-5">
+            <p className="flex items-center gap-2 text-sm font-semibold"><Wand2 className="h-4 w-4 text-indigo-500" />Test presets</p>
+            <p className="mt-1 text-xs text-slate-500">Simulate a parsed resume to try the anti-duplication rules.</p>
+            <div className="mt-3 grid gap-2">
+              {PRESETS.map((p) => (
+                <button key={p.key} type="button" onClick={() => applyPreset(p)}
+                  className={`btn-secondary justify-start text-left ${p.tone === 'emerald' ? 'hover:border-emerald-400' : p.tone === 'amber' ? 'hover:border-amber-400' : 'hover:border-rose-400'}`}>
+                  <Sparkles className={`h-4 w-4 ${p.tone === 'emerald' ? 'text-emerald-500' : p.tone === 'amber' ? 'text-amber-500' : 'text-rose-500'}`} />{p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Right column: form */}
+        <form onSubmit={submit} className="card p-5 lg:col-span-3" noValidate>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-semibold">Candidate details</h2>
+            <div className="flex items-center gap-3">
+              <ValidationPill checking={checking} conflicts={conflicts} />
+              <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={reset}><RefreshCw className="h-3.5 w-3.5" />Reset</button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Employee ID" required error={errorFor('employeeId')} className="sm:col-span-2">
+              <div className="flex gap-2">
+                <input className={`input font-mono ${errorFor('employeeId') ? 'input-error' : ''}`} value={form.employeeId}
+                  disabled={autoId} onChange={set('employeeId')} placeholder="EMP-1042" />
+                <label className="flex shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm dark:border-slate-700">
+                  <input type="checkbox" checked={autoId} onChange={(e) => setAutoId(e.target.checked)} className="accent-indigo-600" />
+                  Auto-generate
+                </label>
+              </div>
+            </Field>
+            <Field label="Full name" required error={errorFor('fullName')}><input className={`input ${errorFor('fullName') ? 'input-error' : ''}`} value={form.fullName} onChange={set('fullName')} /></Field>
+            <Field label="Role" required error={errorFor('role')}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Senior Java Developer" /></Field>
+            <Field label="Email address" required error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
+            <Field label="Phone number" required error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
+            <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate} onChange={set('hireDate')} /></Field>
+            <Field label="Monthly compensation" hint="Internal cost (billing rate comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
+            <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} /></Field>
+            <Field label="Skills"><input className="input" value={form.skills} onChange={set('skills')} placeholder="Comma separated" /></Field>
+          </div>
+
+          {/* Mandatory PO allocation */}
+          <div className={`mt-6 rounded-xl border p-4 ${errorFor('allocation') ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-500/5' : 'border-slate-200 dark:border-slate-800'}`}>
+            <p className="flex items-center gap-2 text-sm font-semibold"><Briefcase className="h-4 w-4 text-indigo-500" />PO allocation <span className="text-rose-500">*</span></p>
+            <div className="mt-3 flex gap-2">
+              {[['line', `Active PO line item (${lineOptions.length})`], ['vacancy', `Open vacant position (${vacancyOptions.length})`]].map(([k, l]) => (
+                <button type="button" key={k} onClick={() => { setAllocMode(k); setServerErrors((s) => ({ ...s, allocation: undefined })) }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${allocMode === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{l}</button>
+              ))}
+            </div>
+            {allocMode === 'line' ? (
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="PO number" required>
+                  <select className="input" value={poNumber} onChange={(e) => { setPoNumber(e.target.value); setLineItemId('') }}>
+                    <option value="">Select PO…</option>
+                    {poNumbers.map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </Field>
+                <Field label="PO line item" required>
+                  <select className="input" value={lineItemId} disabled={!poNumber} onChange={(e) => setLineItemId(e.target.value)}>
+                    <option value="">Select line item…</option>
+                    {lineOptions.filter((o) => o.poNumber === poNumber).map((o) => (
+                      <option key={o.lineItemId} value={o.lineItemId}>L{o.lineNumber} · {o.description} ({o.availableSlots} free)</option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+            ) : (
+              <Field label="Vacant position" required className="mt-3">
+                <select className="input" value={vacancyId} onChange={(e) => setVacancyId(e.target.value)}>
+                  <option value="">Select an open vacancy…</option>
+                  {vacancyOptions.map((o) => (
+                    <option key={o.vacancyId} value={o.vacancyId}>#{o.vacancyId} · {o.poNumber} L{o.lineNumber} {o.description}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''} · from {fmtDate(o.availableFrom)}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {selected && (
+              <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
+                Billing <b>{money(selected.monthlyRate, selected.currency)}/mo</b> on <b>{selected.poNumber}</b> line <b>{selected.lineNumber}</b> · {selected.projectName}
+                {selected.type === 'VACANCY' && <> · fills vacancy #{selected.vacancyId}</>}
+              </p>
+            )}
+            {errorFor('allocation') && <p className="mt-2 text-xs font-medium text-rose-600">{errorFor('allocation')}</p>}
+            {!lineOptions.length && !vacancyOptions.length && <p className="mt-2 text-xs text-amber-600">No free PO slots or open vacancies. Create a PO or add a line item on the dashboard first.</p>}
+          </div>
+
+          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+            {!canSubmit && !submitting && (
+              <p className="text-xs text-slate-500">
+                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.join(', ')}` : allocationMissing ? 'Select a PO number and line item.' : checking ? 'Checking for duplicates…' : ''}
+              </p>
+            )}
+            <button type="submit" className="btn-primary" disabled={!canSubmit}>
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Onboard employee
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+function ValidationPill({ checking, conflicts }) {
+  const n = Object.keys(conflicts).length
+  if (checking) return <span className="flex items-center gap-1.5 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Checking…</span>
+  if (n) return <span className="flex items-center gap-1.5 text-xs font-semibold text-rose-600"><ShieldAlert className="h-3.5 w-3.5" />{n} conflict{n > 1 ? 's' : ''}</span>
+  return <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><ShieldCheck className="h-3.5 w-3.5" />No duplicates</span>
+}

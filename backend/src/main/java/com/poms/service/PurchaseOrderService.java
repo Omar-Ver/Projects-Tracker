@@ -1,0 +1,326 @@
+package com.poms.service;
+
+import com.poms.common.ApiException;
+import com.poms.domain.*;
+import com.poms.repository.*;
+import com.poms.web.dto.PoDtos.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+public class PurchaseOrderService {
+
+    private final ProjectRepository projects;
+    private final PurchaseOrderRepository orders;
+    private final PoLineItemRepository lineItems;
+    private final PoAssignmentRepository assignments;
+    private final VacantPositionRepository vacancies;
+    private final InvoiceRepository invoices;
+    private final SettingsService settings;
+    private final AuditService audit;
+
+    public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
+                                PoAssignmentRepository assignments, VacantPositionRepository vacancies,
+                                InvoiceRepository invoices, SettingsService settings, AuditService audit) {
+        this.projects = projects; this.orders = orders; this.lineItems = lineItems;
+        this.assignments = assignments; this.vacancies = vacancies;
+        this.invoices = invoices; this.settings = settings; this.audit = audit;
+    }
+
+    // ------------------------------------------------------------------ slot accounting
+
+    /**
+     * Per line item: how many of its headcount slots are taken.
+     * occupied = active assignments + open vacancies, except that an employee who is leaving and
+     * already has an OPEN replacement vacancy counts once (the vacancy represents their slot).
+     */
+    public record SlotUsage(long active, long openVacancies, long occupied) {}
+
+    @Transactional(readOnly = true)
+    public Map<Long, SlotUsage> slotUsage() {
+        List<VacantPosition> open = vacancies.findAllWithDetails().stream()
+                .filter(v -> v.getStatus() == VacancyStatus.OPEN).toList();
+        Set<Long> leaversWithOpenVacancy = open.stream().filter(v -> v.getVacatedBy() != null)
+                .map(v -> v.getVacatedBy().getId()).collect(Collectors.toSet());
+        Map<Long, long[]> acc = new HashMap<>(); // [active, vacancies, occupied]
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (!a.isActive()) continue;
+            long[] c = acc.computeIfAbsent(a.getLineItem().getId(), k -> new long[3]);
+            c[0]++;
+            if (!leaversWithOpenVacancy.contains(a.getEmployee().getId())) c[2]++;
+        }
+        for (VacantPosition v : open) {
+            long[] c = acc.computeIfAbsent(v.getLineItem().getId(), k -> new long[3]);
+            c[1]++; c[2]++;
+        }
+        Map<Long, SlotUsage> out = new HashMap<>();
+        acc.forEach((k, c) -> out.put(k, new SlotUsage(c[0], c[1], c[2])));
+        return out;
+    }
+
+    public static long available(PoLineItem li, Map<Long, SlotUsage> usage) {
+        SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
+        return Math.max(0, li.getHeadcount() - u.occupied());
+    }
+
+    // ------------------------------------------------------------------ projects
+
+    @Transactional(readOnly = true)
+    public List<ProjectDto> listProjects() {
+        Map<Long, Long> poCounts = orders.findAll().stream()
+                .collect(Collectors.groupingBy(p -> p.getProject().getId(), Collectors.counting()));
+        return projects.findAll().stream()
+                .sorted(Comparator.comparing(Project::getName))
+                .map(p -> new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(),
+                        poCounts.getOrDefault(p.getId(), 0L).intValue()))
+                .toList();
+    }
+
+    @Transactional
+    public ProjectDto createProject(ProjectRequest req) {
+        if (projects.existsByNameIgnoreCase(req.name().trim()))
+            throw ApiException.conflict("Project already exists.", Map.of("name", "A project with this name already exists."));
+        Project p = projects.save(new Project(req.name().trim(), req.clientName(), req.description()));
+        audit.record("PROJECT_CREATED", "Project", p.getName(), req.clientName());
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0);
+    }
+
+    @Transactional
+    public ProjectDto updateProject(Long id, ProjectRequest req) {
+        Project p = projects.findById(id).orElseThrow(() -> ApiException.notFound("Project " + id + " not found."));
+        String name = req.name().trim();
+        if (projects.existsByNameIgnoreCaseAndIdNot(name, id))
+            throw ApiException.conflict("Project already exists.", Map.of("name", "Another project is already called " + name + "."));
+        String before = p.getName();
+        p.setName(name);
+        p.setClientName(blankToNull(req.clientName()));
+        p.setDescription(blankToNull(req.description()));
+        audit.record("PROJECT_UPDATED", "Project", name, before.equals(name) ? null : "renamed from " + before);
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id));
+    }
+
+    /** A project can only be deleted while it has no purchase orders. */
+    @Transactional
+    public void deleteProject(Long id) {
+        Project p = projects.findById(id).orElseThrow(() -> ApiException.notFound("Project " + id + " not found."));
+        long pos = orders.countByProjectId(id);
+        if (pos > 0)
+            throw ApiException.rule("Project " + p.getName() + " still has " + pos + " purchase order(s). Delete or move them to another project first.");
+        projects.delete(p);
+        audit.record("PROJECT_DELETED", "Project", p.getName(), null);
+    }
+
+    // ------------------------------------------------------------------ purchase orders
+
+    @Transactional(readOnly = true)
+    public List<PurchaseOrderDto> listOrders() {
+        Map<Long, SlotUsage> usage = slotUsage();
+        return orders.findAllWithDetails().stream().map(po -> toDto(po, usage)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PurchaseOrderDto getOrder(Long id) {
+        return toDto(find(id), slotUsage());
+    }
+
+    @Transactional
+    public PurchaseOrderDto createOrder(PurchaseOrderRequest req) {
+        String number = req.poNumber().trim().toUpperCase(Locale.ROOT);
+        if (orders.existsByPoNumberIgnoreCase(number))
+            throw ApiException.conflict("PO number already exists.", Map.of("poNumber", "PO " + number + " already exists."));
+        if (req.endDate().isBefore(req.startDate()))
+            throw ApiException.rule("Invalid PO period.", Map.of("endDate", "End date must be on or after the start date."));
+        Project project = projects.findById(req.projectId())
+                .orElseThrow(() -> ApiException.rule("Unknown project.", Map.of("projectId", "Project not found.")));
+
+        Set<String> seen = new HashSet<>();
+        for (LineItemRequest li : req.lineItems()) {
+            if (!seen.add(li.lineNumber().trim()))
+                throw ApiException.conflict("Duplicate line number.", Map.of("lineItems", "Line " + li.lineNumber() + " appears twice."));
+        }
+
+        PurchaseOrder po = new PurchaseOrder(number, project, req.startDate(), req.endDate(),
+                Normalizer.isBlank(req.currency()) ? settings.currency() : req.currency().toUpperCase(Locale.ROOT));
+        long months = Math.max(1, ChronoUnit.MONTHS.between(req.startDate().withDayOfMonth(1), req.endDate().withDayOfMonth(1)) + 1);
+        for (LineItemRequest li : req.lineItems()) po.addLineItem(newLine(li, months));
+        PurchaseOrderDto dto = toDto(orders.save(po), Map.of());
+        audit.record("PO_CREATED", "PurchaseOrder", number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
+        return dto;
+    }
+
+    @Transactional
+    public PurchaseOrderDto updateOrder(Long id, PurchaseOrderUpdateRequest req) {
+        PurchaseOrder po = find(id);
+        String number = req.poNumber().trim().toUpperCase(Locale.ROOT);
+        if (orders.existsByPoNumberIgnoreCaseAndIdNot(number, id))
+            throw ApiException.conflict("PO number already exists.", Map.of("poNumber", "PO " + number + " already exists."));
+        if (req.endDate().isBefore(req.startDate()))
+            throw ApiException.rule("Invalid PO period.", Map.of("endDate", "End date must be on or after the start date."));
+        Project project = projects.findById(req.projectId())
+                .orElseThrow(() -> ApiException.rule("Unknown project.", Map.of("projectId", "Project not found.")));
+        List<String> changes = new ArrayList<>();
+        if (!po.getPoNumber().equals(number)) changes.add("number " + po.getPoNumber() + " → " + number);
+        if (!po.getProject().getId().equals(project.getId())) changes.add("project → " + project.getName());
+        if (!po.getStartDate().equals(req.startDate()) || !po.getEndDate().equals(req.endDate()))
+            changes.add("period " + req.startDate() + " → " + req.endDate());
+        String currency = req.currency().toUpperCase(Locale.ROOT);
+        if (!po.getCurrency().equals(currency)) changes.add("currency → " + currency);
+        po.setPoNumber(number);
+        po.setProject(project);
+        po.setStartDate(req.startDate());
+        po.setEndDate(req.endDate());
+        po.setCurrency(currency);
+        orders.flush();
+        audit.record("PO_UPDATED", "PurchaseOrder", number, changes.isEmpty() ? "no changes" : String.join("; ", changes));
+        return toDto(po, slotUsage());
+    }
+
+    /**
+     * Deletes a PO created by mistake. Refused once anyone has ever been assigned to it or it has been
+     * invoiced: such a PO is part of the audit trail and should be closed instead.
+     */
+    @Transactional
+    public void deleteOrder(Long id) {
+        PurchaseOrder po = find(id);
+        long used = assignments.countByLineItemPurchaseOrderId(id);
+        if (used > 0)
+            throw ApiException.rule("PO " + po.getPoNumber() + " has " + used + " employee assignment(s) in its history, so it can't be deleted. Close it instead to keep the record.");
+        List<String> billed = invoices.findNumbersByPoNumber(po.getPoNumber());
+        if (!billed.isEmpty())
+            throw ApiException.rule("PO " + po.getPoNumber() + " appears on issued invoice(s) " + String.join(", ", billed) + ". Close it instead, or delete those invoices first.");
+        vacancies.deleteAll(vacancies.findByLineItemPurchaseOrderId(id));
+        orders.delete(po);
+        audit.record("PO_DELETED", "PurchaseOrder", po.getPoNumber(), po.getProject().getName() + ", value " + po.getTotalValue());
+    }
+
+    @Transactional
+    public PurchaseOrderDto updateLineItem(Long poId, Long lineId, LineItemUpdateRequest req) {
+        PurchaseOrder po = find(poId);
+        PoLineItem li = po.getLineItems().stream().filter(l -> l.getId().equals(lineId)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Line item " + lineId + " not found on PO " + po.getPoNumber() + "."));
+        String number = req.lineNumber().trim();
+        if (po.getLineItems().stream().anyMatch(l -> !l.getId().equals(lineId) && l.getLineNumber().equalsIgnoreCase(number)))
+            throw ApiException.conflict("Duplicate line number.", Map.of("lineNumber", "Line " + number + " already exists on this PO."));
+        SlotUsage u = slotUsage().getOrDefault(lineId, new SlotUsage(0, 0, 0));
+        if (req.headcount() < u.occupied())
+            throw ApiException.rule("Headcount too low.", Map.of("headcount",
+                    u.occupied() + " slot(s) are taken (employees and open vacancies), so headcount can't go below that."));
+        List<String> changes = new ArrayList<>();
+        boolean rateChanged = li.getMonthlyRate().compareTo(req.monthlyRate()) != 0;
+        if (rateChanged) changes.add("rate " + li.getMonthlyRate() + " → " + req.monthlyRate());
+        if (li.getHeadcount() != req.headcount()) changes.add("headcount " + li.getHeadcount() + " → " + req.headcount());
+        if (li.getAllocatedAmount().compareTo(req.allocatedAmount()) != 0) changes.add("budget " + li.getAllocatedAmount() + " → " + req.allocatedAmount());
+        li.setLineNumber(number);
+        li.setDescription(req.description().trim());
+        li.setMonthlyRate(req.monthlyRate());
+        li.setHeadcount(req.headcount());
+        li.setAllocatedAmount(req.allocatedAmount());
+        if (rateChanged && req.applyRateToCurrent()) {
+            List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
+            current.forEach(a -> a.setMonthlyRate(req.monthlyRate()));
+            vacancies.findByLineItemId(lineId).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN)
+                    .forEach(v -> v.setMonthlyRate(req.monthlyRate()));
+            changes.add("new rate applied to " + current.size() + " current employee(s)");
+        }
+        orders.flush();
+        audit.record("PO_LINE_UPDATED", "PurchaseOrder", po.getPoNumber() + " / line " + number,
+                changes.isEmpty() ? "details edited" : String.join("; ", changes));
+        return toDto(po, slotUsage());
+    }
+
+    @Transactional
+    public PurchaseOrderDto deleteLineItem(Long poId, Long lineId) {
+        PurchaseOrder po = find(poId);
+        PoLineItem li = po.getLineItems().stream().filter(l -> l.getId().equals(lineId)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Line item " + lineId + " not found on PO " + po.getPoNumber() + "."));
+        if (assignments.countByLineItemId(lineId) > 0 || vacancies.countByLineItemId(lineId) > 0)
+            throw ApiException.rule("Line " + li.getLineNumber() + " has employee or vacancy history, so it can't be deleted. Reduce its headcount or close the PO instead.");
+        if (po.getLineItems().size() == 1)
+            throw ApiException.rule("A PO needs at least one line item. Delete the whole PO instead.");
+        po.getLineItems().remove(li);
+        orders.flush();
+        audit.record("PO_LINE_DELETED", "PurchaseOrder", po.getPoNumber() + " / line " + li.getLineNumber(), li.getDescription());
+        return toDto(po, slotUsage());
+    }
+
+    @Transactional
+    public PurchaseOrderDto addLineItem(Long poId, LineItemRequest req) {
+        PurchaseOrder po = find(poId);
+        if (po.getLineItems().stream().anyMatch(l -> l.getLineNumber().equalsIgnoreCase(req.lineNumber().trim())))
+            throw ApiException.conflict("Duplicate line number.", Map.of("lineNumber", "Line " + req.lineNumber() + " already exists on this PO."));
+        long months = Math.max(1, ChronoUnit.MONTHS.between(po.getStartDate().withDayOfMonth(1), po.getEndDate().withDayOfMonth(1)) + 1);
+        po.addLineItem(newLine(req, months));
+        orders.saveAndFlush(po);
+        audit.record("PO_LINE_ADDED", "PurchaseOrder", po.getPoNumber() + " / line " + req.lineNumber().trim(), req.description());
+        return toDto(po, slotUsage());
+    }
+
+    @Transactional
+    public PurchaseOrderDto setStatus(Long poId, String status) {
+        PurchaseOrder po = find(poId);
+        try {
+            po.setStatus(PoStatus.valueOf(status.trim().toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException e) {
+            throw ApiException.rule("Status must be ACTIVE or CLOSED.");
+        }
+        audit.record("PO_STATUS_CHANGED", "PurchaseOrder", po.getPoNumber(), po.getStatus().name());
+        return toDto(po, slotUsage());
+    }
+
+    /** Everything a new hire can be allocated to: free slots on active POs and open vacancies. */
+    @Transactional(readOnly = true)
+    public List<AllocationOption> allocationOptions() {
+        Map<Long, SlotUsage> usage = slotUsage();
+        List<AllocationOption> out = new ArrayList<>();
+        for (VacantPosition v : vacancies.findAllWithDetails()) {
+            if (v.getStatus() != VacancyStatus.OPEN) continue;
+            PoLineItem li = v.getLineItem();
+            PurchaseOrder po = li.getPurchaseOrder();
+            out.add(new AllocationOption("VACANCY", li.getId(), v.getId(), po.getPoNumber(), po.getProject().getName(),
+                    li.getLineNumber(), li.getDescription(), v.getMonthlyRate(), 1,
+                    v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency()));
+        }
+        for (PurchaseOrder po : orders.findAllWithDetails()) {
+            if (po.getStatus() != PoStatus.ACTIVE) continue;
+            for (PoLineItem li : po.getLineItems()) {
+                long free = available(li, usage);
+                if (free > 0) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
+                        po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
+                        free, null, null, po.getCurrency()));
+            }
+        }
+        return out;
+    }
+
+    PoLineItem findLineItem(Long id) {
+        return lineItems.findById(id).orElseThrow(() -> ApiException.rule("PO line item not found.",
+                Map.of("lineItemId", "Selected PO line item does not exist.")));
+    }
+
+    private PurchaseOrder find(Long id) {
+        return orders.findById(id).orElseThrow(() -> ApiException.notFound("Purchase order " + id + " not found."));
+    }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
+    private static PoLineItem newLine(LineItemRequest li, long months) {
+        BigDecimal allocated = li.allocatedAmount() != null ? li.allocatedAmount()
+                : li.monthlyRate().multiply(BigDecimal.valueOf((long) li.headcount() * months));
+        return new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount(), allocated);
+    }
+
+    private static PurchaseOrderDto toDto(PurchaseOrder po, Map<Long, SlotUsage> usage) {
+        List<LineItemDto> lines = po.getLineItems().stream().map(li -> {
+            SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
+            return new LineItemDto(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
+                    li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage));
+        }).toList();
+        return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
+                po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines);
+    }
+}

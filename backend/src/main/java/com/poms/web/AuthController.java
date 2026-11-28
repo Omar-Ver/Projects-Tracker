@@ -1,0 +1,95 @@
+package com.poms.web;
+
+import com.poms.common.ApiException;
+import com.poms.security.LoginAttemptService;
+import com.poms.service.AuditService;
+import com.poms.service.UserService;
+import com.poms.web.dto.AuthDtos.*;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Locale;
+
+@RestController
+@RequestMapping("/api/auth")
+@Tag(name = "Sign-in", description = "Session sign-in, sign-out, current user and password change")
+public class AuthController {
+
+    private final AuthenticationManager authManager;
+    private final SecurityContextRepository contexts;
+    private final UserService users;
+    private final LoginAttemptService attempts;
+    private final AuditService audit;
+
+    public AuthController(AuthenticationManager authManager, SecurityContextRepository contexts, UserService users,
+                          LoginAttemptService attempts, AuditService audit) {
+        this.authManager = authManager; this.contexts = contexts; this.users = users;
+        this.attempts = attempts; this.audit = audit;
+    }
+
+    @PostMapping("/login")
+    @Operation(summary = "Sign in; starts a session (cookie)")
+    public MeResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest request, HttpServletResponse response) {
+        String username = req.username().trim().toLowerCase(Locale.ROOT);
+        attempts.checkNotLocked(username);
+        Authentication auth;
+        try {
+            auth = authManager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(username, req.password()));
+        } catch (DisabledException e) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "This account is disabled. Contact an administrator.", null);
+        } catch (AuthenticationException e) {
+            attempts.failed(username);
+            audit.record("SIGN_IN_FAILED", "User", username, "wrong username or password");
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Wrong username or password.", null);
+        }
+        attempts.succeeded(username);
+
+        // Fresh session on sign-in (prevents session fixation).
+        HttpSession old = request.getSession(false);
+        if (old != null) old.invalidate();
+        request.getSession(true);
+        SecurityContext ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(auth);
+        SecurityContextHolder.setContext(ctx);
+        contexts.saveContext(ctx, request, response);
+
+        users.recordLogin(auth.getName());
+        return users.me(auth);
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(HttpServletRequest request, HttpServletResponse response, Authentication auth) {
+        new SecurityContextLogoutHandler().logout(request, response, auth);
+    }
+
+    @GetMapping("/me")
+    @Operation(summary = "The signed-in user and what they may do ({authenticated:false} when signed out)")
+    public MeResponse me(Authentication auth) {
+        if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated())
+            return new MeResponse(false, null, null);
+        return users.me(auth);
+    }
+
+    @PostMapping("/change-password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@Valid @RequestBody ChangePasswordRequest req, Authentication auth) {
+        users.changeOwnPassword(auth.getName(), req);
+    }
+}

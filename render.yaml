@@ -1,0 +1,47 @@
+# Render Blueprint: one click creates the web app + a PostgreSQL database from this GitHub repo.
+# Render dashboard > New > Blueprint > pick this repository.
+#
+# Plans: "free" is fine for a trial, but the free web service sleeps after 15 min without visits
+# (first visit then takes ~1 min) and the free database is deleted after 30 days.
+# For company use change both plans (e.g. web "starter", database "basic-256mb") before applying.
+databases:
+  - name: poms-db
+    databaseName: poms
+    user: poms
+    plan: free
+
+services:
+  - type: web
+    name: poms
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    autoDeploy: true            # every push to main redeploys
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: postgres
+      - key: DB_HOST
+        fromDatabase: { name: poms-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: poms-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: poms-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: poms-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: poms-db, property: password }
+      - key: ADMIN_USERNAME
+        value: admin
+      # Random first-admin password; see it under the service's Environment tab. Must be changed at first sign-in.
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      # true = start with the demo projects/POs/employees (handy for a trial)
+      - key: SEED_DEMO_DATA
+        value: "false"
+      - key: ALLOW_DATE_SIMULATION
+        value: "false"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TZ
+        value: UTC

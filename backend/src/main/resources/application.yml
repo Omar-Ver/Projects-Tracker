@@ -1,0 +1,82 @@
+server:
+  port: ${PORT:8080}
+  # Honour X-Forwarded-* headers from a reverse proxy (nginx, IIS, a load balancer) for HTTPS.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  servlet:
+    session:
+      timeout: ${SESSION_TIMEOUT:8h}
+      cookie:
+        http-only: true
+        same-site: lax
+        # Set COOKIE_SECURE=true when the site is served over HTTPS.
+        secure: ${COOKIE_SECURE:false}
+
+spring:
+  application:
+    name: po-management-system
+  # Default: embedded H2 file database (zero setup). Use profile "postgres" for production.
+  datasource:
+    url: ${DB_URL:jdbc:h2:file:./data/poms;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH}
+    username: ${DB_USER:sa}
+    password: ${DB_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  h2:
+    console:
+      # Off by default. Only for local troubleshooting of the built-in H2 database (admins only).
+      enabled: ${H2_CONSOLE:false}
+      path: /h2-console
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+poms:
+  # Seed demo projects, POs and employees when the database is empty.
+  seed-demo-data: ${SEED_DEMO_DATA:true}
+  # Daily lifecycle job (Resigning -> Resigned). Default: every day at 00:05.
+  lifecycle-cron: ${LIFECYCLE_CRON:0 5 0 * * *}
+  # Allow the UI's "System Date" simulator to override today's date (disable in production).
+  allow-date-simulation: ${ALLOW_DATE_SIMULATION:true}
+  employee-id-prefix: EMP-
+  # First administrator, created only when the database has no users yet.
+  admin-username: ${ADMIN_USERNAME:admin}
+  # Leave empty to generate a random password (printed once in the log).
+  admin-password: ${ADMIN_PASSWORD:}
+  # Recovery: ADMIN_RESET=true + ADMIN_PASSWORD re-enables ADMIN_USERNAME as administrator on start.
+  admin-reset: ${ADMIN_RESET:false}
+  cors-origins: ${CORS_ORIGINS:http://localhost:5173}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+---
+spring:
+  config:
+    activate:
+      on-profile: postgres
+  datasource:
+    # Either DB_URL, or DB_HOST / DB_PORT / DB_NAME (cloud hosts such as Render provide these separately).
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:poms}}
+    username: ${DB_USER:poms}
+    password: ${DB_PASSWORD:poms}
+  h2:
+    console:
+      enabled: false

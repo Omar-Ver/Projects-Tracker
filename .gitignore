@@ -1,0 +1,22 @@
+# Backend
+backend/target/
+backend/data/
+data/
+*.log
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+# Built UI is generated into the backend jar resources by `npm run build`
+backend/src/main/resources/static/
+
+# Secrets (real settings files)
+.env
+deploy/poms.env
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

@@ -1,0 +1,70 @@
+package com.poms.web.dto;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/** Projects, purchase orders and line items. */
+public final class PoDtos {
+    private PoDtos() {}
+
+    public record ProjectRequest(
+            @NotBlank(message = "Project name is required") @Size(max = 150) String name,
+            @Size(max = 150) String clientName,
+            @Size(max = 1000) String description) {}
+
+    public record ProjectDto(Long id, String name, String clientName, String description, int poCount) {}
+
+    public record LineItemRequest(
+            @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
+            @NotBlank(message = "Description is required") String description,
+            @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
+            @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
+            /* optional: defaults to monthlyRate x headcount x PO duration in months */
+            @PositiveOrZero BigDecimal allocatedAmount) {}
+
+    public record PurchaseOrderRequest(
+            @NotBlank(message = "PO number is required") @Size(max = 50) String poNumber,
+            @NotNull(message = "Project is required") Long projectId,
+            @NotNull(message = "Start date is required") LocalDate startDate,
+            @NotNull(message = "End date is required") LocalDate endDate,
+            @Size(min = 3, max = 3) String currency,
+            @NotEmpty(message = "At least one line item is required") List<@Valid LineItemRequest> lineItems) {}
+
+    /** Edit a PO header. Line items are edited individually. */
+    public record PurchaseOrderUpdateRequest(
+            @NotBlank(message = "PO number is required") @Size(max = 50) String poNumber,
+            @NotNull(message = "Project is required") Long projectId,
+            @NotNull(message = "Start date is required") LocalDate startDate,
+            @NotNull(message = "End date is required") LocalDate endDate,
+            @NotBlank @Size(min = 3, max = 3) String currency) {}
+
+    /**
+     * Edit a line item. {@code applyRateToCurrent}: also move the employees currently on this line (and its
+     * open vacancies) to the new rate; otherwise only future hires get it.
+     */
+    public record LineItemUpdateRequest(
+            @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
+            @NotBlank(message = "Description is required") String description,
+            @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
+            @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
+            @NotNull(message = "Budget is required") @PositiveOrZero BigDecimal allocatedAmount,
+            boolean applyRateToCurrent) {}
+
+    public record StatusRequest(@NotBlank String status) {}
+
+    public record LineItemDto(Long id, String lineNumber, String description, BigDecimal monthlyRate, int headcount,
+                              BigDecimal allocatedAmount, long activeCount, long openVacancies, long availableSlots) {}
+
+    public record PurchaseOrderDto(Long id, String poNumber, Long projectId, String projectName, LocalDate startDate,
+                                   LocalDate endDate, String currency, String status, BigDecimal totalValue,
+                                   List<LineItemDto> lineItems) {}
+
+    /** A selectable allocation for onboarding: a free line item slot or an open vacancy. */
+    public record AllocationOption(String type, Long lineItemId, Long vacancyId, String poNumber, String projectName,
+                                   String lineNumber, String description, BigDecimal monthlyRate, long availableSlots,
+                                   String vacatedByEmployeeId, LocalDate availableFrom, String currency) {}
+}

@@ -1,0 +1,28 @@
+package com.poms.repository;
+
+import com.poms.domain.Invoice;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
+    List<Invoice> findAllByOrderByIssuedAtDesc();
+
+    @EntityGraph(attributePaths = "lines")
+    Optional<Invoice> findWithLinesById(Long id);
+
+    /** Issued invoices that bill this employee (blocks deleting the employee). */
+    @Query("select distinct i.invoiceNumber from Invoice i join i.lines l where l.employeeCode = :code order by i.invoiceNumber")
+    List<String> findNumbersByEmployeeCode(String code);
+
+    /** Issued invoices that bill this PO (blocks deleting the PO). */
+    @Query("select distinct i.invoiceNumber from Invoice i left join i.lines l "
+            + "where upper(i.poNumber) = upper(:po) or upper(l.poNumber) = upper(:po) order by i.invoiceNumber")
+    List<String> findNumbersByPoNumber(String po);
+
+    @Query("select i.invoiceNumber from Invoice i where i.invoiceNumber like concat(:prefix, '%')")
+    List<String> findNumbersStartingWith(String prefix);
+}

@@ -1,0 +1,25 @@
+package com.poms.repository;
+
+import com.poms.domain.VacancyStatus;
+import com.poms.domain.VacantPosition;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+import java.util.List;
+
+public interface VacantPositionRepository extends JpaRepository<VacantPosition, Long> {
+
+    long countByLineItemIdAndStatus(Long lineItemId, VacancyStatus status);
+    long countByLineItemId(Long lineItemId);
+
+    List<VacantPosition> findByVacatedByIdAndStatus(Long employeeId, VacancyStatus status);
+    List<VacantPosition> findByVacatedById(Long employeeId);
+    List<VacantPosition> findByFilledById(Long employeeId);
+    List<VacantPosition> findByLineItemId(Long lineItemId);
+    List<VacantPosition> findByLineItemPurchaseOrderId(Long purchaseOrderId);
+
+    @EntityGraph(attributePaths = {"lineItem", "lineItem.purchaseOrder", "lineItem.purchaseOrder.project", "vacatedBy", "filledBy"})
+    @Query("select v from VacantPosition v order by v.createdAt desc")
+    List<VacantPosition> findAllWithDetails();
+}

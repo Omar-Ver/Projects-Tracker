@@ -1,0 +1,177 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { CheckCircle2, AlertTriangle, Info, XCircle, X } from 'lucide-react'
+import { api, setUnauthorizedHandler } from './api'
+import { applyBrand } from './brand'
+import { setFormatDefaults } from './format'
+
+// ------------------------------------------------------------------ toasts
+const ToastCtx = createContext(null)
+
+const TOAST_STYLE = {
+  success: { icon: CheckCircle2, cls: 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400' },
+  error: { icon: XCircle, cls: 'border-rose-500/40 text-rose-600 dark:text-rose-400' },
+  warning: { icon: AlertTriangle, cls: 'border-amber-500/40 text-amber-600 dark:text-amber-400' },
+  info: { icon: Info, cls: 'border-indigo-500/40 text-indigo-600 dark:text-indigo-400' },
+}
+
+export function ToastProvider({ children }) {
+  const [toasts, setToasts] = useState([])
+  const idRef = useRef(0)
+  const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), [])
+  const push = useCallback((type, title, message) => {
+    const id = ++idRef.current
+    setToasts((t) => [...t.slice(-4), { id, type, title, message }])
+    setTimeout(() => dismiss(id), type === 'error' ? 7000 : 5000)
+  }, [dismiss])
+  const value = useMemo(() => ({
+    success: (t, m) => push('success', t, m),
+    error: (t, m) => push('error', t, m),
+    warning: (t, m) => push('warning', t, m),
+    info: (t, m) => push('info', t, m),
+  }), [push])
+
+  return (
+    <ToastCtx.Provider value={value}>
+      {children}
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2 print:hidden" aria-live="polite">
+        {toasts.map((t) => {
+          const { icon: Icon, cls } = TOAST_STYLE[t.type]
+          return (
+            <div key={t.id} className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white p-3.5 shadow-lg dark:bg-slate-900 ${cls}`}>
+              <Icon className="mt-0.5 h-5 w-5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t.title}</p>
+                {t.message && <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{t.message}</p>}
+              </div>
+              <button onClick={() => dismiss(t.id)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="Dismiss">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </ToastCtx.Provider>
+  )
+}
+
+export const useToast = () => useContext(ToastCtx)
+
+// ------------------------------------------------------------------ theme
+const ThemeCtx = createContext(null)
+
+export function ThemeProvider({ children }) {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark)
+    try { localStorage.setItem('poms-theme', dark ? 'dark' : 'light') } catch { /* storage unavailable */ }
+  }, [dark])
+  return <ThemeCtx.Provider value={{ dark, toggle: () => setDark((d) => !d) }}>{children}</ThemeCtx.Provider>
+}
+
+export const useTheme = () => useContext(ThemeCtx)
+
+// ------------------------------------------------------------------ signed-in user
+const AuthCtx = createContext(null)
+
+const SIGNED_OUT = { loading: false, user: null, permissions: null }
+
+/**
+ * Who is signed in and what they may do. `can.manage` = create/edit, `can.delete`, `can.admin`.
+ * The server enforces the same rules; the UI only hides what the user can't use.
+ */
+export function AuthProvider({ children }) {
+  const [state, setState] = useState({ loading: true, user: null, permissions: null })
+  const [expired, setExpired] = useState(false)
+
+  const apply = useCallback((me) => {
+    setState(me?.authenticated ? { loading: false, user: me.user, permissions: me.permissions } : SIGNED_OUT)
+  }, [])
+  const refresh = useCallback(() => api.get('/api/auth/me').then(apply).catch(() => setState(SIGNED_OUT)), [apply])
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => setState((s) => {
+      if (s.user) setExpired(true)
+      return SIGNED_OUT
+    }))
+    refresh()
+  }, [refresh])
+
+  const login = useCallback(async (username, password) => {
+    const me = await api.post('/api/auth/login', { username, password })
+    setExpired(false)
+    apply(me)
+    return me
+  }, [apply])
+
+  const logout = useCallback(async () => {
+    try { await api.post('/api/auth/logout') } catch { /* already signed out */ }
+    setState(SIGNED_OUT)
+  }, [])
+
+  const can = useMemo(() => ({
+    manage: !!state.permissions?.manage,
+    delete: !!state.permissions?.delete,
+    admin: !!state.permissions?.admin,
+  }), [state.permissions])
+
+  return (
+    <AuthCtx.Provider value={{ ...state, can, expired, login, logout, refresh }}>
+      {children}
+    </AuthCtx.Provider>
+  )
+}
+
+export const useAuth = () => useContext(AuthCtx)
+
+// ------------------------------------------------------------------ company settings
+const SettingsCtx = createContext(null)
+
+/**
+ * Company branding and preferences. Before sign-in only the public part (name, logo, colour) is
+ * loaded; after sign-in the full settings, which also set the currency and regional format.
+ */
+export function SettingsProvider({ children }) {
+  const { user } = useAuth()
+  const [settings, setSettings] = useState(null)
+
+  const apply = useCallback((s) => {
+    setSettings((prev) => ({ ...(prev || {}), ...s }))
+    applyBrand(s.brandColor)
+    setFormatDefaults({ currency: s.currency, locale: s.locale })
+    if (s.companyName) document.title = s.companyName
+  }, [])
+
+  const reload = useCallback(() => {
+    const url = user ? '/api/settings' : '/api/settings/public'
+    return api.get(url).then(apply).catch(() => {})
+  }, [user, apply])
+
+  useEffect(() => { reload() }, [reload])
+
+  return <SettingsCtx.Provider value={{ settings, reload, apply }}>{children}</SettingsCtx.Provider>
+}
+
+export const useSettings = () => useContext(SettingsCtx)
+
+// ------------------------------------------------------------------ system date + data refresh
+const SystemCtx = createContext(null)
+
+/**
+ * Holds the (possibly simulated) system date and a `version` counter. Pages add `version`
+ * to their effect dependencies so they refetch after a date change or any mutation.
+ */
+export function SystemProvider({ children }) {
+  const { user } = useAuth()
+  const [date, setDate] = useState(null)
+  const [version, setVersion] = useState(0)
+  const refresh = useCallback(() => setVersion((v) => v + 1), [])
+  const loadDate = useCallback(() => api.get('/api/system/date').then(setDate).catch(() => {}), [])
+  useEffect(() => { if (user && !user.mustChangePassword) loadDate() }, [user, loadDate])
+  return (
+    <SystemCtx.Provider value={{ date, setDate, version, refresh, loadDate }}>
+      {children}
+    </SystemCtx.Provider>
+  )
+}
+
+export const useSystem = () => useContext(SystemCtx)

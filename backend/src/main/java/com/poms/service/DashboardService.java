@@ -1,0 +1,174 @@
+package com.poms.service;
+
+import com.poms.domain.*;
+import com.poms.repository.PoAssignmentRepository;
+import com.poms.repository.PurchaseOrderRepository;
+import com.poms.repository.VacantPositionRepository;
+import com.poms.web.dto.DashboardDtos.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
+
+/**
+ * Module D - PO &amp; project dashboard.
+ *
+ * <p>Filtering happens at PO line item granularity: a line item is in the dataset when it matches
+ * every supplied filter. Line metrics are then rolled up into PO rows, project rows and the
+ * overall KPI cards, so typing a PO number recalculates every number on the page.</p>
+ *
+ * <ul>
+ *   <li><b>Total value</b> - line item budget allocation.</li>
+ *   <li><b>Utilized</b> - pro-rata cost actually consumed up to the system date.</li>
+ *   <li><b>Committed</b> - utilized + forecast cost of current staff (to their LWD or PO end) +
+ *       open vacancies (from their available date to PO end).</li>
+ *   <li><b>Remaining</b> - total value - committed.</li>
+ * </ul>
+ */
+@Service
+public class DashboardService {
+
+    private final PurchaseOrderRepository orders;
+    private final PoAssignmentRepository assignments;
+    private final VacantPositionRepository vacancies;
+    private final PurchaseOrderService poService;
+    private final ClockService clock;
+
+    public DashboardService(PurchaseOrderRepository orders, PoAssignmentRepository assignments,
+                            VacantPositionRepository vacancies, PurchaseOrderService poService, ClockService clock) {
+        this.orders = orders; this.assignments = assignments; this.vacancies = vacancies;
+        this.poService = poService; this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public DashboardResponse build(DashboardFilter f) {
+        LocalDate today = clock.today();
+        Map<Long, List<PoAssignment>> byLine = assignments.findAllWithDetails().stream()
+                .collect(Collectors.groupingBy(a -> a.getLineItem().getId()));
+        Map<Long, List<VacantPosition>> openByLine = vacancies.findAllWithDetails().stream()
+                .filter(v -> v.getStatus() == VacancyStatus.OPEN)
+                .collect(Collectors.groupingBy(v -> v.getLineItem().getId()));
+        Map<Long, PurchaseOrderService.SlotUsage> usage = poService.slotUsage();
+
+        List<PoRow> poRows = new ArrayList<>();
+        for (PurchaseOrder po : orders.findAllWithDetails()) {
+            List<LineRow> lines = new ArrayList<>();
+            for (PoLineItem li : po.getLineItems()) {
+                List<PoAssignment> as = byLine.getOrDefault(li.getId(), List.of());
+                List<VacantPosition> vs = openByLine.getOrDefault(li.getId(), List.of());
+                if (!matches(f, po, li, as, vs)) continue;
+                lines.add(lineRow(po, li, as, vs, usage, today));
+            }
+            if (lines.isEmpty()) continue;
+            poRows.add(new PoRow(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
+                    po.getStatus().name(), po.getCurrency(), po.getStartDate(), po.getEndDate(),
+                    sum(lines.stream().map(LineRow::metrics).toList()), lines));
+        }
+
+        Map<Long, List<PoRow>> byProject = poRows.stream()
+                .collect(Collectors.groupingBy(PoRow::projectId, LinkedHashMap::new, Collectors.toList()));
+        Map<Long, String> clients = orders.findAllWithDetails().stream()
+                .collect(Collectors.toMap(p -> p.getProject().getId(), p -> Objects.toString(p.getProject().getClientName(), ""), (a, b) -> a));
+        List<ProjectRow> projectRows = byProject.entrySet().stream()
+                .map(en -> new ProjectRow(en.getKey(), en.getValue().get(0).projectName(), clients.get(en.getKey()),
+                        en.getValue().size(), sum(en.getValue().stream().map(PoRow::metrics).toList())))
+                .sorted(Comparator.comparing(ProjectRow::projectName))
+                .toList();
+
+        int lineCount = poRows.stream().mapToInt(p -> p.lineItems().size()).sum();
+        Totals totals = new Totals(projectRows.size(), poRows.size(), lineCount,
+                sum(poRows.stream().map(PoRow::metrics).toList()));
+        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows);
+    }
+
+    // ------------------------------------------------------------------ per line item
+
+    private LineRow lineRow(PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs,
+                            Map<Long, PurchaseOrderService.SlotUsage> usage, LocalDate today) {
+        BigDecimal utilized = BigDecimal.ZERO;
+        BigDecimal forecast = BigDecimal.ZERO;
+        long active = 0, resigning = 0;
+        List<EmployeeChip> chips = new ArrayList<>();
+
+        for (PoAssignment a : as) {
+            Employee e = a.getEmployee();
+            LocalDate start = ProRata.max(a.getStartDate(), po.getStartDate());
+            LocalDate end = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+            utilized = utilized.add(ProRata.amountBetween(a.getMonthlyRate(), start, ProRata.minOpen(end, today)));
+            if (a.isActive()) {
+                forecast = forecast.add(ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(start, today.plusDays(1)), end));
+                if (e.getStatus() == EmployeeStatus.RESIGNING) resigning++; else active++;
+                chips.add(new EmployeeChip(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), e.getLastWorkingDay()));
+            }
+        }
+        List<VacancyChip> vacancyChips = new ArrayList<>();
+        for (VacantPosition v : vs) {
+            LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
+            forecast = forecast.add(ProRata.amountBetween(v.getMonthlyRate(), from, po.getEndDate()));
+            vacancyChips.add(new VacancyChip(v.getId(), v.getRole(), v.getAvailableFrom(),
+                    v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId()));
+        }
+        chips.sort(Comparator.comparing(EmployeeChip::employeeId));
+        BigDecimal committed = utilized.add(forecast);
+        Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, vs.size());
+        return new LineRow(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
+                PurchaseOrderService.available(li, usage), m, chips, vacancyChips);
+    }
+
+    // ------------------------------------------------------------------ filtering
+
+    private static boolean matches(DashboardFilter f, PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs) {
+        List<BooleanSupplier> checks = new ArrayList<>();
+        if (has(f.poNumber())) checks.add(() ->like(po.getPoNumber(), f.poNumber()));
+        if (has(f.project())) checks.add(() ->like(po.getProject().getName(), f.project())
+                || like(po.getProject().getClientName(), f.project()) || String.valueOf(po.getProject().getId()).equals(f.project().trim()));
+        if (has(f.lineItem())) checks.add(() ->like(li.getLineNumber(), f.lineItem()) || like(li.getDescription(), f.lineItem()));
+        if (has(f.employeeId())) checks.add(() ->as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.employeeId())));
+        if (has(f.status())) checks.add(() ->statusMatch(f.status().trim().toUpperCase(Locale.ROOT), as, vs));
+        if (has(f.q())) checks.add(() ->like(po.getPoNumber(), f.q()) || like(po.getProject().getName(), f.q())
+                || like(po.getProject().getClientName(), f.q()) || like(li.getLineNumber(), f.q()) || like(li.getDescription(), f.q())
+                || as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.q()) || like(a.getEmployee().getFullName(), f.q())));
+        return checks.stream().allMatch(BooleanSupplier::getAsBoolean);
+    }
+
+    private static boolean statusMatch(String status, List<PoAssignment> as, List<VacantPosition> vs) {
+        return switch (status) {
+            case "VACANT", "VACANCY", "OPEN" -> !vs.isEmpty();
+            case "RESIGNED" -> as.stream().anyMatch(a -> a.getEmployee().getStatus() == EmployeeStatus.RESIGNED);
+            case "HIRED", "ACTIVE" -> as.stream().anyMatch(a -> a.isActive() && a.getEmployee().getStatus() == EmployeeStatus.HIRED);
+            case "RESIGNING" -> as.stream().anyMatch(a -> a.isActive() && a.getEmployee().getStatus() == EmployeeStatus.RESIGNING);
+            default -> true;
+        };
+    }
+
+    private static boolean has(String s) { return s != null && !s.isBlank(); }
+
+    private static boolean like(String hay, String needle) {
+        return hay != null && hay.toLowerCase(Locale.ROOT).contains(needle.trim().toLowerCase(Locale.ROOT));
+    }
+
+    // ------------------------------------------------------------------ roll-ups
+
+    private static Metrics metrics(BigDecimal total, BigDecimal utilized, BigDecimal committed, long active, long resigning, long vacancies) {
+        BigDecimal remaining = total.subtract(committed);
+        double pct = total.signum() == 0 ? 0 : utilized.multiply(BigDecimal.valueOf(100)).divide(total, 1, RoundingMode.HALF_UP).doubleValue();
+        return new Metrics(scale(total), scale(utilized), scale(committed), scale(remaining), pct, active, resigning, vacancies);
+    }
+
+    private static Metrics sum(List<Metrics> list) {
+        BigDecimal t = BigDecimal.ZERO, u = BigDecimal.ZERO, c = BigDecimal.ZERO;
+        long a = 0, r = 0, v = 0;
+        for (Metrics m : list) {
+            t = t.add(m.totalValue()); u = u.add(m.utilized()); c = c.add(m.committed());
+            a += m.activeEmployees(); r += m.resigningEmployees(); v += m.openVacancies();
+        }
+        return metrics(t, u, c, a, r, v);
+    }
+
+    private static BigDecimal scale(BigDecimal b) { return b.setScale(2, RoundingMode.HALF_UP); }
+}

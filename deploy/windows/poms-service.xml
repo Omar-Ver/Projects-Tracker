@@ -1,0 +1,40 @@
+<!--
+  Windows service definition for WinSW (https://github.com/winsw/winsw, a free service wrapper).
+  1. Put these files in one folder, e.g. C:\Apps\poms\
+       po-management-system-1.0.0.jar
+       poms-service.exe   (WinSW-x64.exe from the WinSW releases page, renamed)
+       poms-service.xml   (this file, edited)
+  2. Fill in the values below (same meaning as deploy\poms.env.example).
+  3. In an Administrator PowerShell, in that folder:   .\poms-service.exe install
+     then:                                              .\poms-service.exe start
+  The service starts automatically with Windows. Logs are written next to this file.
+  Protect this file: right-click > Properties > Security, allow only Administrators and the service account.
+-->
+<service>
+  <id>poms</id>
+  <name>PO Workforce Manager</name>
+  <description>Employee, purchase order and invoicing web application</description>
+
+  <executable>java</executable>
+  <arguments>-Xms256m -Xmx1g -Djdk.net.unixdomain.tmpdir=C:\Windows\Temp -jar "%BASE%\po-management-system-1.0.0.jar"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+
+  <env name="SPRING_PROFILES_ACTIVE" value="postgres"/>
+  <env name="DB_URL" value="jdbc:postgresql://localhost:5432/poms"/>
+  <env name="DB_USER" value="poms"/>
+  <env name="DB_PASSWORD" value="CHANGE-ME-to-the-database-password"/>
+  <env name="ADMIN_USERNAME" value="admin"/>
+  <env name="ADMIN_PASSWORD" value="CHANGE-ME-temporary-admin-password"/>
+  <env name="SEED_DEMO_DATA" value="false"/>
+  <env name="ALLOW_DATE_SIMULATION" value="false"/>
+  <env name="PORT" value="8080"/>
+  <env name="SERVER_ADDRESS" value="127.0.0.1"/>
+  <env name="COOKIE_SECURE" value="true"/>
+
+  <startmode>Automatic</startmode>
+  <onfailure action="restart" delay="10 sec"/>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+</service>

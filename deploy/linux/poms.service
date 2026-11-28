@@ -1,0 +1,25 @@
+# systemd unit: runs the app in the background and restarts it after crashes or reboots.
+# Install:
+#   sudo useradd --system --home /opt/poms --shell /usr/sbin/nologin poms
+#   sudo mkdir -p /opt/poms /etc/poms && sudo cp po-management-system-1.0.0.jar /opt/poms/app.jar
+#   sudo cp poms.env /etc/poms/poms.env && sudo chmod 600 /etc/poms/poms.env && sudo chown poms /etc/poms/poms.env
+#   sudo cp poms.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now poms
+# Logs:  journalctl -u poms -f
+
+[Unit]
+Description=PO Workforce Manager
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=poms
+WorkingDirectory=/opt/poms
+EnvironmentFile=/etc/poms/poms.env
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/poms/app.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

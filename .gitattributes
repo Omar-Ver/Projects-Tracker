@@ -1,0 +1,6 @@
+* text=auto
+# scripts that run on Linux (Docker, GitHub Actions, servers) must keep LF line endings
+mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

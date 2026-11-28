@@ -1,0 +1,104 @@
+package com.poms.web;
+
+import com.poms.service.DashboardService;
+import com.poms.service.PurchaseOrderService;
+import com.poms.web.dto.DashboardDtos.DashboardFilter;
+import com.poms.web.dto.DashboardDtos.DashboardResponse;
+import com.poms.web.dto.PoDtos.*;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api")
+@Tag(name = "Projects, POs & Dashboard")
+public class PurchaseOrderController {
+
+    private final PurchaseOrderService service;
+    private final DashboardService dashboard;
+
+    public PurchaseOrderController(PurchaseOrderService service, DashboardService dashboard) {
+        this.service = service; this.dashboard = dashboard;
+    }
+
+    @GetMapping("/dashboard")
+    @Operation(summary = "PO dashboard; all KPIs are recalculated for the filtered dataset")
+    public DashboardResponse dashboard(@RequestParam(required = false) String q,
+                                       @RequestParam(required = false) String poNumber,
+                                       @RequestParam(required = false) String project,
+                                       @RequestParam(required = false) String lineItem,
+                                       @RequestParam(required = false) String employeeId,
+                                       @RequestParam(required = false) String status) {
+        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status));
+    }
+
+    @GetMapping("/projects")
+    public List<ProjectDto> projects() { return service.listProjects(); }
+
+    @PostMapping("/projects")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ProjectDto createProject(@Valid @RequestBody ProjectRequest req) { return service.createProject(req); }
+
+    @PutMapping("/projects/{id}")
+    public ProjectDto updateProject(@PathVariable Long id, @Valid @RequestBody ProjectRequest req) {
+        return service.updateProject(id, req);
+    }
+
+    @DeleteMapping("/projects/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Delete a project that has no purchase orders")
+    public void deleteProject(@PathVariable Long id) { service.deleteProject(id); }
+
+    @GetMapping("/purchase-orders")
+    public List<PurchaseOrderDto> orders() { return service.listOrders(); }
+
+    @PutMapping("/purchase-orders/{id}")
+    @Operation(summary = "Edit a PO header (number, project, period, currency)")
+    public PurchaseOrderDto updateOrder(@PathVariable Long id, @Valid @RequestBody PurchaseOrderUpdateRequest req) {
+        return service.updateOrder(id, req);
+    }
+
+    @DeleteMapping("/purchase-orders/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Delete a PO that was never staffed or invoiced (otherwise close it)")
+    public void deleteOrder(@PathVariable Long id) { service.deleteOrder(id); }
+
+    @PutMapping("/purchase-orders/{id}/line-items/{lineId}")
+    @Operation(summary = "Edit a line item (rate, headcount, budget...)")
+    public PurchaseOrderDto updateLine(@PathVariable Long id, @PathVariable Long lineId, @Valid @RequestBody LineItemUpdateRequest req) {
+        return service.updateLineItem(id, lineId, req);
+    }
+
+    @DeleteMapping("/purchase-orders/{id}/line-items/{lineId}")
+    @Operation(summary = "Delete a line item that has no employee or vacancy history")
+    public PurchaseOrderDto deleteLine(@PathVariable Long id, @PathVariable Long lineId) {
+        return service.deleteLineItem(id, lineId);
+    }
+
+    @GetMapping("/purchase-orders/{id}")
+    public PurchaseOrderDto order(@PathVariable Long id) { return service.getOrder(id); }
+
+    @PostMapping("/purchase-orders")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Create a PO with its line items")
+    public PurchaseOrderDto createOrder(@Valid @RequestBody PurchaseOrderRequest req) { return service.createOrder(req); }
+
+    @PostMapping("/purchase-orders/{id}/line-items")
+    @ResponseStatus(HttpStatus.CREATED)
+    public PurchaseOrderDto addLine(@PathVariable Long id, @Valid @RequestBody LineItemRequest req) {
+        return service.addLineItem(id, req);
+    }
+
+    @PatchMapping("/purchase-orders/{id}/status")
+    public PurchaseOrderDto status(@PathVariable Long id, @Valid @RequestBody StatusRequest req) {
+        return service.setStatus(id, req.status());
+    }
+
+    @GetMapping("/allocation-options")
+    @Operation(summary = "Free PO line item slots and open vacancies a new hire can be assigned to")
+    public List<AllocationOption> allocationOptions() { return service.allocationOptions(); }
+}

@@ -1,0 +1,44 @@
+﻿# Production-style setup: PostgreSQL + the app.
+#   1. (Docker builds everything from source; no local Java/Node needed)
+#   2. Create a file named .env next to this one with:
+#        DB_PASSWORD=a-strong-database-password
+#        ADMIN_PASSWORD=a-temporary-admin-password
+#   3. Start:                          docker compose up -d --build
+#   Open http://localhost:8080 (put an HTTPS reverse proxy in front for company use, see DEPLOYMENT.md).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: poms
+      POSTGRES_USER: poms
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U poms"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      DB_URL: jdbc:postgresql://db:5432/poms
+      DB_USER: poms
+      DB_PASSWORD: ${DB_PASSWORD}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ALLOW_DATE_SIMULATION: "false"
+      SEED_DEMO_DATA: "false"
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TZ: ${TZ:-UTC}
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:

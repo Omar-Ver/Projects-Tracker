@@ -1,0 +1,62 @@
+package com.poms.domain;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+
+/** An open slot on a PO line item, created when a departing employee needs a replacement. */
+@Entity
+@Table(name = "vacant_positions")
+public class VacantPosition {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "line_item_id")
+    private PoLineItem lineItem;
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal monthlyRate;
+    @Column(name = "job_role", nullable = false)
+    private String role;
+    @Enumerated(EnumType.STRING) @Column(nullable = false)
+    private VacancyStatus status = VacancyStatus.OPEN;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "vacated_by_employee_id")
+    private Employee vacatedBy;
+    private LocalDate availableFrom;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "filled_by_employee_id")
+    private Employee filledBy;
+    private LocalDate filledAt;
+    @Column(nullable = false)
+    private Instant createdAt = Instant.now();
+
+    protected VacantPosition() {}
+    public VacantPosition(PoLineItem lineItem, BigDecimal monthlyRate, String role, Employee vacatedBy, LocalDate availableFrom) {
+        this.lineItem = lineItem; this.monthlyRate = monthlyRate; this.role = role;
+        this.vacatedBy = vacatedBy; this.availableFrom = availableFrom;
+    }
+
+    public void fill(Employee employee, LocalDate date) {
+        this.status = VacancyStatus.FILLED; this.filledBy = employee; this.filledAt = date;
+    }
+
+    /** Undo a fill (used when the hire who filled it is deleted). */
+    public void reopen() { this.status = VacancyStatus.OPEN; this.filledBy = null; this.filledAt = null; }
+
+    public Long getId() { return id; }
+    public PoLineItem getLineItem() { return lineItem; }
+    public BigDecimal getMonthlyRate() { return monthlyRate; }
+    public String getRole() { return role; }
+    public VacancyStatus getStatus() { return status; }
+    public void setStatus(VacancyStatus status) { this.status = status; }
+    public Employee getVacatedBy() { return vacatedBy; }
+    public void setVacatedBy(Employee vacatedBy) { this.vacatedBy = vacatedBy; }
+    public void setMonthlyRate(BigDecimal monthlyRate) { this.monthlyRate = monthlyRate; }
+    public void setRole(String role) { this.role = role; }
+    public LocalDate getAvailableFrom() { return availableFrom; }
+    public void setAvailableFrom(LocalDate availableFrom) { this.availableFrom = availableFrom; }
+    public Employee getFilledBy() { return filledBy; }
+    public LocalDate getFilledAt() { return filledAt; }
+    public Instant getCreatedAt() { return createdAt; }
+}

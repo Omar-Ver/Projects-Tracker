@@ -1,0 +1,50 @@
+package com.poms.service;
+
+import com.poms.domain.*;
+import com.poms.web.dto.EmployeeDtos.*;
+
+import java.util.List;
+
+/** Entity -> DTO conversions (kept out of controllers and entities). */
+public final class DtoMapper {
+    private DtoMapper() {}
+
+    public static AssignmentDto assignment(PoAssignment a) {
+        if (a == null) return null;
+        PoLineItem li = a.getLineItem();
+        PurchaseOrder po = li.getPurchaseOrder();
+        return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
+                li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency());
+    }
+
+    public static VacancyDto vacancy(VacantPosition v) {
+        if (v == null) return null;
+        PoLineItem li = v.getLineItem();
+        PurchaseOrder po = li.getPurchaseOrder();
+        Employee from = v.getVacatedBy();
+        Employee by = v.getFilledBy();
+        return new VacancyDto(v.getId(), v.getStatus().name(), v.getRole(), v.getMonthlyRate(), li.getId(),
+                po.getPoNumber(), po.getProject().getName(), li.getLineNumber(), li.getDescription(),
+                from == null ? null : from.getEmployeeId(), from == null ? null : from.getFullName(),
+                v.getAvailableFrom(),
+                by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(), po.getCurrency());
+    }
+
+    public static EmployeeSummary summary(Employee e, PoAssignment current) {
+        PoLineItem li = current == null ? null : current.getLineItem();
+        PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
+        return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
+                e.getHireDate(), e.getLastWorkingDay(), e.getStatus().name(),
+                po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
+                po == null ? null : po.getProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency());
+    }
+
+    public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies) {
+        PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
+        List<AssignmentDto> history = assignments.stream().filter(a -> !a.isActive()).map(DtoMapper::assignment).toList();
+        return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
+                e.getHireDate(), e.getLastWorkingDay(), e.getStatus().name(), e.getMonthlySalary(), e.getSkills(),
+                e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
+                vacancies.stream().map(DtoMapper::vacancy).toList());
+    }
+}

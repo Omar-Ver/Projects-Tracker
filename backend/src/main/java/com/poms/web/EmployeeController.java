@@ -1,0 +1,91 @@
+package com.poms.web;
+
+import com.poms.service.EmployeeService;
+import com.poms.service.ResumeParserService;
+import com.poms.web.dto.EmployeeDtos.*;
+import com.poms.web.dto.SystemDtos.ParsedResume;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api")
+@Tag(name = "Employees & Vacancies", description = "Onboarding, directory, resignation lifecycle and backfill")
+public class EmployeeController {
+
+    private final EmployeeService service;
+    private final ResumeParserService resumes;
+
+    public EmployeeController(EmployeeService service, ResumeParserService resumes) {
+        this.service = service; this.resumes = resumes;
+    }
+
+    @GetMapping("/employees")
+    @Operation(summary = "Employee directory (search by ID, name, email, phone, role, PO, project)")
+    public List<EmployeeSummary> list(@RequestParam(required = false) String q, @RequestParam(required = false) String status) {
+        return service.list(q, status);
+    }
+
+    @GetMapping("/employees/{id}")
+    @Operation(summary = "Full profile with current PO and PO history log")
+    public EmployeeDetail get(@PathVariable Long id) { return service.get(id); }
+
+    @GetMapping("/employees/next-id")
+    @Operation(summary = "Next auto-generated Employee ID (EMP-XXXX)")
+    public NextIdResponse nextId() { return service.nextEmployeeId(); }
+
+    @GetMapping("/employees/check-unique")
+    @Operation(summary = "Real-time duplicate check for Employee ID, email and phone (normalized)")
+    public UniquenessResult checkUnique(@RequestParam(required = false) String employeeId,
+                                        @RequestParam(required = false) String email,
+                                        @RequestParam(required = false) String phone,
+                                        @RequestParam(required = false) Long excludeId) {
+        return service.checkUnique(employeeId, email, phone, excludeId);
+    }
+
+    @PostMapping("/employees")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Onboard a candidate (PO line item or open vacancy is mandatory)")
+    public EmployeeDetail create(@Valid @RequestBody CreateEmployeeRequest req) { return service.create(req); }
+
+    @PutMapping("/employees/{id}")
+    @Operation(summary = "Update personal / financial details")
+    public EmployeeDetail update(@PathVariable Long id, @Valid @RequestBody UpdateEmployeeRequest req) {
+        return service.update(id, req);
+    }
+
+    @DeleteMapping("/employees/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Permanently delete an employee entered by mistake (refused once they are on an issued invoice)")
+    public void delete(@PathVariable Long id) { service.delete(id); }
+
+    @PutMapping("/employees/{id}/last-working-day")
+    @Operation(summary = "Set / change / remove the Last Working Day, optionally requesting a replacement")
+    public LifecycleChange setLastWorkingDay(@PathVariable Long id, @RequestBody LastWorkingDayRequest req) {
+        return service.setLastWorkingDay(id, req);
+    }
+
+    @PostMapping("/employees/{id}/transfer")
+    @Operation(summary = "Move an employee to another PO line item (previous one goes to PO history)")
+    public EmployeeDetail transfer(@PathVariable Long id, @Valid @RequestBody TransferRequest req) {
+        return service.transfer(id, req);
+    }
+
+    @GetMapping("/vacancies")
+    @Operation(summary = "Vacant positions (filter by status OPEN / FILLED / CANCELLED)")
+    public List<VacancyDto> vacancies(@RequestParam(required = false) String status) { return service.listVacancies(status); }
+
+    @PostMapping("/vacancies/{id}/cancel")
+    @Operation(summary = "Cancel an open vacancy")
+    public VacancyDto cancelVacancy(@PathVariable Long id) { return service.cancelVacancy(id); }
+
+    @PostMapping(value = "/resumes/parse", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Parse a PDF / DOCX / TXT resume and pre-check duplicates")
+    public ParsedResume parseResume(@RequestParam("file") MultipartFile file) { return resumes.parse(file); }
+}

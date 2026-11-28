@@ -1,0 +1,52 @@
+// Formatting helpers. Currency and regional format come from the company Settings
+// (applied by SettingsProvider through setFormatDefaults).
+let defaults = { currency: 'USD', locale: 'en-US' }
+
+export function setFormatDefaults(next) {
+  defaults = { ...defaults, ...Object.fromEntries(Object.entries(next).filter(([, v]) => v)) }
+}
+
+export const defaultCurrency = () => defaults.currency
+
+export function money(v, currency, compact = false) {
+  const n = Number(v ?? 0)
+  const cur = currency && currency !== 'MIXED' ? currency : defaults.currency
+  try {
+    return new Intl.NumberFormat(defaults.locale, {
+      style: 'currency',
+      currency: cur,
+      notation: compact ? 'compact' : 'standard',
+      maximumFractionDigits: compact ? 1 : 2,
+      minimumFractionDigits: compact ? 0 : 2,
+    }).format(n)
+  } catch {
+    return `${cur} ${n.toFixed(2)}`
+  }
+}
+
+export function fmtDate(iso) {
+  if (!iso) return '—'
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(defaults.locale, { day: '2-digit', month: 'short', year: 'numeric' })
+}
+
+export function fmtDateTime(iso) {
+  if (!iso) return '—'
+  return new Date(iso).toLocaleString(defaults.locale, { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export function monthName(m) {
+  return new Date(2000, m - 1, 1).toLocaleString(defaults.locale, { month: 'long' })
+}
+
+export function addDays(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + n))
+  return dt.toISOString().slice(0, 10)
+}
+
+export function todayIso() {
+  const d = new Date()
+  const off = d.getTimezoneOffset()
+  return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10)
+}

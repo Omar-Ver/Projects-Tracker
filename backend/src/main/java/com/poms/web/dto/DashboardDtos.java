@@ -1,0 +1,39 @@
+package com.poms.web.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+/** Reactive PO dashboard. Every number is recalculated from the filtered set of line items. */
+public final class DashboardDtos {
+    private DashboardDtos() {}
+
+    public record DashboardFilter(String q, String poNumber, String project, String lineItem,
+                                  String employeeId, String status) {
+        public boolean isEmpty() {
+            return blank(q) && blank(poNumber) && blank(project) && blank(lineItem) && blank(employeeId) && blank(status);
+        }
+        private static boolean blank(String s) { return s == null || s.isBlank(); }
+    }
+
+    /** Shared money + headcount metrics used at every level (overall, project, PO, line). */
+    public record Metrics(BigDecimal totalValue, BigDecimal utilized, BigDecimal committed, BigDecimal remaining,
+                          double utilizationPct, long activeEmployees, long resigningEmployees, long openVacancies) {}
+
+    public record EmployeeChip(Long id, String employeeId, String fullName, String status, LocalDate lastWorkingDay) {}
+
+    public record VacancyChip(Long id, String role, LocalDate availableFrom, String vacatedByEmployeeId) {}
+
+    public record LineRow(Long lineItemId, String lineNumber, String description, BigDecimal monthlyRate, int headcount,
+                          long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies) {}
+
+    public record PoRow(Long poId, String poNumber, Long projectId, String projectName, String status, String currency,
+                        LocalDate startDate, LocalDate endDate, Metrics metrics, List<LineRow> lineItems) {}
+
+    public record ProjectRow(Long projectId, String projectName, String clientName, int poCount, Metrics metrics) {}
+
+    public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics) {}
+
+    public record DashboardResponse(LocalDate systemDate, boolean filtered, Totals totals,
+                                    List<ProjectRow> projects, List<PoRow> purchaseOrders) {}
+}
