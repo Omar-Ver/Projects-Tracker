@@ -12,7 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-/** Activity log: records who changed what. Runs inside the caller's transaction. */
+/**
+ * Immutable audit log: who changed what, and when. Rows linked to a record (entity type + id) also
+ * form that record's change-history timeline. Runs inside the caller's transaction.
+ */
 @Service
 public class AuditService {
 
@@ -20,17 +23,40 @@ public class AuditService {
 
     public AuditService(AuditRepository repo) { this.repo = repo; }
 
+    /** Event linked to a record, e.g. ("PO_UPDATED", "PurchaseOrder", 7, "PO-2026-001", "period ..."). */
+    @Transactional
+    public void record(String action, String entityType, Long entityId, String entityRef, String details) {
+        repo.save(new AuditEntry(currentUser(), action, entityType, entityId, entityRef, details));
+    }
+
+    /** Event not tied to a single record (settings, sign-in failures...). */
     @Transactional
     public void record(String action, String entityType, String entityRef, String details) {
-        repo.save(new AuditEntry(currentUser(), action, entityType, entityRef, details));
+        record(action, entityType, null, entityRef, details);
+    }
+
+    /** Automatic changes (e.g. the nightly resignation job) are attributed to "system". */
+    @Transactional
+    public void recordSystem(String action, String entityType, Long entityId, String entityRef, String details) {
+        repo.save(new AuditEntry("system", action, entityType, entityId, entityRef, details));
     }
 
     @Transactional(readOnly = true)
     public List<AuditDto> recent(int limit) {
-        return repo.findAllByOrderByOccurredAtDescIdDesc(PageRequest.of(0, Math.max(1, Math.min(limit, 1000)))).stream()
-                .map(a -> new AuditDto(a.getId(), a.getOccurredAt(), a.getUsername(), a.getAction(), a.getEntityType(),
-                        a.getEntityRef(), a.getDetails()))
-                .toList();
+        return repo.findAllByOrderByOccurredAtDescIdDesc(PageRequest.of(0, Math.max(1, Math.min(limit, 5000)))).stream()
+                .map(AuditService::dto).toList();
+    }
+
+    /** Change history of one record, newest first. */
+    @Transactional(readOnly = true)
+    public List<AuditDto> history(String entityType, Long entityId) {
+        return repo.findByEntityTypeAndEntityIdOrderByOccurredAtDescIdDesc(entityType, entityId).stream()
+                .map(AuditService::dto).toList();
+    }
+
+    private static AuditDto dto(AuditEntry a) {
+        return new AuditDto(a.getId(), a.getOccurredAt(), a.getUsername(), a.getAction(), a.getEntityType(),
+                a.getEntityId(), a.getEntityRef(), a.getDetails());
     }
 
     public static String currentUser() {

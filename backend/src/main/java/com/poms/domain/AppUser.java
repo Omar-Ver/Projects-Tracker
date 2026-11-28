@@ -23,11 +23,29 @@ public class AppUser {
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
     private Instant lastLoginAt;
+    /** Comma-separated {@link Permission} names. */
+    @Column(nullable = false, length = 500)
+    private String permissions = "";
 
     protected AppUser() {}
     public AppUser(String username, String fullName, String passwordHash, UserRole role) {
         this.username = username; this.fullName = fullName; this.passwordHash = passwordHash; this.role = role;
+        setPermissionSet(role.defaults());
     }
+
+    public java.util.Set<Permission> getPermissionSet() {
+        java.util.Set<Permission> out = java.util.EnumSet.noneOf(Permission.class);
+        for (String p : permissions.split(",")) {
+            try { if (!p.isBlank()) out.add(Permission.valueOf(p.trim())); } catch (IllegalArgumentException ignored) { /* retired permission */ }
+        }
+        return out;
+    }
+
+    public void setPermissionSet(java.util.Set<Permission> set) {
+        this.permissions = set.stream().sorted().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
+    }
+
+    public boolean has(Permission p) { return getPermissionSet().contains(p); }
 
     public Long getId() { return id; }
     public String getUsername() { return username; }

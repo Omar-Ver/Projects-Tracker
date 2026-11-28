@@ -28,11 +28,10 @@ public class SettingsService {
     static final String EMPLOYEE_ID_PREFIX = "numbering.employee_id_prefix";
     static final String INVOICE_PREFIX = "numbering.invoice_prefix";
     static final String INVOICE_FOOTER = "invoice.footer";
-    static final String MANAGERS_CAN_DELETE = "access.managers_can_delete";
     /** Read directly by ClockService as well. */
     public static final String DATE_SIMULATION = "system.date_simulation";
 
-    public static final List<String> BRAND_COLORS = List.of("indigo", "blue", "sky", "teal", "emerald", "violet", "rose", "amber", "slate");
+    public static final List<String> BRAND_COLORS = List.of("advansys", "indigo", "blue", "sky", "teal", "emerald", "violet", "rose", "amber", "slate");
     public static final List<String> LOCALES = List.of("en-US", "en-GB", "en-IN", "en-AE", "ar-EG", "de-DE", "fr-FR", "es-ES");
     private static final Pattern LOGO = Pattern.compile("^data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$");
 
@@ -51,17 +50,16 @@ public class SettingsService {
     public SettingsDto get() {
         Map<String, String> s = all();
         return new SettingsDto(
-                s.getOrDefault(COMPANY_NAME, "PO Workforce"),
+                s.getOrDefault(COMPANY_NAME, "Advansys ESC"),
                 s.getOrDefault(COMPANY_ADDRESS, ""),
                 s.getOrDefault(COMPANY_LOGO, ""),
-                s.getOrDefault(BRAND_COLOR, "indigo"),
+                s.getOrDefault(BRAND_COLOR, "advansys"),
                 s.getOrDefault(CURRENCY, "USD"),
                 s.getOrDefault(LOCALE, "en-US"),
                 s.getOrDefault(EMPLOYEE_ID_PREFIX, props.employeeIdPrefix()),
                 s.getOrDefault(INVOICE_PREFIX, "INV-"),
                 s.getOrDefault(INVOICE_FOOTER, ""),
                 props.allowDateSimulation() && !"false".equals(s.get(DATE_SIMULATION)),
-                "true".equals(s.get(MANAGERS_CAN_DELETE)),
                 props.allowDateSimulation(),
                 BRAND_COLORS, LOCALES);
     }
@@ -75,7 +73,6 @@ public class SettingsService {
     public String currency() { return get().currency(); }
     public String employeeIdPrefix() { return get().employeeIdPrefix(); }
     public String invoicePrefix() { return get().invoicePrefix(); }
-    public boolean managersCanDelete() { return get().managersCanDelete(); }
 
     // ------------------------------------------------------------------ write
 
@@ -107,7 +104,6 @@ public class SettingsService {
         next.put(INVOICE_PREFIX, u.invoicePrefix().toUpperCase(Locale.ROOT));
         next.put(INVOICE_FOOTER, u.invoiceFooter() == null ? "" : u.invoiceFooter().trim());
         next.put(DATE_SIMULATION, String.valueOf(u.dateSimulationEnabled()));
-        next.put(MANAGERS_CAN_DELETE, String.valueOf(u.managersCanDelete()));
 
         Map<String, String> before = all();
         List<String> changed = new ArrayList<>();

@@ -57,7 +57,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, SettingsService settings, UserService users,
+    public SecurityFilterChain filterChain(HttpSecurity http, UserService users,
                                            SecurityContextRepository contextRepository, ObjectMapper json) throws Exception {
         ActiveUserFilter activeUserFilter = new ActiveUserFilter(users, contextRepository, json);
         http
@@ -65,7 +65,7 @@ public class SecurityConfig {
             .csrf(csrf -> csrf
                     .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                     .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
-                    .ignoringRequestMatchers("/api/auth/login", "/h2-console/**"))
+                    .ignoringRequestMatchers("/api/auth/login", "/api/auth/demo-login", "/h2-console/**"))
             .securityContext(sc -> sc.securityContextRepository(contextRepository))
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
@@ -74,19 +74,31 @@ public class SecurityConfig {
                     .frameOptions(f -> f.sameOrigin())
                     .referrerPolicy(r -> r.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)))
             .authorizeHttpRequests(a -> a
-                    .requestMatchers("/api/auth/login", "/api/auth/me", "/api/settings/public").permitAll()
+                    .requestMatchers("/api/auth/login", "/api/auth/me", "/api/auth/demo-accounts", "/api/auth/demo-login",
+                            "/api/settings/public").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                     .requestMatchers("/api/auth/**").authenticated()
+                    // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
-                    .requestMatchers("/api/users/**", "/api/audit/**", "/api/system/**").hasRole("ADMIN")
-                    .requestMatchers(HttpMethod.PUT, "/api/settings").hasRole("ADMIN")
-                    .requestMatchers(HttpMethod.DELETE, "/api/**").access((auth, ctx) ->
-                            new AuthorizationDecision(hasRole(auth.get(), "ADMIN")
-                                    || (hasRole(auth.get(), "MANAGER") && settings.managersCanDelete())))
+                    .requestMatchers("/api/users/**", "/api/system/**").hasAuthority("PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
+                    .requestMatchers("/api/audit/**").hasAuthority("PERM_AUDIT")
+                    // deletes: "Delete Records" plus the permission for that area
+                    .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").access(allOf("DELETE", "INVOICES"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/**").denyAll()
+                    // everyone signed in can view
                     .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
-                    .requestMatchers("/api/**").hasAnyRole("ADMIN", "MANAGER")
+                    // changes, by area
+                    .requestMatchers("/api/projects/**").hasAuthority("PERM_PROJECTS")
+                    .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**").hasAuthority("PERM_POS")
+                    .requestMatchers("/api/employees/**", "/api/resumes/**").hasAuthority("PERM_EMPLOYEES")
+                    .requestMatchers("/api/invoices/**").hasAuthority("PERM_INVOICES")
+                    .requestMatchers("/api/**").denyAll()
                     .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").authenticated()
-                    .requestMatchers("/h2-console/**").hasRole("ADMIN")
+                    .requestMatchers("/h2-console/**").hasAuthority("PERM_ADMIN")
                     .anyRequest().permitAll())
             .exceptionHandling(e -> e
                     .authenticationEntryPoint((req, res, ex) ->
@@ -99,8 +111,17 @@ public class SecurityConfig {
         return http.build();
     }
 
-    static boolean hasRole(Authentication a, String role) {
-        return a != null && a.getAuthorities().stream().map(GrantedAuthority::getAuthority).anyMatch(("ROLE_" + role)::equals);
+    /** Requires every listed permission (e.g. DELETE and POS). */
+    private static org.springframework.security.authorization.AuthorizationManager<org.springframework.security.web.access.intercept.RequestAuthorizationContext>
+            allOf(String... permissions) {
+        return (auth, ctx) -> {
+            Authentication a = auth.get();
+            if (a == null) return new AuthorizationDecision(false);
+            java.util.Set<String> held = new java.util.HashSet<>();
+            for (GrantedAuthority g : a.getAuthorities()) held.add(g.getAuthority());
+            for (String p : permissions) if (!held.contains("PERM_" + p)) return new AuthorizationDecision(false);
+            return new AuthorizationDecision(true);
+        };
     }
 
     static void write(ObjectMapper json, HttpServletResponse res, int status, String error, String message) throws IOException {

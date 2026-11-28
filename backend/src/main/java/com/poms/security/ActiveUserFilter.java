@@ -60,12 +60,15 @@ class ActiveUserFilter extends OncePerRequestFilter {
             SecurityConfig.write(json, response, 401, "Unauthorized", "Your account has been disabled or removed. Contact an administrator.");
             return;
         }
-        String role = "ROLE_" + user.getRole().name();
-        boolean sameRole = auth.getAuthorities().size() == 1
-                && auth.getAuthorities().iterator().next().getAuthority().equals(role);
-        if (!sameRole) {
+        var current = UserService.authorities(user);
+        java.util.Set<String> now = new java.util.HashSet<>();
+        current.forEach(g -> now.add(g.getAuthority()));
+        java.util.Set<String> held = new java.util.HashSet<>();
+        auth.getAuthorities().forEach(g -> held.add(g.getAuthority()));
+        if (!now.equals(held)) {
+            // permissions were changed by an administrator: apply them from this request on
             UsernamePasswordAuthenticationToken updated = UsernamePasswordAuthenticationToken.authenticated(
-                    auth.getPrincipal(), null, List.of(new SimpleGrantedAuthority(role)));
+                    auth.getPrincipal(), null, current);
             SecurityContext ctx = SecurityContextHolder.createEmptyContext();
             ctx.setAuthentication(updated);
             SecurityContextHolder.setContext(ctx);
@@ -81,7 +84,7 @@ class ActiveUserFilter extends OncePerRequestFilter {
     private static boolean allowedWithTemporaryPassword(HttpServletRequest r) {
         String uri = r.getRequestURI();
         boolean get = "GET".equalsIgnoreCase(r.getMethod());
-        return uri.startsWith("/api/auth/") || uri.equals("/api/settings/public")
+        return uri.startsWith("/api/auth/") || uri.equals("/api/settings/public") || uri.equals("/api/users/catalog")
                 || (get && (uri.equals("/api/settings") || uri.equals("/api/system/date")));
     }
 }

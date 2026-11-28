@@ -2,11 +2,14 @@ package com.poms.service;
 
 import com.poms.common.ApiException;
 import com.poms.domain.AppUser;
+import com.poms.domain.Permission;
 import com.poms.domain.UserRole;
 import com.poms.repository.AppUserRepository;
 import com.poms.web.dto.AuthDtos.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -17,24 +20,28 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
-/** Users and roles: sign-in lookup, self-service password change and administration. */
+/** Users, role presets and permissions: sign-in lookup, self-service password change and administration. */
 @Service
 public class UserService implements UserDetailsService {
 
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    /** Accounts created when DEMO_LOGINS=true, offered as one-click sign-in on the login page. */
+    public static final List<String[]> DEMO_USERS = List.of(
+            new String[]{"admin@advansys-esc.com", "Demo Administrator", "ADMIN"},
+            new String[]{"finance@advansys-esc.com", "Demo Finance & Billing Manager", "FINANCE"},
+            new String[]{"pmo@advansys-esc.com", "Demo Delivery & PMO Lead", "PMO"},
+            new String[]{"auditor@advansys-esc.com", "Demo Compliance Auditor", "AUDITOR"});
+
     private final AppUserRepository users;
     private final PasswordEncoder encoder;
-    private final SettingsService settings;
     private final AuditService audit;
 
-    public UserService(AppUserRepository users, PasswordEncoder encoder, SettingsService settings, AuditService audit) {
-        this.users = users; this.encoder = encoder; this.settings = settings; this.audit = audit;
+    public UserService(AppUserRepository users, PasswordEncoder encoder, AuditService audit) {
+        this.users = users; this.encoder = encoder; this.audit = audit;
     }
 
     // ------------------------------------------------------------------ Spring Security lookup
@@ -44,7 +51,15 @@ public class UserService implements UserDetailsService {
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         AppUser u = users.findByUsername(normalize(username)).orElseThrow(() -> new UsernameNotFoundException(username));
         return User.withUsername(u.getUsername()).password(u.getPasswordHash())
-                .roles(u.getRole().name()).disabled(!u.isEnabled()).build();
+                .authorities(authorities(u)).disabled(!u.isEnabled()).build();
+    }
+
+    /** ROLE_&lt;preset&gt; plus PERM_&lt;permission&gt; for every permission the user holds. */
+    public static List<GrantedAuthority> authorities(AppUser u) {
+        List<GrantedAuthority> out = new ArrayList<>();
+        out.add(new SimpleGrantedAuthority("ROLE_" + u.getRole().name()));
+        u.getPermissionSet().forEach(p -> out.add(new SimpleGrantedAuthority(p.authority())));
+        return out;
     }
 
     // ------------------------------------------------------------------ current user
@@ -52,20 +67,17 @@ public class UserService implements UserDetailsService {
     @Transactional(readOnly = true)
     public MeResponse me(Authentication auth) {
         AppUser u = users.findByUsername(auth.getName()).orElse(null);
-        if (u == null || !u.isEnabled()) return new MeResponse(false, null, null);
-        return new MeResponse(true, dto(u), permissions(u.getRole()));
-    }
-
-    public Permissions permissions(UserRole role) {
-        boolean admin = role == UserRole.ADMIN;
-        boolean manager = role == UserRole.MANAGER;
-        return new Permissions(admin || manager, admin || (manager && settings.managersCanDelete()), admin);
+        if (u == null || !u.isEnabled()) return new MeResponse(false, null, List.of());
+        UserDto dto = dto(u);
+        return new MeResponse(true, dto, dto.permissions());
     }
 
     @Transactional
     public void recordLogin(String username) {
-        users.findByUsername(username).ifPresent(u -> u.setLastLoginAt(Instant.now()));
-        audit.record("SIGNED_IN", "User", username, null);
+        users.findByUsername(username).ifPresent(u -> {
+            u.setLastLoginAt(Instant.now());
+            audit.record("SIGNED_IN", "User", u.getId(), username, null);
+        });
     }
 
     @Transactional
@@ -78,21 +90,23 @@ public class UserService implements UserDetailsService {
             throw ApiException.rule("Choose a new password.", Map.of("newPassword", "The new password must be different from the current one."));
         u.setPasswordHash(encoder.encode(req.newPassword()));
         u.setMustChangePassword(false);
-        audit.record("PASSWORD_CHANGED", "User", username, null);
+        audit.record("PASSWORD_CHANGED", "User", u.getId(), username, null);
     }
 
-    @Transactional(readOnly = true)
-    public boolean mustChangePassword(String username) {
-        return users.findByUsername(username).map(AppUser::isMustChangePassword).orElse(false);
-    }
-
-    /** Current role and enabled flag, re-read on every request so admin changes apply immediately. */
+    /** Current permissions and enabled flag, re-read on every request so admin changes apply immediately. */
     @Transactional(readOnly = true)
     public AppUser findActive(String username) {
         return users.findByUsername(username).filter(AppUser::isEnabled).orElse(null);
     }
 
     // ------------------------------------------------------------------ administration
+
+    public Catalog catalog() {
+        return new Catalog(
+                Arrays.stream(UserRole.values()).map(r -> new RoleInfo(r.name(), r.label(),
+                        r.defaults().stream().map(Enum::name).toList())).toList(),
+                Arrays.stream(Permission.values()).map(p -> new PermissionInfo(p.name(), p.label(), p.description())).toList());
+    }
 
     @Transactional(readOnly = true)
     public List<UserDto> list() {
@@ -105,10 +119,13 @@ public class UserService implements UserDetailsService {
         if (users.existsByUsername(username))
             throw ApiException.conflict("Username already taken.", Map.of("username", "A user called " + username + " already exists."));
         UserRole role = role(req.role());
+        Set<Permission> perms = permissions(req.permissions(), role);
         String password = req.password() == null || req.password().isBlank() ? generatePassword() : req.password();
         checkStrength(password, username, "password");
-        AppUser u = users.save(new AppUser(username, req.fullName().trim(), encoder.encode(password), role));
-        audit.record("USER_CREATED", "User", username, role.name());
+        AppUser u = new AppUser(username, req.fullName().trim(), encoder.encode(password), role);
+        u.setPermissionSet(perms);
+        users.save(u);
+        audit.record("USER_CREATED", "User", u.getId(), username, role.label() + "; permissions: " + names(perms));
         return new UserWithPassword(dto(u), password);
     }
 
@@ -116,18 +133,30 @@ public class UserService implements UserDetailsService {
     public UserDto update(Long id, UpdateUserRequest req, String actingUser) {
         AppUser u = find(id);
         UserRole role = role(req.role());
+        Set<Permission> perms = permissions(req.permissions(), role);
         boolean self = u.getUsername().equals(actingUser);
-        if (self && (!req.enabled() || role != u.getRole()))
-            throw ApiException.rule("You can't disable your own account or change your own role. Ask another administrator.");
-        boolean losesAdmin = u.getRole() == UserRole.ADMIN && u.isEnabled() && (role != UserRole.ADMIN || !req.enabled());
-        if (losesAdmin && users.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1)
-            throw ApiException.rule("This is the last active administrator. Make someone else an administrator first.");
-        String changes = (u.getRole() != role ? "role " + u.getRole() + " → " + role + "; " : "")
-                + (u.isEnabled() != req.enabled() ? (req.enabled() ? "enabled" : "disabled") : "");
+        if (self && (!req.enabled() || !perms.contains(Permission.ADMIN)))
+            throw ApiException.rule("You can't disable your own account or remove your own Admin permission. Ask another administrator.");
+        boolean losesAdmin = u.isEnabled() && u.has(Permission.ADMIN) && (!perms.contains(Permission.ADMIN) || !req.enabled());
+        if (losesAdmin && activeAdmins() <= 1)
+            throw ApiException.rule("This is the last active administrator. Give someone else the Admin RBAC permission first.");
+
+        List<String> changes = new ArrayList<>();
+        if (u.getRole() != role) changes.add("role " + u.getRole().label() + " → " + role.label());
+        Set<Permission> before = u.getPermissionSet();
+        Set<Permission> added = EnumSet.noneOf(Permission.class); added.addAll(perms); added.removeAll(before);
+        Set<Permission> removed = EnumSet.noneOf(Permission.class); removed.addAll(before); removed.removeAll(perms);
+        if (!added.isEmpty()) changes.add("granted " + labels(added));
+        if (!removed.isEmpty()) changes.add("revoked " + labels(removed));
+        if (u.isEnabled() != req.enabled()) changes.add(req.enabled() ? "enabled" : "disabled");
+        if (!u.getFullName().equals(req.fullName().trim())) changes.add("name → " + req.fullName().trim());
+
         u.setFullName(req.fullName().trim());
         u.setRole(role);
+        u.setPermissionSet(perms);
         u.setEnabled(req.enabled());
-        audit.record("USER_UPDATED", "User", u.getUsername(), changes.isBlank() ? "name updated" : changes);
+        audit.record(added.isEmpty() && removed.isEmpty() ? "USER_UPDATED" : "PERMISSIONS_CHANGED", "User", u.getId(),
+                u.getUsername(), changes.isEmpty() ? "no changes" : String.join("; ", changes));
         return dto(u);
     }
 
@@ -137,7 +166,7 @@ public class UserService implements UserDetailsService {
         String password = generatePassword();
         u.setPasswordHash(encoder.encode(password));
         u.setMustChangePassword(true);
-        audit.record("PASSWORD_RESET", "User", u.getUsername(), "temporary password issued");
+        audit.record("PASSWORD_RESET", "User", u.getId(), u.getUsername(), "temporary password issued");
         return new UserWithPassword(dto(u), password);
     }
 
@@ -145,10 +174,10 @@ public class UserService implements UserDetailsService {
     public void delete(Long id, String actingUser) {
         AppUser u = find(id);
         if (u.getUsername().equals(actingUser)) throw ApiException.rule("You can't delete your own account.");
-        if (u.getRole() == UserRole.ADMIN && u.isEnabled() && users.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1)
+        if (u.isEnabled() && u.has(Permission.ADMIN) && activeAdmins() <= 1)
             throw ApiException.rule("This is the last active administrator and can't be deleted.");
         users.delete(u);
-        audit.record("USER_DELETED", "User", u.getUsername(), u.getRole().name());
+        audit.record("USER_DELETED", "User", u.getId(), u.getUsername(), u.getRole().label());
     }
 
     /** First start on an empty database: create the initial administrator. Returns the password used. */
@@ -158,11 +187,11 @@ public class UserService implements UserDetailsService {
         AppUser u = new AppUser(normalize(username), "Administrator", encoder.encode(password), UserRole.ADMIN);
         u.setMustChangePassword(true);
         users.save(u);
-        audit.record("USER_CREATED", "User", u.getUsername(), "initial administrator");
+        audit.record("USER_CREATED", "User", u.getId(), u.getUsername(), "initial administrator");
         return password;
     }
 
-    /** Recovery (ADMIN_RESET): make sure this account exists, is enabled, is ADMIN and has this password. */
+    /** Recovery (ADMIN_RESET): make sure this account exists, is enabled, has every permission and this password. */
     @Transactional
     public void recoverAdmin(String username, String password) {
         String name = normalize(username);
@@ -170,14 +199,45 @@ public class UserService implements UserDetailsService {
                 .orElseGet(() -> users.save(new AppUser(name, "Administrator", encoder.encode(password), UserRole.ADMIN)));
         u.setPasswordHash(encoder.encode(password));
         u.setRole(UserRole.ADMIN);
+        u.setPermissionSet(UserRole.ADMIN.defaults());
         u.setEnabled(true);
         u.setMustChangePassword(true);
-        audit.record("ADMIN_RECOVERED", "User", name, "access restored with ADMIN_RESET");
+        audit.recordSystem("ADMIN_RECOVERED", "User", u.getId(), name, "access restored with ADMIN_RESET");
+    }
+
+    /** DEMO_LOGINS=true: create the demo accounts (random passwords; used through one-click demo sign-in). */
+    @Transactional
+    public void ensureDemoUsers() {
+        for (String[] d : DEMO_USERS) {
+            if (users.existsByUsername(d[0])) continue;
+            UserRole role = UserRole.valueOf(d[2]);
+            AppUser u = new AppUser(d[0], d[1], encoder.encode(generatePassword()), role);
+            u.setMustChangePassword(false);
+            users.save(u);
+            audit.recordSystem("USER_CREATED", "User", u.getId(), d[0], "demo account (" + role.label() + ")");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<DemoAccount> demoAccounts() {
+        List<DemoAccount> out = new ArrayList<>();
+        for (String[] d : DEMO_USERS)
+            users.findByUsername(d[0]).filter(AppUser::isEnabled)
+                    .ifPresent(u -> out.add(new DemoAccount(u.getUsername(), u.getFullName(), u.getRole().label())));
+        return out;
+    }
+
+    public static boolean isDemoUser(String username) {
+        return DEMO_USERS.stream().anyMatch(d -> d[0].equals(normalize(username)));
     }
 
     public long count() { return users.count(); }
 
     // ------------------------------------------------------------------ helpers
+
+    private long activeAdmins() {
+        return users.findAll().stream().filter(x -> x.isEnabled() && x.has(Permission.ADMIN)).count();
+    }
 
     private AppUser find(Long id) {
         return users.findById(id).orElseThrow(() -> ApiException.notFound("User " + id + " not found."));
@@ -187,9 +247,25 @@ public class UserService implements UserDetailsService {
         try {
             return UserRole.valueOf(role.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw ApiException.rule("Unknown role.", Map.of("role", "Role must be ADMIN, MANAGER or VIEWER."));
+            throw ApiException.rule("Unknown role.", Map.of("role", "Choose one of the listed roles."));
         }
     }
+
+    private static Set<Permission> permissions(List<String> requested, UserRole role) {
+        if (requested == null) return role.defaults();
+        Set<Permission> out = EnumSet.noneOf(Permission.class);
+        for (String p : requested) {
+            try {
+                out.add(Permission.valueOf(p.trim().toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException e) {
+                throw ApiException.rule("Unknown permission.", Map.of("permissions", "Unknown permission: " + p));
+            }
+        }
+        return out;
+    }
+
+    private static String names(Set<Permission> s) { return s.isEmpty() ? "none" : labels(s); }
+    private static String labels(Set<Permission> s) { return String.join(", ", s.stream().map(Permission::label).toList()); }
 
     private static void checkStrength(String password, String username, String field) {
         if (password.length() < 8)
@@ -204,7 +280,6 @@ public class UserService implements UserDetailsService {
     private static String generatePassword() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 14; i++) sb.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
-        // guarantee at least one digit (first half) and one letter (second half)
         String digits = "23456789", letters = "abcdefghijkmnpqrstuvwxyz";
         sb.setCharAt(RANDOM.nextInt(7), digits.charAt(RANDOM.nextInt(digits.length())));
         sb.setCharAt(7 + RANDOM.nextInt(7), letters.charAt(RANDOM.nextInt(letters.length())));
@@ -212,7 +287,8 @@ public class UserService implements UserDetailsService {
     }
 
     static UserDto dto(AppUser u) {
-        return new UserDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(), u.isEnabled(),
+        return new UserDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(), u.getRole().label(),
+                u.getPermissionSet().stream().map(Enum::name).toList(), u.isEnabled(),
                 u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt());
     }
 }

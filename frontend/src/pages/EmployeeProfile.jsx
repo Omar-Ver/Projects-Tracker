@@ -7,6 +7,7 @@ import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { defaultCurrency, fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../components/ui'
+import HistoryTimeline from '../components/History'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -82,13 +83,13 @@ export default function EmployeeProfile() {
             <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{emp.employeeId}</span> · {emp.role}
           </p>
         </div>
-        {(can.manage || can.delete) && (
+        {(can.employees || can.del.employees) && (
           <div className="flex flex-wrap gap-2">
-            {can.manage && !resigned && <>
+            {can.employees && !resigned && <>
               <button className="btn-secondary" onClick={() => setEditOpen(true)}><Pencil className="h-4 w-4" />Edit</button>
-              <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />Change PO</button>
+              <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />{cur ? 'Re-allocate PO' : 'Assign to PO'}</button>
             </>}
-            {can.delete && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleteOpen(true)} title="Delete this record permanently"><Trash2 className="h-4 w-4" />Delete</button>}
+            {can.del.employees && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleteOpen(true)} title="Delete this record permanently"><Trash2 className="h-4 w-4" />Delete</button>}
           </div>
         )}
       </div>
@@ -114,7 +115,7 @@ export default function EmployeeProfile() {
                 <Info label="Assigned since" value={fmtDate(cur.startDate)} />
               </div>
             ) : (
-              <Empty icon={Briefcase} title="No active PO allocation">{resigned ? 'Allocation closed on the last working day.' : 'Use “Change PO” to allocate.'}</Empty>
+              <Empty icon={Briefcase} title="No active PO allocation">{resigned ? 'Allocation closed on the last working day.' : 'Use “Assign to PO” to allocate.'}</Empty>
             )}
           </section>
 
@@ -138,6 +139,11 @@ export default function EmployeeProfile() {
                 </table>
               </div>
             ) : <p className="px-5 pb-5 text-sm text-slate-500">No previous PO assignments.</p>}
+          </section>
+
+          <section className="card p-5">
+            <h2 className="mb-4 flex items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />Change history</h2>
+            <HistoryTimeline type="Employee" id={emp.id} compact />
           </section>
 
           {emp.vacanciesCreated.length > 0 && (
@@ -180,7 +186,7 @@ export default function EmployeeProfile() {
             )}
           </section>
 
-          {!resigned && can.manage && (
+          {!resigned && can.employees && (
             <section className="card p-5">
               <h2 className="mb-1 flex items-center gap-2 font-semibold"><LogOut className="h-4 w-4 text-amber-500" />Resignation</h2>
               <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
@@ -293,26 +299,49 @@ function TransferModal({ open, onClose, emp, onSaved }) {
     setEffectiveDate(date?.systemDate || '')
     api.get('/api/allocation-options').then((o) => setOptions(o.filter((x) => x.type === 'LINE_ITEM'))).catch(() => {})
   }, [open, date])
+  const cur = emp.currentAssignment
+  const target = options.find((o) => String(o.lineItemId) === String(lineItemId))
+  const dayBefore = effectiveDate ? (() => { const d = new Date(effectiveDate); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10) })() : null
   const save = async () => {
     try {
       await api.post(`/api/employees/${emp.id}/transfer`, { lineItemId: Number(lineItemId), effectiveDate })
-      toast.success('PO allocation changed', 'Previous allocation moved to the PO history log.')
+      toast.success(cur ? 'Re-allocated' : 'Assigned to PO', cur ? 'The previous PO is now in the PO history, ending the day before.' : `Billing starts ${fmtDate(effectiveDate)}.`)
       onSaved(); onClose()
-    } catch (e) { toast.error('Transfer failed', Object.values(e.fieldErrors || {})[0] || e.message) }
+    } catch (e) { toast.error(cur ? 'Re-allocation failed' : 'Assignment failed', Object.values(e.fieldErrors || {})[0] || e.message) }
   }
   return (
-    <Modal open={open} onClose={onClose} title="Change PO allocation"
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!lineItemId || !effectiveDate} onClick={save}>Transfer</button></>}>
+    <Modal open={open} onClose={onClose} title={cur ? 'Re-allocate to another PO' : 'Assign to a PO'}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!lineItemId || !effectiveDate} onClick={save}>{cur ? 'Re-allocate' : 'Assign'}</button></>}>
       <div className="space-y-4">
-        <Field label="Target PO line item" required>
+        {cur && (
+          <p className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
+            Currently on <b>{cur.poNumber}</b> line {cur.lineNumber} since {fmtDate(cur.startDate)}.
+          </p>
+        )}
+        <Field label="New PO line item" required
+          hint={options.filter((o) => o.lineItemId !== cur?.lineItemId).length === 0
+            ? 'No free slots on open POs. Add a line item or raise a headcount on the Purchase Orders page first.' : undefined}>
           <select className="input" value={lineItemId} onChange={(e) => setLineItemId(e.target.value)}>
             <option value="">Select a line item with a free slot…</option>
-            {options.filter((o) => o.lineItemId !== emp.currentAssignment?.lineItemId).map((o) => (
+            {options.filter((o) => o.lineItemId !== cur?.lineItemId).map((o) => (
               <option key={o.lineItemId} value={o.lineItemId}>{o.poNumber} · L{o.lineNumber} {o.description} — {money(o.monthlyRate, o.currency)}/mo ({o.availableSlots} free)</option>
             ))}
           </select>
         </Field>
-        <Field label="Effective date" required hint="The current allocation ends the day before."><input type="date" className="input" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} /></Field>
+        <Field label={cur ? 'Re-allocation date (start on the new PO)' : 'Start date on this PO'} required
+          hint={cur ? 'Can be in the past or the future.' : `Can't be before the hire date (${fmtDate(emp.hireDate)}).`}>
+          <input type="date" className="input" min={cur ? undefined : emp.hireDate} value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
+        </Field>
+        {effectiveDate && target && (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+            <p className="font-semibold">How invoices will split</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {cur && <li><b>{cur.poNumber}</b> is billed up to <b>{fmtDate(dayBefore)}</b>.</li>}
+              <li><b>{target.poNumber}</b> is billed from <b>{fmtDate(effectiveDate)}</b> at {money(target.monthlyRate, target.currency)}/mo.</li>
+              {cur && <li>A month containing the change shows both POs, each pro-rated by its days.</li>}
+            </ul>
+          </div>
+        )}
       </div>
     </Modal>
   )

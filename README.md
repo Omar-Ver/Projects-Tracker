@@ -79,6 +79,7 @@ There are 22 tests.
 | `DB_URL` / `DB_USER` / `DB_PASSWORD` | H2 file DB | Database connection |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / generated | First administrator (empty database only) |
 | `ADMIN_RESET` | false | Recovery: re-enables `ADMIN_USERNAME` as admin with `ADMIN_PASSWORD` |
+| `DEMO_LOGINS` | false | One-click demo sign-in on the login page. **Never true in production.** |
 | `SEED_DEMO_DATA` | true | Seed demo data into an empty DB. **false in production.** |
 | `ALLOW_DATE_SIMULATION` | true | Allows the "System Date" simulator at all. **false in production.** |
 | `COOKIE_SECURE` | false | **true** when served over HTTPS |
@@ -91,13 +92,32 @@ There are 22 tests.
 
 ## 2. Users, roles and settings
 
-### Sign-in and roles
+### Sign-in, roles and permissions
 
-| Role | Can do |
+Everyone signed in can **view** all data. Per-user **permissions** unlock changes, and an administrator toggles them live in **Admin & Permissions**:
+
+| Permission | Unlocks |
 |---|---|
-| **Administrator** | Everything: Settings, users, deletes, the System Date simulator |
-| **Manager** | Onboarding, resignations, transfers, POs, line items, projects, issuing invoices. Can delete only if **Settings → Access** allows it. |
-| **Viewer** | Read-only access to everything, and export invoices |
+| Projects | create and edit projects |
+| POs & Vacancies | create and edit POs and line items; close/reopen POs; cancel vacancies |
+| Employees | onboard candidates, edit profiles, set last working days, re-allocate to another PO |
+| Invoices | issue invoices |
+| Delete Records | permanently delete, in the areas above that the user also holds |
+| Audit Log | view the global audit log |
+| Admin RBAC | users and permissions, company settings, the System Date simulator |
+
+Role presets fill in permissions, which can then be adjusted per person:
+- **Administrator:** all permissions.
+- **Finance & Billing Manager:** POs & Vacancies, Invoices, Audit Log.
+- **Delivery & PMO Lead:** Projects, POs & Vacancies, Employees.
+- **Compliance Auditor:** Audit Log.
+- **Viewer:** read-only.
+
+Every project, PO and employee has its own **change history**, and every sign-in, edit, lifecycle transition, permission change and deletion also appears in the **Audit Log** page, which you can filter and export to CSV.
+
+**Re-allocation dates.** When an employee is first assigned, you can set a **start date on the PO** that differs from the hire date. When they move to another PO, the **re-allocation date** closes the old PO the day before and starts the new one. Invoices for that month bill each PO only for its own days.
+
+**Demo mode** (`DEMO_LOGINS=true`) adds one-click sign-in buttons for demo Admin, Finance, PMO and Auditor accounts. Anyone who can open the site could then sign in as admin, so **never enable it in production**.
 
 The server enforces these rules; the UI hides buttons a user can't use.
 - New users and password resets get a **temporary password**, which must be changed at the next sign-in.

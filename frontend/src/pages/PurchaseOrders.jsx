@@ -1,0 +1,71 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { FileStack, Plus, Search, FilterX } from 'lucide-react'
+import { api, qs } from '../api'
+import { useAuth, useSystem, useToast } from '../context'
+import { money } from '../format'
+import { Empty, PageHeader, Spinner, Tabs, useDebounced } from '../components/ui'
+import { NewPoModal, PoCard } from '../components/po'
+
+export default function PurchaseOrders() {
+  const { version, refresh } = useSystem()
+  const { can } = useAuth()
+  const toast = useToast()
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(params.get('po') || '')
+  const [project, setProject] = useState('')
+  const [status, setStatus] = useState('ALL')
+  const dq = useDebounced(q, 250)
+  const [data, setData] = useState(null)
+  const [projects, setProjects] = useState([])
+  const [fullPos, setFullPos] = useState([])
+  const [creating, setCreating] = useState(false)
+
+  useEffect(() => {
+    api.get('/api/dashboard' + qs({ q: dq, project })).then(setData).catch((e) => toast.error('Could not load POs', e.message))
+  }, [dq, project, version]) // eslint-disable-line
+  useEffect(() => {
+    Promise.all([api.get('/api/projects'), api.get('/api/purchase-orders')]).then(([p, o]) => { setProjects(p); setFullPos(o) }).catch(() => {})
+  }, [version])
+
+  const list = useMemo(() => (data?.purchaseOrders || []).filter((p) => status === 'ALL' || p.status === status), [data, status])
+  const count = (s) => (data?.purchaseOrders || []).filter((p) => s === 'ALL' || p.status === s).length
+
+  return (
+    <div>
+      <PageHeader title="Purchase Orders" subtitle="POs, their line items (billable slots), assigned staff and open vacancies"
+        actions={can.pos && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New PO</button>} />
+
+      <div className="card mb-5 flex flex-col gap-3 p-4 md:flex-row md:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input className="input pl-9" placeholder="Search PO #, project, line item, employee…" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <select className="input md:w-56" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+          <option value="">All projects</option>
+          {projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
+        </select>
+        <Tabs active={status} onChange={setStatus} tabs={[
+          { key: 'ALL', label: 'All', count: count('ALL') }, { key: 'ACTIVE', label: 'Active', count: count('ACTIVE') }, { key: 'CLOSED', label: 'Closed', count: count('CLOSED') },
+        ]} />
+        {(q || project) && <button className="btn-secondary px-2.5" onClick={() => { setQ(''); setProject('') }} title="Clear filters"><FilterX className="h-4 w-4" /></button>}
+      </div>
+
+      {data && list.length > 0 && (
+        <p className="mb-3 text-xs text-slate-500">
+          {list.length} PO(s) · total value {money(list.reduce((s, p) => s + Number(p.metrics.totalValue), 0), [...new Set(list.map((p) => p.currency))].length === 1 ? list[0].currency : undefined)}
+          {' '}· click a PO to see its line items, staff, actions and change history
+        </p>
+      )}
+      <div className="space-y-4">
+        {!data && <div className="flex justify-center p-16"><Spinner /></div>}
+        {list.map((po) => (
+          <PoCard key={po.poId} po={po} expandAll={!!dq && list.length <= 3} fullPo={fullPos.find((x) => x.id === po.poId)} projects={projects} onChanged={refresh} />
+        ))}
+        {data && list.length === 0 && <div className="card"><Empty icon={FileStack} title="No purchase orders found">{can.pos ? 'Create a PO, or change the filters.' : 'Change the filters.'}</Empty></div>}
+      </div>
+
+      <NewPoModal open={creating} onClose={() => setCreating(false)} projects={projects} onCreated={refresh} />
+    </div>
+  )
+}

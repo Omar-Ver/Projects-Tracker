@@ -24,7 +24,9 @@ public record AppProperties(
         List<String> corsOrigins,
         String adminUsername,
         String adminPassword,
-        boolean adminReset
+        boolean adminReset,
+        /* DEMO_LOGINS: creates demo accounts with one-click sign-in on the login page. Never in production. */
+        boolean demoLogins
 ) {
     public AppProperties {
         if (employeeIdPrefix == null || employeeIdPrefix.isBlank()) employeeIdPrefix = "EMP-";

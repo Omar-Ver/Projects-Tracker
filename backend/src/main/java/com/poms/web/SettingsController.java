@@ -34,6 +34,10 @@ public class SettingsController {
     public SettingsDto update(@Valid @RequestBody SettingsUpdate req) { return settings.update(req); }
 
     @GetMapping("/audit")
-    @Operation(summary = "Most recent activity log entries (administrators only)")
-    public List<AuditDto> audit(@RequestParam(defaultValue = "200") int limit) { return audit.recent(limit); }
+    @Operation(summary = "Global audit log, newest first (Audit Log permission)")
+    public List<AuditDto> audit(@RequestParam(defaultValue = "1000") int limit) { return audit.recent(limit); }
+
+    @GetMapping("/history")
+    @Operation(summary = "Change history of one record: type = Project | PurchaseOrder | Employee | User | Invoice")
+    public List<AuditDto> history(@RequestParam String type, @RequestParam Long id) { return audit.history(type, id); }
 }

@@ -9,11 +9,10 @@ import { fmtDateTime } from '../format'
 import { ConfirmDialog, Empty, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle } from '../components/ui'
 
 const TABS = [
-  { key: 'company', label: 'Company', icon: Building2 },
+  { key: 'users', label: 'Users & permissions', icon: UsersIcon },
+  { key: 'company', label: 'Company & branding', icon: Building2 },
   { key: 'regional', label: 'Regional & numbering', icon: Globe2 },
-  { key: 'access', label: 'Access & system', icon: ShieldCheck },
-  { key: 'users', label: 'Users', icon: UsersIcon },
-  { key: 'activity', label: 'Activity log', icon: History },
+  { key: 'access', label: 'System', icon: ShieldCheck },
 ]
 
 const LOCALE_LABEL = {
@@ -27,17 +26,16 @@ const LOCALE_LABEL = {
   'es-ES': 'Español — 1.234,56',
 }
 
-export default function Settings() {
-  const [tab, setTab] = useState('company')
+export default function Admin() {
+  const [tab, setTab] = useState('users')
   return (
     <div>
-      <PageHeader title="Settings" subtitle="Make the application fit your company: branding, formats, numbering, access rules and user accounts." />
+      <PageHeader title="Admin & Permissions" subtitle="User accounts and what each person may do, plus company branding, formats and numbering." />
       <div className="mb-5 overflow-x-auto">
         <Tabs active={tab} onChange={setTab} tabs={TABS.map((t) => ({ key: t.key, label: t.label }))} />
       </div>
       {['company', 'regional', 'access'].includes(tab) && <PreferencesForm tab={tab} />}
       {tab === 'users' && <UsersPanel />}
-      {tab === 'activity' && <ActivityPanel />}
     </div>
   )
 }
@@ -223,57 +221,58 @@ function RegionalTab({ f, set, errors }) {
 
 function AccessTab({ f, set, errors }) {
   return (
-    <>
-      <Section title="Roles" description="What each type of account can do. Assign roles in the Users tab.">
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead><tr><th className="th pl-0">Role</th><th className="th">View & export</th><th className="th">Create & edit</th><th className="th">Delete</th><th className="th">Settings & users</th></tr></thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              <tr><td className="td pl-0 font-semibold">Administrator</td><td className="td">✓</td><td className="td">✓</td><td className="td">✓</td><td className="td">✓</td></tr>
-              <tr><td className="td pl-0 font-semibold">Manager</td><td className="td">✓</td><td className="td">✓</td><td className="td">{f.managersCanDelete ? '✓' : '—'}</td><td className="td">—</td></tr>
-              <tr><td className="td pl-0 font-semibold">Viewer</td><td className="td">✓</td><td className="td">—</td><td className="td">—</td><td className="td">—</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <Toggle checked={f.managersCanDelete} onChange={(v) => set('managersCanDelete', v)}
-          label="Allow managers to delete records"
-          description="Employees, POs, line items, projects and issued invoices. Deletions are always written to the activity log." />
-      </Section>
-
-      <Section title="System date simulator" description="Lets an administrator move “today” to test resignations and invoices. Turn it off for real use.">
-        <Toggle checked={f.dateSimulationEnabled} disabled={!f.dateSimulationAllowedByServer}
-          onChange={(v) => set('dateSimulationEnabled', v)}
-          label="Show the System Date simulator"
-          description={f.dateSimulationAllowedByServer
-            ? 'When turned off, the date goes back to the real calendar date for everyone.'
-            : 'Disabled on this server (ALLOW_DATE_SIMULATION=false).'} />
-        {errors.dateSimulationEnabled && <p className="text-xs text-rose-600">{errors.dateSimulationEnabled}</p>}
-      </Section>
-    </>
+    <Section title="System date simulator" description="Lets an administrator move “today” to test resignations and invoices. Turn it off for real use.">
+      <Toggle checked={f.dateSimulationEnabled} disabled={!f.dateSimulationAllowedByServer}
+        onChange={(v) => set('dateSimulationEnabled', v)}
+        label="Show the System Date simulator"
+        description={f.dateSimulationAllowedByServer
+          ? 'When turned off, the date goes back to the real calendar date for everyone.'
+          : 'Disabled on this server (ALLOW_DATE_SIMULATION=false).'} />
+      {errors.dateSimulationEnabled && <p className="text-xs text-rose-600">{errors.dateSimulationEnabled}</p>}
+    </Section>
   )
 }
 
-// ====================================================================== users
+// ====================================================================== users & permissions
 
-const ROLES = [
-  { value: 'ADMIN', label: 'Administrator' },
-  { value: 'MANAGER', label: 'Manager' },
-  { value: 'VIEWER', label: 'Viewer (read-only)' },
-]
+const PERM_ORDER = ['PROJECTS', 'POS', 'EMPLOYEES', 'INVOICES', 'DELETE', 'AUDIT', 'ADMIN']
+
+/** Picks the preset whose permissions match exactly, else "CUSTOM". */
+function presetFor(perms, catalog) {
+  const key = [...perms].sort().join(',')
+  const r = catalog.roles.find((x) => x.key !== 'CUSTOM' && [...x.permissions].sort().join(',') === key)
+  return r ? r.key : 'CUSTOM'
+}
 
 function UsersPanel() {
-  const { user: me } = useAuth()
+  const { user: me, refresh: refreshMe } = useAuth()
   const toast = useToast()
   const [rows, setRows] = useState(null)
+  const [catalog, setCatalog] = useState(null)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [resetting, setResetting] = useState(null)
   const [secret, setSecret] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [savingId, setSavingId] = useState(null)
 
   const load = () => api.get('/api/users').then(setRows).catch((e) => { setRows([]); toast.error('Could not load users', e.message) })
-  useEffect(() => { load() }, []) // eslint-disable-line
+  useEffect(() => { load(); api.get('/api/users/catalog').then(setCatalog).catch(() => {}) }, []) // eslint-disable-line
+
+  const perms = catalog ? PERM_ORDER.map((k) => catalog.permissions.find((p) => p.key === k)).filter(Boolean) : []
+
+  // Live toggle: flips one permission and saves immediately.
+  const toggle = async (u, key) => {
+    const next = u.permissions.includes(key) ? u.permissions.filter((p) => p !== key) : [...u.permissions, key]
+    setSavingId(u.id)
+    try {
+      const saved = await api.put(`/api/users/${u.id}`, { fullName: u.fullName, role: presetFor(next, catalog), permissions: next, enabled: u.enabled })
+      setRows((rs) => rs.map((r) => (r.id === u.id ? saved : r)))
+      toast.success('Permission updated', `${perms.find((p) => p.key === key)?.label} ${next.includes(key) ? 'granted to' : 'removed from'} ${u.fullName}`)
+      if (u.username === me.username) refreshMe()
+    } catch (e) { toast.error('Could not change permission', errorText(e)) } finally { setSavingId(null) }
+  }
 
   const doReset = async () => {
     setBusy(true)
@@ -295,52 +294,90 @@ function UsersPanel() {
   }
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
-        <div>
-          <h2 className="font-semibold">User accounts</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">New users get a temporary password and choose their own at first sign-in.</p>
+    <div className="space-y-5">
+      <div className="card overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
+          <div>
+            <h2 className="font-semibold">Users & permissions</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Everyone can view all data. Tick what each person may change: it takes effect on their next click.</p>
+          </div>
+          <button className="btn-primary" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" />Add user</button>
         </div>
-        <button className="btn-primary" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" />Add user</button>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
-          <thead><tr><th className="th">User</th><th className="th">Role</th><th className="th">Status</th><th className="th">Last sign-in</th><th className="th" /></tr></thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {rows?.map((u) => (
-              <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                <td className="td"><p className="font-semibold">{u.fullName}{u.username === me.username && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}</p><p className="font-mono text-xs text-slate-500">{u.username}</p></td>
-                <td className="td">{ROLES.find((r) => r.value === u.role)?.label}</td>
-                <td className="td">
-                  {!u.enabled
-                    ? <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">Disabled</span>
-                    : u.mustChangePassword
-                      ? <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Temporary password</span>
-                      : <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Active</span>}
-                </td>
-                <td className="td text-sm text-slate-500">{u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'Never'}</td>
-                <td className="td">
-                  <div className="flex justify-end gap-1">
-                    <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setEditing(u)}>Edit</button>
-                    <IconButton icon={KeyRound} label="Reset password" onClick={() => setResetting(u)} />
-                    <IconButton icon={Trash2} label="Delete user" danger disabled={u.username === me.username} onClick={() => setDeleting(u)} />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+            <thead><tr>
+              <th className="th">User</th><th className="th">Role</th>
+              {perms.map((p) => <th key={p.key} className="th text-center" title={p.description}>{p.label}</th>)}
+              <th className="th">Status</th><th className="th" />
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {rows?.map((u) => (
+                <tr key={u.id} className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 ${!u.enabled ? 'opacity-60' : ''}`}>
+                  <td className="td">
+                    <p className="font-semibold">{u.fullName}{u.username === me.username && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}</p>
+                    <p className="font-mono text-xs text-slate-500">{u.username}</p>
+                    <p className="text-[11px] text-slate-400">Last sign-in: {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'never'}</p>
+                  </td>
+                  <td className="td text-sm">{u.roleLabel}</td>
+                  {perms.map((p) => {
+                    const on = u.permissions.includes(p.key)
+                    const lockSelf = u.username === me.username && p.key === 'ADMIN'
+                    return (
+                      <td key={p.key} className="td text-center">
+                        <input type="checkbox" className="h-4 w-4 cursor-pointer accent-indigo-600 disabled:cursor-not-allowed"
+                          checked={on} disabled={savingId === u.id || lockSelf} onChange={() => toggle(u, p.key)}
+                          aria-label={`${p.label} for ${u.fullName}`} title={lockSelf ? "You can't remove your own Admin permission" : p.description} />
+                      </td>
+                    )
+                  })}
+                  <td className="td">
+                    {!u.enabled
+                      ? <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">Disabled</span>
+                      : u.mustChangePassword
+                        ? <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Temporary password</span>
+                        : <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Active</span>}
+                  </td>
+                  <td className="td">
+                    <div className="flex justify-end gap-1">
+                      <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setEditing(u)}>Edit</button>
+                      <IconButton icon={KeyRound} label="Reset password" onClick={() => setResetting(u)} />
+                      <IconButton icon={Trash2} label="Delete user" danger disabled={u.username === me.username} onClick={() => setDeleting(u)} />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {(!rows || !catalog) && <div className="flex justify-center p-10"><Spinner /></div>}
+        </div>
       </div>
 
-      <UserModal open={adding} onClose={() => setAdding(false)} onSaved={(r) => { setAdding(false); setSecret({ user: r.user, password: r.temporaryPassword }); load() }} />
-      <UserModal open={!!editing} user={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load() }} />
+      {catalog && (
+        <div className="card p-5">
+          <h3 className="font-semibold">Role presets</h3>
+          <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">Choosing a role fills in these permissions; you can then adjust them per person.</p>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {catalog.roles.filter((r) => r.key !== 'CUSTOM').map((r) => (
+              <div key={r.key} className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+                <p className="text-sm font-semibold">{r.label}</p>
+                <p className="mt-1 text-xs text-slate-500">{r.permissions.length ? perms.filter((p) => r.permissions.includes(p.key)).map((p) => p.label).join(' · ') : 'Read-only'}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-2 text-xs text-slate-500 sm:grid-cols-2">
+            {perms.map((p) => <p key={p.key}><b className="text-slate-700 dark:text-slate-300">{p.label}:</b> {p.description}</p>)}
+          </div>
+        </div>
+      )}
+
+      {catalog && <UserModal open={adding} catalog={catalog} perms={perms} onClose={() => setAdding(false)} onSaved={(r) => { setAdding(false); setSecret({ user: r.user, password: r.temporaryPassword }); load() }} />}
+      {catalog && <UserModal open={!!editing} user={editing} catalog={catalog} perms={perms} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); refreshMe() }} />}
 
       <ConfirmDialog open={!!resetting} onClose={() => setResetting(null)} onConfirm={doReset} busy={busy} danger={false} confirmLabel="Reset password" title="Reset password?">
         <p>A new temporary password will be created for <b>{resetting?.fullName}</b>. Their current password stops working immediately.</p>
       </ConfirmDialog>
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={doDelete} busy={busy} title="Delete user?" confirmLabel="Delete user">
-        <p><b>{deleting?.fullName}</b> ({deleting?.username}) will no longer be able to sign in. Their past actions stay in the activity log.</p>
+        <p><b>{deleting?.fullName}</b> ({deleting?.username}) will no longer be able to sign in. Their past actions stay in the audit log.</p>
         <p className="text-xs">Tip: to block access temporarily, edit the user and turn off “Account enabled” instead.</p>
       </ConfirmDialog>
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
@@ -348,45 +385,67 @@ function UsersPanel() {
   )
 }
 
-function UserModal({ open, user, onClose, onSaved }) {
+function UserModal({ open, user, catalog, perms, onClose, onSaved }) {
   const toast = useToast()
   const editing = !!user
   const [f, setF] = useState({})
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
   useEffect(() => {
-    if (open) {
-      setF(editing ? { fullName: user.fullName, role: user.role, enabled: user.enabled } : { username: '', fullName: '', role: 'MANAGER', password: '' })
-      setErrors({})
-    }
+    if (!open) return
+    const pmo = catalog.roles.find((r) => r.key === 'PMO')
+    setF(editing
+      ? { fullName: user.fullName, role: user.role, permissions: user.permissions, enabled: user.enabled }
+      : { username: '', fullName: '', role: 'PMO', permissions: pmo?.permissions || [], password: '' })
+    setErrors({})
   }, [open]) // eslint-disable-line
+  if (!open || !f.permissions) return null
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const pickRole = (key) => {
+    const r = catalog.roles.find((x) => x.key === key)
+    setF({ ...f, role: key, permissions: key === 'CUSTOM' ? f.permissions : r.permissions })
+  }
+  const flip = (key) => {
+    const next = f.permissions.includes(key) ? f.permissions.filter((p) => p !== key) : [...f.permissions, key]
+    setF({ ...f, permissions: next, role: presetFor(next, catalog) })
+  }
   const save = async () => {
     setBusy(true)
     try {
       const r = editing
-        ? await api.put(`/api/users/${user.id}`, f)
+        ? await api.put(`/api/users/${user.id}`, { fullName: f.fullName, role: f.role, permissions: f.permissions, enabled: f.enabled })
         : await api.post('/api/users', { ...f, password: f.password || null })
       toast.success(editing ? 'User updated' : 'User created', editing ? user.username : f.username.toLowerCase())
       onSaved(r)
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save user', errorText(e)) } finally { setBusy(false) }
   }
-  if (!open) return null
   return (
-    <Modal open={open} onClose={onClose} title={editing ? `Edit ${user.username}` : 'Add user'}
+    <Modal open={open} onClose={onClose} title={editing ? `Edit ${user.username}` : 'Add user'} width="max-w-xl"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>{editing ? 'Save' : 'Create user'}</button></>}>
       <div className="space-y-4">
         {!editing && (
-          <Field label="Username" required error={errors.username} hint="Used to sign in, e.g. first.last">
+          <Field label="Username / email" required error={errors.username} hint="Used to sign in, e.g. first.last@advansys-esc.com">
             <input className={`input ${errors.username ? 'input-error' : ''}`} value={f.username || ''} onChange={set('username')} autoFocus />
           </Field>
         )}
         <Field label="Full name" required error={errors.fullName}><input className="input" value={f.fullName || ''} onChange={set('fullName')} /></Field>
-        <Field label="Role" required error={errors.role}>
-          <select className="input" value={f.role || ''} onChange={set('role')}>
-            {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+        <Field label="Role preset" required error={errors.role}>
+          <select className="input" value={f.role} onChange={(e) => pickRole(e.target.value)}>
+            {catalog.roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
           </select>
         </Field>
+        <div>
+          <p className="label">Permissions</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {perms.map((p) => (
+              <label key={p.key} className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={f.permissions.includes(p.key)} onChange={() => flip(p.key)} />
+                <span><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span></span>
+              </label>
+            ))}
+          </div>
+          {errors.permissions && <p className="mt-1 text-xs text-rose-600">{errors.permissions}</p>}
+        </div>
         {!editing && (
           <Field label="Temporary password" error={errors.password} hint="Leave empty to generate one. The user must change it at first sign-in.">
             <input className="input" type="text" autoComplete="off" value={f.password || ''} onChange={set('password')} />
@@ -424,46 +483,3 @@ function SecretModal({ secret, onClose }) {
   )
 }
 
-// ====================================================================== activity log
-
-const ACTION_LABEL = (a) => a.toLowerCase().replaceAll('_', ' ').replace(/^\w/, (c) => c.toUpperCase())
-
-function ActivityPanel() {
-  const [rows, setRows] = useState(null)
-  const [q, setQ] = useState('')
-  useEffect(() => { api.get('/api/audit?limit=500').then(setRows).catch(() => setRows([])) }, [])
-  const filtered = (rows || []).filter((r) => !q || [r.username, r.action, r.entityType, r.entityRef, r.details]
-    .some((v) => v && v.toLowerCase().includes(q.toLowerCase())))
-  return (
-    <div className="card overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center">
-        <div>
-          <h2 className="font-semibold">Activity log</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Who changed what, newest first (last 500 entries).</p>
-        </div>
-        <div className="relative sm:ml-auto sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" placeholder="Filter by user, action, record…" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
-          <thead><tr><th className="th">When</th><th className="th">User</th><th className="th">Action</th><th className="th">Record</th><th className="th">Details</th></tr></thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filtered.map((r) => (
-              <tr key={r.id}>
-                <td className="td text-xs text-slate-500">{fmtDateTime(r.occurredAt)}</td>
-                <td className="td font-mono text-xs">{r.username}</td>
-                <td className="td"><span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${r.action.includes('DELETED') || r.action.includes('FAILED') ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>{ACTION_LABEL(r.action)}</span></td>
-                <td className="td text-sm">{[r.entityType, r.entityRef].filter(Boolean).join(' · ') || '—'}</td>
-                <td className="td max-w-md whitespace-normal text-sm text-slate-600 dark:text-slate-400">{r.details || '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
-        {rows && filtered.length === 0 && <Empty icon={History} title="No activity found" />}
-      </div>
-    </div>
-  )
-}

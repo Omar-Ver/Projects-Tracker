@@ -8,4 +8,5 @@ import java.util.List;
 
 public interface AuditRepository extends JpaRepository<AuditEntry, Long> {
     List<AuditEntry> findAllByOrderByOccurredAtDescIdDesc(Pageable page);
+    List<AuditEntry> findByEntityTypeAndEntityIdOrderByOccurredAtDescIdDesc(String entityType, Long entityId);
 }

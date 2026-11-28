@@ -23,6 +23,10 @@ public class UserController {
     @GetMapping
     public List<UserDto> list() { return users.list(); }
 
+    @GetMapping("/catalog")
+    @Operation(summary = "Role presets and the permissions they grant")
+    public Catalog catalog() { return users.catalog(); }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create a user; returns the temporary password once")

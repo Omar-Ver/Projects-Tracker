@@ -86,7 +86,7 @@ public class PurchaseOrderService {
         if (projects.existsByNameIgnoreCase(req.name().trim()))
             throw ApiException.conflict("Project already exists.", Map.of("name", "A project with this name already exists."));
         Project p = projects.save(new Project(req.name().trim(), req.clientName(), req.description()));
-        audit.record("PROJECT_CREATED", "Project", p.getName(), req.clientName());
+        audit.record("PROJECT_CREATED", "Project", p.getId(), p.getName(), req.clientName());
         return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0);
     }
 
@@ -96,11 +96,15 @@ public class PurchaseOrderService {
         String name = req.name().trim();
         if (projects.existsByNameIgnoreCaseAndIdNot(name, id))
             throw ApiException.conflict("Project already exists.", Map.of("name", "Another project is already called " + name + "."));
-        String before = p.getName();
+        List<String> changes = new ArrayList<>();
+        if (!p.getName().equals(name)) changes.add("renamed from " + p.getName());
+        if (!Objects.equals(p.getClientName(), blankToNull(req.clientName())))
+            changes.add("client " + Objects.toString(p.getClientName(), "—") + " → " + Objects.toString(blankToNull(req.clientName()), "—"));
+        if (!Objects.equals(p.getDescription(), blankToNull(req.description()))) changes.add("description updated");
         p.setName(name);
         p.setClientName(blankToNull(req.clientName()));
         p.setDescription(blankToNull(req.description()));
-        audit.record("PROJECT_UPDATED", "Project", name, before.equals(name) ? null : "renamed from " + before);
+        audit.record("PROJECT_UPDATED", "Project", id, name, changes.isEmpty() ? "no changes" : String.join("; ", changes));
         return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id));
     }
 
@@ -112,7 +116,7 @@ public class PurchaseOrderService {
         if (pos > 0)
             throw ApiException.rule("Project " + p.getName() + " still has " + pos + " purchase order(s). Delete or move them to another project first.");
         projects.delete(p);
-        audit.record("PROJECT_DELETED", "Project", p.getName(), null);
+        audit.record("PROJECT_DELETED", "Project", id, p.getName(), null);
     }
 
     // ------------------------------------------------------------------ purchase orders
@@ -149,7 +153,7 @@ public class PurchaseOrderService {
         long months = Math.max(1, ChronoUnit.MONTHS.between(req.startDate().withDayOfMonth(1), req.endDate().withDayOfMonth(1)) + 1);
         for (LineItemRequest li : req.lineItems()) po.addLineItem(newLine(li, months));
         PurchaseOrderDto dto = toDto(orders.save(po), Map.of());
-        audit.record("PO_CREATED", "PurchaseOrder", number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
+        audit.record("PO_CREATED", "PurchaseOrder", dto.id(), number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
         return dto;
     }
 
@@ -176,7 +180,7 @@ public class PurchaseOrderService {
         po.setEndDate(req.endDate());
         po.setCurrency(currency);
         orders.flush();
-        audit.record("PO_UPDATED", "PurchaseOrder", number, changes.isEmpty() ? "no changes" : String.join("; ", changes));
+        audit.record("PO_UPDATED", "PurchaseOrder", id, number, changes.isEmpty() ? "no changes" : String.join("; ", changes));
         return toDto(po, slotUsage());
     }
 
@@ -195,7 +199,7 @@ public class PurchaseOrderService {
             throw ApiException.rule("PO " + po.getPoNumber() + " appears on issued invoice(s) " + String.join(", ", billed) + ". Close it instead, or delete those invoices first.");
         vacancies.deleteAll(vacancies.findByLineItemPurchaseOrderId(id));
         orders.delete(po);
-        audit.record("PO_DELETED", "PurchaseOrder", po.getPoNumber(), po.getProject().getName() + ", value " + po.getTotalValue());
+        audit.record("PO_DELETED", "PurchaseOrder", id, po.getPoNumber(), po.getProject().getName() + ", value " + po.getTotalValue());
     }
 
     @Transactional
@@ -228,7 +232,7 @@ public class PurchaseOrderService {
             changes.add("new rate applied to " + current.size() + " current employee(s)");
         }
         orders.flush();
-        audit.record("PO_LINE_UPDATED", "PurchaseOrder", po.getPoNumber() + " / line " + number,
+        audit.record("PO_LINE_UPDATED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + number,
                 changes.isEmpty() ? "details edited" : String.join("; ", changes));
         return toDto(po, slotUsage());
     }
@@ -244,7 +248,7 @@ public class PurchaseOrderService {
             throw ApiException.rule("A PO needs at least one line item. Delete the whole PO instead.");
         po.getLineItems().remove(li);
         orders.flush();
-        audit.record("PO_LINE_DELETED", "PurchaseOrder", po.getPoNumber() + " / line " + li.getLineNumber(), li.getDescription());
+        audit.record("PO_LINE_DELETED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + li.getLineNumber(), li.getDescription());
         return toDto(po, slotUsage());
     }
 
@@ -256,7 +260,7 @@ public class PurchaseOrderService {
         long months = Math.max(1, ChronoUnit.MONTHS.between(po.getStartDate().withDayOfMonth(1), po.getEndDate().withDayOfMonth(1)) + 1);
         po.addLineItem(newLine(req, months));
         orders.saveAndFlush(po);
-        audit.record("PO_LINE_ADDED", "PurchaseOrder", po.getPoNumber() + " / line " + req.lineNumber().trim(), req.description());
+        audit.record("PO_LINE_ADDED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + req.lineNumber().trim(), req.description());
         return toDto(po, slotUsage());
     }
 
@@ -268,7 +272,7 @@ public class PurchaseOrderService {
         } catch (IllegalArgumentException e) {
             throw ApiException.rule("Status must be ACTIVE or CLOSED.");
         }
-        audit.record("PO_STATUS_CHANGED", "PurchaseOrder", po.getPoNumber(), po.getStatus().name());
+        audit.record("PO_STATUS_CHANGED", "PurchaseOrder", poId, po.getPoNumber(), po.getStatus().name());
         return toDto(po, slotUsage());
     }
 

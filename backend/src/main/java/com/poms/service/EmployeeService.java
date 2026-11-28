@@ -136,9 +136,14 @@ public class EmployeeService {
         PurchaseOrder po = lineItem.getPurchaseOrder();
         if (po.getStatus() != PoStatus.ACTIVE)
             throw ApiException.rule("PO is closed.", Map.of("allocation", "PO " + po.getPoNumber() + " is closed."));
-        if (req.hireDate().isAfter(po.getEndDate()))
-            throw ApiException.rule("Hire date outside PO period.", Map.of("hireDate",
-                    "Hire date is after PO " + po.getPoNumber() + " ends (" + po.getEndDate() + ")."));
+        // PO start date: when billing on this PO starts (defaults to the hire date; may be later, never earlier).
+        LocalDate poStart = req.poStartDate() != null ? req.poStartDate() : req.hireDate();
+        if (poStart.isBefore(req.hireDate()))
+            throw ApiException.rule("PO start date before hire date.", Map.of("poStartDate",
+                    "The PO start date can't be before the hire date (" + req.hireDate() + ")."));
+        if (poStart.isAfter(po.getEndDate()))
+            throw ApiException.rule("PO start date outside PO period.", Map.of(req.poStartDate() != null ? "poStartDate" : "hireDate",
+                    "Starts after PO " + po.getPoNumber() + " ends (" + po.getEndDate() + ")."));
 
         Employee e = new Employee(code);
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
@@ -146,10 +151,12 @@ public class EmployeeService {
         e.setStatus(EmployeeStatus.HIRED);
         employees.saveAndFlush(e);
 
-        assignments.save(new PoAssignment(e, lineItem, req.hireDate(), rate));
-        if (vacancy != null) vacancy.fill(e, req.hireDate());
-        audit.record("EMPLOYEE_ONBOARDED", "Employee", code, e.getFullName() + " → " + po.getPoNumber() + " / line "
-                + lineItem.getLineNumber() + (vacancy != null ? " (fills vacancy #" + vacancy.getId() + ")" : ""));
+        assignments.save(new PoAssignment(e, lineItem, poStart, rate));
+        if (vacancy != null) vacancy.fill(e, poStart);
+        audit.record("EMPLOYEE_ONBOARDED", "Employee", e.getId(), code, e.getFullName() + " → " + po.getPoNumber() + " / line "
+                + lineItem.getLineNumber() + " from " + poStart + (vacancy != null ? " (fills vacancy #" + vacancy.getId() + ")" : ""));
+        audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + lineItem.getLineNumber(),
+                code + " " + e.getFullName() + " billed from " + poStart + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : ""));
         return detail(e);
     }
 
@@ -177,7 +184,7 @@ public class EmployeeService {
         assignments.deleteAll(assignments.findByEmployeeIdOrderByStartDateDesc(id));
         employees.delete(e);
         employees.flush();
-        audit.record("EMPLOYEE_DELETED", "Employee", e.getEmployeeId(),
+        audit.record("EMPLOYEE_DELETED", "Employee", id, e.getEmployeeId(),
                 e.getFullName() + " (" + e.getStatus() + ")" + (notes.isEmpty() ? "" : "; " + String.join(", ", notes)));
     }
 
@@ -198,7 +205,7 @@ public class EmployeeService {
                     .filter(a -> a.getStartDate().equals(oldHire)).findFirst()
                     .ifPresent(a -> a.setStartDate(req.hireDate()));
         }
-        audit.record("EMPLOYEE_UPDATED", "Employee", e.getEmployeeId(), e.getFullName());
+        audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(), e.getFullName());
         return detail(e);
     }
 
@@ -239,7 +246,7 @@ public class EmployeeService {
                 v.setStatus(VacancyStatus.CANCELLED);
                 messages.add("Replacement vacancy #" + v.getId() + " cancelled.");
             }
-            audit.record("LWD_REMOVED", "Employee", e.getEmployeeId(), String.join(" ", messages));
+            audit.record("LWD_REMOVED", "Employee", id, e.getEmployeeId(), String.join(" ", messages));
             return new LifecycleChange(detail(e), null, messages);
         }
 
@@ -283,7 +290,12 @@ public class EmployeeService {
             if (active != null) active.close(lwd, "RESIGNED");
             messages.add(e.getEmployeeId() + " moved to RESIGNED because the last working day has already passed.");
         }
-        audit.record("LWD_SET", "Employee", e.getEmployeeId(), String.join(" ", messages));
+        audit.record("LWD_SET", "Employee", id, e.getEmployeeId(), String.join(" ", messages));
+        if (created != null) {
+            PurchaseOrder po = created.getLineItem().getPurchaseOrder();
+            audit.record("VACANCY_CREATED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + created.getLineItem().getLineNumber(),
+                    "vacancy #" + created.getId() + " to replace " + e.getEmployeeId() + ", available from " + created.getAvailableFrom());
+        }
         return new LifecycleChange(detail(e), DtoMapper.vacancy(created), messages);
     }
 
@@ -304,11 +316,24 @@ public class EmployeeService {
             if (!req.effectiveDate().isAfter(current.getStartDate()))
                 throw ApiException.rule("Invalid effective date.", Map.of("effectiveDate", "Must be after the current assignment start (" + current.getStartDate() + ")."));
             current.close(req.effectiveDate().minusDays(1), "TRANSFERRED");
+        } else if (req.effectiveDate().isBefore(e.getHireDate())) {
+            throw ApiException.rule("Invalid start date.", Map.of("effectiveDate", "Can't be before the hire date (" + e.getHireDate() + ")."));
         }
+        if (req.effectiveDate().isAfter(target.getPurchaseOrder().getEndDate()))
+            throw ApiException.rule("Start date outside PO period.", Map.of("effectiveDate",
+                    "PO " + target.getPurchaseOrder().getPoNumber() + " ends on " + target.getPurchaseOrder().getEndDate() + "."));
         assignments.save(new PoAssignment(e, target, req.effectiveDate(), target.getMonthlyRate()));
         assignments.flush();
-        audit.record("EMPLOYEE_TRANSFERRED", "Employee", e.getEmployeeId(), "→ " + target.getPurchaseOrder().getPoNumber()
+        audit.record("EMPLOYEE_TRANSFERRED", "Employee", id, e.getEmployeeId(), "→ " + target.getPurchaseOrder().getPoNumber()
                 + " / line " + target.getLineNumber() + " from " + req.effectiveDate());
+        PurchaseOrder to = target.getPurchaseOrder();
+        audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", to.getId(), to.getPoNumber() + " / line " + target.getLineNumber(),
+                e.getEmployeeId() + " " + e.getFullName() + " transferred in from " + req.effectiveDate());
+        if (current != null) {
+            PurchaseOrder from = current.getLineItem().getPurchaseOrder();
+            audit.record("EMPLOYEE_RELEASED", "PurchaseOrder", from.getId(), from.getPoNumber() + " / line " + current.getLineItem().getLineNumber(),
+                    e.getEmployeeId() + " " + e.getFullName() + " transferred out after " + req.effectiveDate().minusDays(1));
+        }
         return detail(e);
     }
 
@@ -327,7 +352,7 @@ public class EmployeeService {
         if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only open vacancies can be cancelled.");
         v.setStatus(VacancyStatus.CANCELLED);
         if (v.getVacatedBy() != null) v.getVacatedBy().setReplacementRequested(false);
-        audit.record("VACANCY_CANCELLED", "Vacancy", "#" + v.getId(), v.getLineItem().getPurchaseOrder().getPoNumber()
+        audit.record("VACANCY_CANCELLED", "PurchaseOrder", v.getLineItem().getPurchaseOrder().getId(), "vacancy #" + v.getId(), v.getLineItem().getPurchaseOrder().getPoNumber()
                 + " / line " + v.getLineItem().getLineNumber());
         return DtoMapper.vacancy(v);
     }

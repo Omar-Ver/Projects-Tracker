@@ -21,11 +21,13 @@ public class AuditEntry {
     private String entityRef;
     @Column(length = 1000)
     private String details;
+    /** Database id of the record (project, PO, employee...) for its change-history timeline. */
+    private Long entityId;
 
     protected AuditEntry() {}
-    public AuditEntry(String username, String action, String entityType, String entityRef, String details) {
+    public AuditEntry(String username, String action, String entityType, Long entityId, String entityRef, String details) {
         this.username = username; this.action = action; this.entityType = entityType;
-        this.entityRef = entityRef;
+        this.entityId = entityId; this.entityRef = entityRef;
         this.details = details != null && details.length() > 1000 ? details.substring(0, 997) + "..." : details;
     }
 
@@ -36,4 +38,5 @@ public class AuditEntry {
     public String getEntityType() { return entityType; }
     public String getEntityRef() { return entityRef; }
     public String getDetails() { return details; }
+    public Long getEntityId() { return entityId; }
 }

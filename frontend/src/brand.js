@@ -1,6 +1,8 @@
 // Brand colour palettes. Every `indigo-*` class in the UI is wired to CSS variables
 // (see tailwind.config.js), so switching the palette here re-colours the whole app.
 export const PALETTES = {
+  // Advansys ESC: cyan #00A3E0 (500) / sky #38BDF8 accents, deep navy #0A2240 (950)
+  advansys: ['#e6f6fc', '#c4ebf9', '#8fd8f3', '#38bdf8', '#14ade6', '#00a3e0', '#0086bd', '#006b99', '#0b5079', '#0b3a5e', '#0a2240'],
   indigo: ['#eef2ff', '#e0e7ff', '#c7d2fe', '#a5b4fc', '#818cf8', '#6366f1', '#4f46e5', '#4338ca', '#3730a3', '#312e81', '#1e1b4b'],
   blue: ['#eff6ff', '#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa', '#3b82f6', '#2563eb', '#1d4ed8', '#1e40af', '#1e3a8a', '#172554'],
   sky: ['#f0f9ff', '#e0f2fe', '#bae6fd', '#7dd3fc', '#38bdf8', '#0ea5e9', '#0284c7', '#0369a1', '#075985', '#0c4a6e', '#082f49'],
@@ -20,7 +22,7 @@ const rgb = (hex) => {
 }
 
 export function applyBrand(name) {
-  const palette = PALETTES[name] || PALETTES.indigo
+  const palette = PALETTES[name] || PALETTES.advansys
   const root = document.documentElement
   const vars = Object.fromEntries(SHADES.map((s, i) => [`--brand-${s}`, rgb(palette[i])]))
   Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v))
@@ -28,4 +30,4 @@ export function applyBrand(name) {
   try { localStorage.setItem('poms-brand-vars', JSON.stringify(vars)) } catch { /* storage unavailable */ }
 }
 
-export const swatch = (name) => (PALETTES[name] || PALETTES.indigo)[6]
+export const swatch = (name) => (PALETTES[name] || PALETTES.advansys)[6]

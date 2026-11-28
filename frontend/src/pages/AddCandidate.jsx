@@ -33,6 +33,7 @@ export default function AddCandidate() {
   const [poNumber, setPoNumber] = useState('')
   const [lineItemId, setLineItemId] = useState('')
   const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
+  const [poStartDate, setPoStartDate] = useState('')
   const [parsed, setParsed] = useState(null)
   const [parsing, setParsing] = useState(false)
   const [dragOver, setDragOver] = useState(false)
@@ -131,6 +132,7 @@ export default function AddCandidate() {
         experienceYears: form.experienceYears === '' ? null : Number(form.experienceYears),
         lineItemId: allocMode === 'line' ? Number(lineItemId) : null,
         vacancyId: allocMode === 'vacancy' ? Number(vacancyId) : null,
+        poStartDate: poStartDate || null,
       }
       const created = await api.post('/api/employees', body)
       toast.success('Employee onboarded', `${created.employeeId} · ${created.fullName} assigned to ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}`)
@@ -266,6 +268,13 @@ export default function AddCandidate() {
                 {selected.type === 'VACANCY' && <> · fills vacancy #{selected.vacancyId}</>}
               </p>
             )}
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Start date on this PO" error={errorFor('poStartDate')}
+                hint={poStartDate ? 'Invoices bill this PO from this date.' : `Leave empty to start on the hire date${form.hireDate ? ` (${fmtDate(form.hireDate)})` : ''}.`}>
+                <input type="date" className={`input ${errorFor('poStartDate') ? 'input-error' : ''}`} min={form.hireDate || undefined}
+                  value={poStartDate} onChange={(e) => setPoStartDate(e.target.value)} />
+              </Field>
+            </div>
             {errorFor('allocation') && <p className="mt-2 text-xs font-medium text-rose-600">{errorFor('allocation')}</p>}
             {!lineOptions.length && !vacancyOptions.length && <p className="mt-2 text-xs text-amber-600">No free PO slots or open vacancies. Create a PO or add a line item on the dashboard first.</p>}
           </div>

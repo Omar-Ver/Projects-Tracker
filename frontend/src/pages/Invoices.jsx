@@ -87,7 +87,7 @@ function Generator({ onIssued }) {
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => window.print()} title="Print or save as PDF"><Printer className="h-4 w-4" />PDF</button>
-          {can.manage && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={issue} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
+          {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={issue} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
         </div>
       </div>
       {loading && !preview ? <div className="flex justify-center p-16"><Spinner /></div> : preview && <InvoiceDocument p={preview} title="Invoice (draft)" />}
@@ -134,7 +134,7 @@ function Issued({ viewing, setViewing }) {
             <button className="btn-secondary" onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
             <button className="btn-secondary" onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
             <button className="btn-secondary" onClick={() => window.print()}><Printer className="h-4 w-4" />PDF</button>
-            {can.delete && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleting(s)}><Trash2 className="h-4 w-4" />Delete</button>}
+            {can.del.invoices && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleting(s)}><Trash2 className="h-4 w-4" />Delete</button>}
           </div>
         </div>
         <InvoiceDocument p={viewing.content} title={`Invoice ${s.invoiceNumber}`} issuedAt={s.issuedAt} />
@@ -160,7 +160,7 @@ function Issued({ viewing, setViewing }) {
               <td className="td text-right">
                 <div className="flex items-center justify-end gap-1">
                   <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => api.get(`/api/invoices/${r.id}`).then(setViewing)}><Eye className="h-3.5 w-3.5" />View</button>
-                  {can.delete && <IconButton icon={Trash2} label="Delete invoice" danger onClick={() => setDeleting(r)} />}
+                  {can.del.invoices && <IconButton icon={Trash2} label="Delete invoice" danger onClick={() => setDeleting(r)} />}
                 </div>
               </td>
             </tr>
@@ -179,10 +179,10 @@ function InvoiceDocument({ p, title, issuedAt }) {
   return (
     <div className="card p-6 print:border-0 print:p-0">
       {/* Company letterhead (Settings → Company) */}
-      <div className="mb-5 flex items-start gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="mb-5 flex items-start gap-3 border-b-4 border-indigo-500 pb-4">
         {settings?.logoDataUrl && <img src={settings.logoDataUrl} alt="" className="h-12 w-12 object-contain" />}
         <div className="min-w-0">
-          <p className="text-lg font-bold">{settings?.companyName}</p>
+          <p className="text-lg font-bold text-indigo-950 dark:text-white print:text-indigo-950">{settings?.companyName}</p>
           {settings?.companyAddress && <p className="whitespace-pre-line text-xs text-slate-500">{settings.companyAddress}</p>}
         </div>
       </div>

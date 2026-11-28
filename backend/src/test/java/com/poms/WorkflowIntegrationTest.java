@@ -276,7 +276,7 @@ class WorkflowIntegrationTest {
         mvc.perform(put("/api/settings").contentType(MediaType.APPLICATION_JSON).content("""
                 {"companyName":"Acme Staffing","companyAddress":"1 Main St","logoDataUrl":"","brandColor":"teal",
                  "currency":"eur","locale":"en-GB","employeeIdPrefix":"stf-","invoicePrefix":"BILL-",
-                 "invoiceFooter":"Payment within 30 days","dateSimulationEnabled":true,"managersCanDelete":false}"""))
+                 "invoiceFooter":"Payment within 30 days","dateSimulationEnabled":true}"""))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currency").value("EUR"))
                 .andExpect(jsonPath("$.employeeIdPrefix").value("STF-"));
@@ -285,7 +285,7 @@ class WorkflowIntegrationTest {
 
         mvc.perform(put("/api/settings").contentType(MediaType.APPLICATION_JSON).content("""
                 {"companyName":"","brandColor":"pink","currency":"XX","locale":"en-US","employeeIdPrefix":"EMP-",
-                 "invoicePrefix":"INV-","dateSimulationEnabled":true,"managersCanDelete":false}"""))
+                 "invoicePrefix":"INV-","dateSimulationEnabled":true}"""))
                 .andExpect(status().isBadRequest());
 
         YearMonth prev = YearMonth.now().minusMonths(1);
@@ -293,5 +293,55 @@ class WorkflowIntegrationTest {
                         .content("{\"year\":" + prev.getYear() + ",\"month\":" + prev.getMonthValue() + "}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.summary.invoiceNumber").value(org.hamcrest.Matchers.startsWith("BILL-")));
+    }
+
+    @Test @Order(12)
+    void poStartDateAndReallocationDateSplitTheInvoice() throws Exception {
+        YearMonth prev = YearMonth.now().minusMonths(1);
+        // two free line items on POs that cover the whole previous month
+        java.util.Map<String, LocalDate> poStart = new java.util.HashMap<>();
+        for (JsonNode po : fetch("/api/purchase-orders")) poStart.put(po.get("poNumber").asText(), LocalDate.parse(po.get("startDate").asText()));
+        java.util.List<Long> free = new java.util.ArrayList<>();
+        for (JsonNode o : fetch("/api/allocation-options"))
+            if (o.get("type").asText().equals("LINE_ITEM") && !poStart.get(o.get("poNumber").asText()).isAfter(prev.atDay(1))
+                    && !free.contains(o.get("lineItemId").asLong())) free.add(o.get("lineItemId").asLong());
+        assertThat(free).hasSizeGreaterThanOrEqualTo(2);
+
+        // hired on the 1st, but billed on the PO only from the 5th
+        String body = """
+            {"autoGenerateId":true,"fullName":"Rami Saleh","email":"rami.saleh@example.com","phone":"+1 555 333 4444",
+             "role":"Consultant","hireDate":"%s","poStartDate":"%s","lineItemId":%d}"""
+                .formatted(prev.atDay(1), prev.atDay(5), free.get(0));
+
+        // a PO start before the hire date is refused
+        mvc.perform(post("/api/employees").contentType(MediaType.APPLICATION_JSON).content(body
+                        .replace("\"poStartDate\":\"" + prev.atDay(5), "\"poStartDate\":\"" + prev.atDay(1).minusDays(3))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.poStartDate").exists());
+
+        JsonNode emp = json.readTree(mvc.perform(post("/api/employees").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.currentAssignment.startDate").value(prev.atDay(5).toString()))
+                .andReturn().getResponse().getContentAsString());
+        long id = emp.get("id").asLong();
+        String code = emp.get("employeeId").asText();
+
+        // re-allocated to another PO line on the 20th
+        mvc.perform(post("/api/employees/" + id + "/transfer").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineItemId\":" + free.get(1) + ",\"effectiveDate\":\"" + prev.atDay(20) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentAssignment.startDate").value(prev.atDay(20).toString()))
+                .andExpect(jsonPath("$.poHistory[0].endDate").value(prev.atDay(19).toString()));
+
+        // the month's invoice bills each PO only for its own days
+        JsonNode inv = fetch("/api/invoices/preview?year=" + prev.getYear() + "&month=" + prev.getMonthValue());
+        java.util.List<Integer> days = new java.util.ArrayList<>();
+        for (JsonNode l : inv.get("lines")) if (l.get("employeeId").asText().equals(code)) days.add(l.get("activeDays").asInt());
+        assertThat(days).containsExactlyInAnyOrder(15, prev.lengthOfMonth() - 19);
+
+        // and the employee's change history shows both steps
+        java.util.List<String> actions = new java.util.ArrayList<>();
+        for (JsonNode h : fetch("/api/history?type=Employee&id=" + id)) actions.add(h.get("action").asText());
+        assertThat(actions).contains("EMPLOYEE_ONBOARDED", "EMPLOYEE_TRANSFERRED");
     }
 }

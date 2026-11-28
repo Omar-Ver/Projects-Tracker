@@ -24,6 +24,9 @@ import org.springframework.security.web.authentication.logout.SecurityContextLog
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
 
+import com.poms.config.AppProperties;
+
+import java.util.List;
 import java.util.Locale;
 
 @RestController
@@ -36,11 +39,12 @@ public class AuthController {
     private final UserService users;
     private final LoginAttemptService attempts;
     private final AuditService audit;
+    private final AppProperties props;
 
     public AuthController(AuthenticationManager authManager, SecurityContextRepository contexts, UserService users,
-                          LoginAttemptService attempts, AuditService audit) {
+                          LoginAttemptService attempts, AuditService audit, AppProperties props) {
         this.authManager = authManager; this.contexts = contexts; this.users = users;
-        this.attempts = attempts; this.audit = audit;
+        this.attempts = attempts; this.audit = audit; this.props = props;
     }
 
     @PostMapping("/login")
@@ -59,7 +63,28 @@ public class AuthController {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Wrong username or password.", null);
         }
         attempts.succeeded(username);
+        return startSession(auth, request, response);
+    }
 
+    /** Demo accounts offered on the login page; empty unless DEMO_LOGINS=true. */
+    @GetMapping("/demo-accounts")
+    public List<DemoAccount> demoAccounts() {
+        return props.demoLogins() ? users.demoAccounts() : List.of();
+    }
+
+    /** One-click sign-in for demo accounts. Only works when DEMO_LOGINS=true - never enable it in production. */
+    @PostMapping("/demo-login")
+    @Operation(summary = "One-click sign-in as a demo account (only when DEMO_LOGINS=true)")
+    public MeResponse demoLogin(@Valid @RequestBody DemoLoginRequest req, HttpServletRequest request, HttpServletResponse response) {
+        if (!props.demoLogins() || !UserService.isDemoUser(req.username()))
+            throw ApiException.notFound("Demo sign-in is not available.");
+        var details = users.loadUserByUsername(req.username());
+        if (!details.isEnabled()) throw new ApiException(HttpStatus.UNAUTHORIZED, "This account is disabled.", null);
+        Authentication auth = UsernamePasswordAuthenticationToken.authenticated(details, null, details.getAuthorities());
+        return startSession(auth, request, response);
+    }
+
+    private MeResponse startSession(Authentication auth, HttpServletRequest request, HttpServletResponse response) {
         // Fresh session on sign-in (prevents session fixation).
         HttpSession old = request.getSession(false);
         if (old != null) old.invalidate();

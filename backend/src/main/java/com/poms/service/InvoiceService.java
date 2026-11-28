@@ -110,7 +110,7 @@ public class InvoiceService {
                     l.periodFrom(), l.periodTo(), l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount()));
         }
         invoices.save(inv);
-        audit.record("INVOICE_ISSUED", "Invoice", number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency());
+        audit.record("INVOICE_ISSUED", "Invoice", inv.getId(), number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency());
         return new IssuedInvoice(summary(inv), p);
     }
 
@@ -119,7 +119,7 @@ public class InvoiceService {
     public void delete(Long id) {
         Invoice inv = invoices.findById(id).orElseThrow(() -> ApiException.notFound("Invoice " + id + " not found."));
         invoices.delete(inv);
-        audit.record("INVOICE_DELETED", "Invoice", inv.getInvoiceNumber(), "total " + inv.getTotalAmount() + " " + inv.getCurrency());
+        audit.record("INVOICE_DELETED", "Invoice", id, inv.getInvoiceNumber(), "total " + inv.getTotalAmount() + " " + inv.getCurrency());
     }
 
     @Transactional(readOnly = true)

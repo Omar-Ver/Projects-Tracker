@@ -41,6 +41,9 @@ services:
         value: "false"
       - key: ALLOW_DATE_SIMULATION
         value: "false"
+      # one-click demo sign-in: anyone could become admin, so keep it off on a public site
+      - key: DEMO_LOGINS
+        value: "false"
       - key: COOKIE_SECURE
         value: "true"
       - key: TZ

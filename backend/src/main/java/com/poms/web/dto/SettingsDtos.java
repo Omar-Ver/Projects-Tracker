@@ -12,7 +12,7 @@ public final class SettingsDtos {
     public record SettingsDto(
             String companyName, String companyAddress, String logoDataUrl, String brandColor,
             String currency, String locale, String employeeIdPrefix, String invoicePrefix, String invoiceFooter,
-            boolean dateSimulationEnabled, boolean managersCanDelete,
+            boolean dateSimulationEnabled,
             /* read-only: the server's ALLOW_DATE_SIMULATION switch */
             boolean dateSimulationAllowedByServer,
             List<String> brandColors, List<String> locales) {}
@@ -27,12 +27,11 @@ public final class SettingsDtos {
             @NotBlank @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_-]{0,9}$", message = "1-10 letters/digits, may end with '-', e.g. EMP-") String employeeIdPrefix,
             @NotBlank @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_-]{0,9}$", message = "1-10 letters/digits, may end with '-', e.g. INV-") String invoicePrefix,
             @Size(max = 1000, message = "Footer is limited to 1000 characters") String invoiceFooter,
-            boolean dateSimulationEnabled,
-            boolean managersCanDelete) {}
+            boolean dateSimulationEnabled) {}
 
     /** What the sign-in page may show before anyone has signed in. */
     public record PublicSettings(String companyName, String logoDataUrl, String brandColor) {}
 
     public record AuditDto(Long id, Instant occurredAt, String username, String action, String entityType,
-                           String entityRef, String details) {}
+                           Long entityId, String entityRef, String details) {}
 }

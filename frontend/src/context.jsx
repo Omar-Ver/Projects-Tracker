@@ -76,7 +76,7 @@ const AuthCtx = createContext(null)
 const SIGNED_OUT = { loading: false, user: null, permissions: null }
 
 /**
- * Who is signed in and what they may do. `can.manage` = create/edit, `can.delete`, `can.admin`.
+ * Who is signed in and what they may do: `can.projects`, `can.pos`, `can.employees`, `can.invoices`, `can.audit`, `can.admin`, `can.del.<area>`.
  * The server enforces the same rules; the UI only hides what the user can't use.
  */
 export function AuthProvider({ children }) {
@@ -84,7 +84,7 @@ export function AuthProvider({ children }) {
   const [expired, setExpired] = useState(false)
 
   const apply = useCallback((me) => {
-    setState(me?.authenticated ? { loading: false, user: me.user, permissions: me.permissions } : SIGNED_OUT)
+    setState(me?.authenticated ? { loading: false, user: me.user, permissions: me.permissions || [] } : SIGNED_OUT)
   }, [])
   const refresh = useCallback(() => api.get('/api/auth/me').then(apply).catch(() => setState(SIGNED_OUT)), [apply])
 
@@ -103,19 +103,35 @@ export function AuthProvider({ children }) {
     return me
   }, [apply])
 
+  const demoLogin = useCallback(async (username) => {
+    const me = await api.post('/api/auth/demo-login', { username })
+    setExpired(false)
+    apply(me)
+    return me
+  }, [apply])
+
   const logout = useCallback(async () => {
     try { await api.post('/api/auth/logout') } catch { /* already signed out */ }
     setState(SIGNED_OUT)
   }, [])
 
-  const can = useMemo(() => ({
-    manage: !!state.permissions?.manage,
-    delete: !!state.permissions?.delete,
-    admin: !!state.permissions?.admin,
-  }), [state.permissions])
+  // permissions: PROJECTS, POS, EMPLOYEES, INVOICES, DELETE, AUDIT, ADMIN
+  const can = useMemo(() => {
+    const p = new Set(state.permissions || [])
+    const has = (k) => p.has(k)
+    return {
+      projects: has('PROJECTS'), pos: has('POS'), employees: has('EMPLOYEES'), invoices: has('INVOICES'),
+      delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
+      // deleting needs "Delete Records" plus the permission for that area
+      del: {
+        projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('POS'),
+        employees: has('DELETE') && has('EMPLOYEES'), invoices: has('DELETE') && has('INVOICES'),
+      },
+    }
+  }, [state.permissions])
 
   return (
-    <AuthCtx.Provider value={{ ...state, can, expired, login, logout, refresh }}>
+    <AuthCtx.Provider value={{ ...state, can, expired, login, demoLogin, logout, refresh }}>
       {children}
     </AuthCtx.Provider>
   )

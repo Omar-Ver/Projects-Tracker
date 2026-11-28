@@ -39,11 +39,13 @@ public class LifecycleService {
     private final PoAssignmentRepository assignments;
     private final ClockService clock;
     private final AppProperties props;
+    private final AuditService audit;
     private volatile LocalDate lastRunFor;
 
     public LifecycleService(EmployeeRepository employees, PoAssignmentRepository assignments,
-                            ClockService clock, AppProperties props) {
+                            ClockService clock, AppProperties props, AuditService audit) {
         this.employees = employees; this.assignments = assignments; this.clock = clock; this.props = props;
+        this.audit = audit;
     }
 
     @Scheduled(cron = "${poms.lifecycle-cron:0 5 0 * * *}")
@@ -72,6 +74,8 @@ public class LifecycleService {
                     .ifPresent(a -> a.close(e.getLastWorkingDay(), "RESIGNED"));
             resigned.add(e.getEmployeeId());
             messages.add(e.getEmployeeId() + " (" + e.getFullName() + ") moved to RESIGNED - last working day was " + e.getLastWorkingDay());
+            audit.recordSystem("STATUS_RESIGNED", "Employee", e.getId(), e.getEmployeeId(),
+                    "RESIGNING → RESIGNED by the daily job (system date " + today + ", last working day " + e.getLastWorkingDay() + ")");
         }
 
         // Date simulation can move "today" backwards. Keep state a pure function of the date:
@@ -82,6 +86,8 @@ public class LifecycleService {
                     reopenLastAssignment(e);
                     e.setStatus(EmployeeStatus.RESIGNING);
                     messages.add(e.getEmployeeId() + " reverted to RESIGNING (system date moved before LWD " + e.getLastWorkingDay() + ")");
+                    audit.recordSystem("STATUS_REVERTED", "Employee", e.getId(), e.getEmployeeId(),
+                            "RESIGNED → RESIGNING (system date moved back to " + today + ")");
                 }
             }
         }

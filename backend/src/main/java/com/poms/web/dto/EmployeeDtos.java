@@ -28,7 +28,9 @@ public final class EmployeeDtos {
             @Size(max = 2000) String skills,
             @Min(0) @Max(60) Integer experienceYears,
             Long lineItemId,
-            Long vacancyId) {}
+            Long vacancyId,
+            /* optional: start date on the PO (billing start); defaults to hireDate */
+            LocalDate poStartDate) {}
 
     public record UpdateEmployeeRequest(
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,

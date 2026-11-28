@@ -55,6 +55,9 @@ poms:
   admin-password: ${ADMIN_PASSWORD:}
   # Recovery: ADMIN_RESET=true + ADMIN_PASSWORD re-enables ADMIN_USERNAME as administrator on start.
   admin-reset: ${ADMIN_RESET:false}
+  # Demo only: one-click sign-in buttons (Admin, Finance, PMO, Auditor) on the login page.
+  # Anyone who can open the site could sign in as admin - NEVER enable in production.
+  demo-logins: ${DEMO_LOGINS:false}
   cors-origins: ${CORS_ORIGINS:http://localhost:5173}
 
 springdoc:

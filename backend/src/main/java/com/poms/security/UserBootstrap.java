@@ -28,7 +28,12 @@ public class UserBootstrap implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        if (users.count() > 0) {
+        boolean fresh = users.count() == 0;
+        if (props.demoLogins()) {
+            users.ensureDemoUsers();
+            log.warn("DEMO_LOGINS=true: one-click demo sign-in is enabled. Turn it off for real use.");
+        }
+        if (!fresh) {
             if (props.adminReset()) recover();
             return;
         }

@@ -13,9 +13,9 @@ export default function Employees() {
   return (
     <div>
       <PageHeader
-        title="Employees & Vacant Positions"
+        title="Employees | Candidates"
         subtitle="Unique Employee IDs, contact details, PO allocation and resignation status"
-        actions={can.manage && <Link to="/add" className="btn-primary"><UserPlus className="h-4 w-4" />Add candidate</Link>}
+        actions={can.employees && <Link to="/add" className="btn-primary"><UserPlus className="h-4 w-4" />Add candidate</Link>}
       />
       <div className="mb-4">
         <Tabs active={tab} onChange={(t) => setParams({ tab: t })}
@@ -130,10 +130,10 @@ function VacancyTable() {
                 <td className="td">{v.filledByEmployeeId ? <><p className="font-mono text-xs">{v.filledByEmployeeId}</p><p className="text-xs text-slate-500">{v.filledByName} · {fmtDate(v.filledAt)}</p></> : '—'}</td>
                 <td className="td"><StatusBadge status={v.status} /></td>
                 <td className="td text-right">
-                  {v.status === 'OPEN' && can.manage && (
+                  {v.status === 'OPEN' && (can.employees || can.pos) && (
                     <div className="flex justify-end gap-2">
-                      <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Fill</Link>
-                      <button onClick={() => cancel(v)} className="btn-secondary px-2.5 py-1.5 text-xs"><Ban className="h-3.5 w-3.5" />Cancel</button>
+                      {can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
+                      {can.pos && <button onClick={() => cancel(v)} className="btn-secondary px-2.5 py-1.5 text-xs"><Ban className="h-3.5 w-3.5" />Cancel</button>}
                     </div>
                   )}
                 </td>

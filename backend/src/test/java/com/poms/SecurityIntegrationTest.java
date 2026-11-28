@@ -58,7 +58,7 @@ class SecurityIntegrationTest {
         MockHttpSession admin = login("BOSS", "First-Pass-2026");
         mvc.perform(get("/api/auth/me").session(admin))
                 .andExpect(jsonPath("$.user.mustChangePassword").value(true))
-                .andExpect(jsonPath("$.permissions.admin").value(true));
+                .andExpect(jsonPath("$.permissions[?(@ == 'ADMIN')]").exists());
         mvc.perform(get("/api/employees").session(admin)).andExpect(status().isForbidden());
 
         // change-password needs the CSRF token
@@ -88,13 +88,13 @@ class SecurityIntegrationTest {
 
         // promoting the viewer to manager applies on the next request, without signing in again
         mvc.perform(put("/api/users/" + readerId).session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"fullName\":\"Read Only\",\"role\":\"MANAGER\",\"enabled\":true}")).andExpect(status().isOk());
+                .content("{\"fullName\":\"Read Only\",\"role\":\"PMO\",\"enabled\":true}")).andExpect(status().isOk());
         mvc.perform(post("/api/projects").session(viewer).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"name\":\"Created by manager\"}")).andExpect(status().isCreated());
 
         // disabling the account signs the user out immediately
         mvc.perform(put("/api/users/" + readerId).session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"fullName\":\"Read Only\",\"role\":\"MANAGER\",\"enabled\":false}")).andExpect(status().isOk());
+                .content("{\"fullName\":\"Read Only\",\"role\":\"PMO\",\"enabled\":false}")).andExpect(status().isOk());
         mvc.perform(get("/api/dashboard").session(viewer)).andExpect(status().isUnauthorized());
 
         // the last administrator can't lock themselves out
@@ -106,5 +106,64 @@ class SecurityIntegrationTest {
 
         mvc.perform(post("/api/auth/logout").session(admin).with(csrf())).andExpect(status().isNoContent());
         mvc.perform(get("/api/employees").session(admin)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void permissionTogglesControlEachArea() throws Exception {
+        MockHttpSession admin = signInAsFreshAdmin();
+        // a Delivery & PMO Lead without "Delete Records"
+        JsonNode created = json.readTree(mvc.perform(post("/api/users").session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"lead\",\"fullName\":\"Lead\",\"role\":\"PMO\",\"password\":\"Lead-Pass-11\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.permissions[?(@ == 'PROJECTS')]").exists())
+                .andExpect(jsonPath("$.user.permissions[?(@ == 'DELETE')]").doesNotExist())
+                .andReturn().getResponse().getContentAsString());
+        long leadId = created.get("user").get("id").asLong();
+        MockHttpSession lead = login("lead", "Lead-Pass-11");
+        mvc.perform(post("/api/auth/change-password").session(lead).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"Lead-Pass-11\",\"newPassword\":\"Lead-Pass-22\"}")).andExpect(status().isNoContent());
+
+        JsonNode project = json.readTree(mvc.perform(post("/api/projects").session(lead).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Temp project\"}")).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        long projectId = project.get("id").asLong();
+        mvc.perform(delete("/api/projects/" + projectId).session(lead).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post("/api/invoices").session(lead).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"year\":2026,\"month\":1}")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/audit").session(lead)).andExpect(status().isForbidden());
+
+        // admin toggles "Delete Records" on: applies on the lead's next request
+        mvc.perform(put("/api/users/" + leadId).session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Lead\",\"role\":\"CUSTOM\",\"permissions\":[\"PROJECTS\",\"DELETE\"],\"enabled\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roleLabel").value("Custom"));
+        mvc.perform(delete("/api/projects/" + projectId).session(lead).with(csrf())).andExpect(status().isNoContent());
+
+        // the project's own history and the global audit log both recorded it
+        JsonNode history = json.readTree(mvc.perform(get("/api/history?type=Project&id=" + projectId).session(lead))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(history.get(0).get("action").asText()).isEqualTo("PROJECT_DELETED");
+        assertThat(history.get(1).get("action").asText()).isEqualTo("PROJECT_CREATED");
+        String log = mvc.perform(get("/api/audit").session(admin)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(log).contains("PERMISSIONS_CHANGED").contains("Delete Records");
+
+        // demo one-click sign-in is off unless DEMO_LOGINS=true
+        mvc.perform(get("/api/auth/demo-accounts")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(post("/api/auth/demo-login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"admin@advansys-esc.com\"}")).andExpect(status().isNotFound());
+    }
+
+    /** "boss" may already have changed the first password in the other test; accept either. */
+    private MockHttpSession signInAsFreshAdmin() throws Exception {
+        for (String pw : new String[]{"Better-Pass-77", "First-Pass-2026"}) {
+            MvcResult r = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"username\":\"boss\",\"password\":\"" + pw + "\"}")).andReturn();
+            if (r.getResponse().getStatus() != 200) continue;
+            MockHttpSession s = (MockHttpSession) r.getRequest().getSession(false);
+            if (pw.startsWith("First"))
+                mvc.perform(post("/api/auth/change-password").session(s).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"First-Pass-2026\",\"newPassword\":\"Better-Pass-77\"}")).andExpect(status().isNoContent());
+            return s;
+        }
+        throw new AssertionError("could not sign in as boss");
     }
 }
