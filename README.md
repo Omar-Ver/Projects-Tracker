@@ -150,6 +150,35 @@ Each user can also switch dark/light mode (remembered per browser) and change th
 
 Every delete asks you to type the record's ID or number, and is recorded in the activity log.
 
+### Importing the HR Excel sheet (Admin & Permissions > Data import)
+
+Upload the tracking sheet (one row per position), click **Preview**, check the counts and the
+"Things to check" list, then **Replace all data** (type `REPLACE`). Projects, POs, line items,
+employees, vacancies and issued invoices are replaced; users, settings and the audit log are kept.
+Back up the database first (for the built-in H2 database: copy `data/poms.mv.db` while the app is stopped).
+
+| Sheet column | Becomes |
+|---|---|
+| HR Code | Employee ID (no code → temporary `NEW-<J-ID>`, editable later) |
+| Full Name / Short Name | Name / short name |
+| Status | Joined, Promoted → Hired · NP → Hired, joins on the hired date · Resigning / Resigned → with LWD · Vacant, On Hold, Offer Hold → open vacancy · Closed → cancelled vacancy |
+| PO, Line No., Line Item, Unit Price | PO line item (unit price = monthly billing rate; each person keeps their own price) |
+| Project | The PO's project (the most common value on that PO; other values are kept in the employee's notes) |
+| Expected Salary | Current salary |
+| Position Budget | Position budget (paid after our margin); margins are shown on the profile |
+| Phone Number, Email Address | Contact details (a lost leading 0 on Egyptian mobiles is restored) |
+| Title, Team, Recruiter, Notice Period, Resignation Reason, Last Working Day, Resigned On, Comment, Replacing | Matching employee fields / notes; "Replacing" links a vacancy to the leaver |
+
+The sheet has no PO dates: PO start = earliest start on the PO, PO end = the date chosen on the import screen,
+and each line's budget = unit price × headcount × months in that period. Adjust them on the Purchase Orders page.
+
+### Re-allocating an employee
+
+**Re-allocate** (employee list or profile) opens a pop-up: 1) same or different project, 2) PO number,
+3) position on that PO (free slot or open vacancy), 4) re-allocation start date. Optionally set the new
+position budget, a reason, and open a backfill vacancy on the position being left. The old PO is billed
+up to the day before; the new one from the start date.
+
 ---
 
 ## 3. How the 5 modules map to the database

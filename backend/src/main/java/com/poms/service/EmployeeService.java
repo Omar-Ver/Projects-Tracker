@@ -148,6 +148,8 @@ public class EmployeeService {
         Employee e = new Employee(code);
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
                 req.skills(), req.experienceYears());
+        applyExtra(e, req.extra());
+        if (e.getPositionBudget() == null && vacancy != null) e.setPositionBudget(vacancy.getPositionBudget());
         e.setStatus(EmployeeStatus.HIRED);
         employees.saveAndFlush(e);
 
@@ -191,21 +193,35 @@ public class EmployeeService {
     @Transactional
     public EmployeeDetail update(Long id, UpdateEmployeeRequest req) {
         Employee e = find(id);
-        UniquenessResult u = checkUnique(null, req.email(), req.phone(), id);
+        String oldCode = e.getEmployeeId();
+        String newCode = Normalizer.isBlank(req.employeeId()) ? oldCode : Normalizer.employeeId(req.employeeId());
+        boolean codeChanged = !newCode.equals(oldCode);
+        if (codeChanged) {
+            if (!newCode.matches("^[A-Z0-9][A-Z0-9_-]{1,29}$"))
+                throw ApiException.rule("Invalid Employee ID.", Map.of("employeeId", "Use letters, digits, '-' or '_' (e.g. 2186 or EMP-1042)."));
+            List<String> billed = invoices.findNumbersByEmployeeCode(oldCode);
+            if (!billed.isEmpty())
+                throw ApiException.rule("Employee ID is on issued invoices.", Map.of("employeeId",
+                        oldCode + " already appears on issued invoice(s) " + String.join(", ", billed) + ", so the ID can't change."));
+        }
+        UniquenessResult u = checkUnique(codeChanged ? newCode : null, req.email(), req.phone(), id);
         if (!u.available()) throw ApiException.conflict("Duplicate employee data detected.", u.conflicts());
         if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(req.hireDate()))
             throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
 
         LocalDate oldHire = e.getHireDate();
+        if (codeChanged) e.setEmployeeId(newCode);
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
                 req.skills(), req.experienceYears());
+        applyExtra(e, req.extra());
         // Keep the first assignment aligned with a corrected hire date.
         if (!oldHire.equals(req.hireDate())) {
             assignments.findByEmployeeIdOrderByStartDateDesc(id).stream()
                     .filter(a -> a.getStartDate().equals(oldHire)).findFirst()
                     .ifPresent(a -> a.setStartDate(req.hireDate()));
         }
-        audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(), e.getFullName());
+        audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(),
+                e.getFullName() + (codeChanged ? "; Employee ID " + oldCode + " → " + newCode : ""));
         return detail(e);
     }
 
@@ -305,34 +321,74 @@ public class EmployeeService {
         Employee e = find(id);
         if (e.getStatus() == EmployeeStatus.RESIGNED) throw ApiException.rule("Resigned employees cannot be transferred.");
         PoAssignment current = assignments.findFirstByEmployeeIdAndActiveTrue(id).orElse(null);
-        PoLineItem target = poService.findLineItem(req.lineItemId());
+        VacantPosition vacancy = null;
+        PoLineItem target;
+        java.math.BigDecimal rate;
+        if (req.vacancyId() != null) {
+            vacancy = vacancies.findById(req.vacancyId()).orElseThrow(() -> ApiException.rule("Vacancy not found.",
+                    Map.of("lineItemId", "Selected vacant position does not exist.")));
+            if (vacancy.getStatus() != VacancyStatus.OPEN)
+                throw ApiException.rule("Vacancy is no longer open.", Map.of("lineItemId", "This vacant position is " + vacancy.getStatus().name().toLowerCase() + "."));
+            target = vacancy.getLineItem();
+            rate = vacancy.getMonthlyRate();
+        } else if (req.lineItemId() != null) {
+            target = poService.findLineItem(req.lineItemId());
+            if (PurchaseOrderService.available(target, poService.slotUsage()) <= 0)
+                throw ApiException.rule("Target line item is full.", Map.of("lineItemId",
+                        "No free slot on this line item. Pick an open vacancy or another line."));
+            rate = target.getMonthlyRate();
+        } else {
+            throw ApiException.rule("Choose where to re-allocate.", Map.of("lineItemId", "Pick the PO line item or vacancy to move to."));
+        }
         if (current != null && current.getLineItem().getId().equals(target.getId()))
             throw ApiException.rule("Already on this line item.", Map.of("lineItemId", "Employee is already assigned to this line item."));
-        if (target.getPurchaseOrder().getStatus() != PoStatus.ACTIVE)
+        PurchaseOrder to = target.getPurchaseOrder();
+        if (to.getStatus() != PoStatus.ACTIVE)
             throw ApiException.rule("Target PO is closed.", Map.of("lineItemId", "Target PO is closed."));
-        if (PurchaseOrderService.available(target, poService.slotUsage()) <= 0)
-            throw ApiException.rule("Target line item is full.", Map.of("lineItemId", "No free slot on the target line item."));
         if (current != null) {
             if (!req.effectiveDate().isAfter(current.getStartDate()))
-                throw ApiException.rule("Invalid effective date.", Map.of("effectiveDate", "Must be after the current assignment start (" + current.getStartDate() + ")."));
-            current.close(req.effectiveDate().minusDays(1), "TRANSFERRED");
+                throw ApiException.rule("Invalid re-allocation date.", Map.of("effectiveDate", "Must be after the current PO start (" + current.getStartDate() + ")."));
         } else if (req.effectiveDate().isBefore(e.getHireDate())) {
             throw ApiException.rule("Invalid start date.", Map.of("effectiveDate", "Can't be before the hire date (" + e.getHireDate() + ")."));
         }
-        if (req.effectiveDate().isAfter(target.getPurchaseOrder().getEndDate()))
+        if (req.effectiveDate().isAfter(to.getEndDate()))
             throw ApiException.rule("Start date outside PO period.", Map.of("effectiveDate",
-                    "PO " + target.getPurchaseOrder().getPoNumber() + " ends on " + target.getPurchaseOrder().getEndDate() + "."));
-        assignments.save(new PoAssignment(e, target, req.effectiveDate(), target.getMonthlyRate()));
+                    "PO " + to.getPoNumber() + " ends on " + to.getEndDate() + "."));
+        if (e.getLastWorkingDay() != null && req.effectiveDate().isAfter(e.getLastWorkingDay()))
+            throw ApiException.rule("Start date after last working day.", Map.of("effectiveDate",
+                    "The last working day is " + e.getLastWorkingDay() + "."));
+
+        VacantPosition backfill = null;
+        String fromProject = null;
+        if (current != null) {
+            current.close(req.effectiveDate().minusDays(1), "TRANSFERRED");
+            fromProject = current.getLineItem().getPurchaseOrder().getProject().getName();
+            if (Boolean.TRUE.equals(req.backfillOldPosition())) {
+                backfill = new VacantPosition(current.getLineItem(), current.getMonthlyRate(), e.getRole(), e, req.effectiveDate());
+                backfill.setPositionBudget(e.getPositionBudget());
+                backfill.setNotes("Backfill after re-allocation of " + e.getEmployeeId() + " " + e.getFullName());
+                vacancies.save(backfill);
+            }
+        }
+        if (req.positionBudget() != null) e.setPositionBudget(req.positionBudget());
+        assignments.save(new PoAssignment(e, target, req.effectiveDate(), rate));
+        if (vacancy != null) vacancy.fill(e, req.effectiveDate());
         assignments.flush();
-        audit.record("EMPLOYEE_TRANSFERRED", "Employee", id, e.getEmployeeId(), "→ " + target.getPurchaseOrder().getPoNumber()
-                + " / line " + target.getLineNumber() + " from " + req.effectiveDate());
-        PurchaseOrder to = target.getPurchaseOrder();
+
+        String toProject = to.getProject().getName();
+        String projectNote = fromProject == null ? "" : fromProject.equals(toProject)
+                ? " (same project: " + toProject + ")" : " (project " + fromProject + " → " + toProject + ")";
+        String reason = Normalizer.isBlank(req.reason()) ? "" : "; reason: " + req.reason().trim();
+        audit.record("EMPLOYEE_TRANSFERRED", "Employee", id, e.getEmployeeId(), "→ " + to.getPoNumber()
+                + " / line " + target.getLineNumber() + " from " + req.effectiveDate() + projectNote
+                + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : "") + reason);
         audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", to.getId(), to.getPoNumber() + " / line " + target.getLineNumber(),
-                e.getEmployeeId() + " " + e.getFullName() + " transferred in from " + req.effectiveDate());
+                e.getEmployeeId() + " " + e.getFullName() + " re-allocated in from " + req.effectiveDate());
         if (current != null) {
             PurchaseOrder from = current.getLineItem().getPurchaseOrder();
             audit.record("EMPLOYEE_RELEASED", "PurchaseOrder", from.getId(), from.getPoNumber() + " / line " + current.getLineItem().getLineNumber(),
-                    e.getEmployeeId() + " " + e.getFullName() + " transferred out after " + req.effectiveDate().minusDays(1));
+                    e.getEmployeeId() + " " + e.getFullName() + " re-allocated out after " + req.effectiveDate().minusDays(1)
+                            + (backfill != null ? "; backfill vacancy #" + backfill.getId() + " opened" : ""));
         }
         return detail(e);
     }
@@ -373,16 +429,31 @@ public class EmployeeService {
     private static void apply(Employee e, String name, String email, String phone, String role, LocalDate hire,
                               java.math.BigDecimal salary, String skills, Integer exp) {
         e.setFullName(name.trim());
-        e.setEmail(email.trim());
-        e.setEmailNormalized(Normalizer.email(email));
-        e.setPhone(phone.trim());
-        e.setPhoneNormalized(Normalizer.phone(phone));
+        boolean noEmail = Normalizer.isBlank(email), noPhone = Normalizer.isBlank(phone);
+        e.setEmail(noEmail ? null : email.trim());
+        e.setEmailNormalized(noEmail ? null : Normalizer.email(email));
+        e.setPhone(noPhone ? null : phone.trim());
+        e.setPhoneNormalized(noPhone ? null : Normalizer.phone(phone));
         e.setRole(role.trim());
         e.setHireDate(hire);
         e.setMonthlySalary(salary);
         e.setSkills(skills);
         e.setExperienceYears(exp);
     }
+
+    private static void applyExtra(Employee e, Extra x) {
+        if (x == null) return;
+        e.setShortName(blankToNull(x.shortName()));
+        e.setTeam(blankToNull(x.team()));
+        e.setRecruiter(blankToNull(x.recruiter()));
+        e.setNoticePeriod(blankToNull(x.noticePeriod()));
+        e.setPositionBudget(x.positionBudget());
+        e.setResignationReason(blankToNull(x.resignationReason()));
+        e.setResignedOn(x.resignedOn());
+        e.setNotes(blankToNull(x.notes()));
+    }
+
+    static String blankToNull(String s) { return Normalizer.isBlank(s) ? null : s.trim(); }
 
     private static String who(Employee e) {
         return e.getFullName() + " (" + e.getStatus().name().charAt(0) + e.getStatus().name().substring(1).toLowerCase() + ")";

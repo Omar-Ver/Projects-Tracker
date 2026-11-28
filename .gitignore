@@ -20,3 +20,6 @@ deploy/poms.env
 *.iml
 .DS_Store
 Thumbs.db
+
+# local database backups
+backups/

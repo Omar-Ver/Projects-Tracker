@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Users, UserPlus, Briefcase, Ban } from 'lucide-react'
+import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced } from '../components/ui'
+import ReallocateModal from '../components/ReallocateModal'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -27,16 +28,23 @@ export default function Employees() {
 }
 
 function EmployeeTable() {
-  const { version } = useSystem()
+  const { version, refresh, date } = useSystem()
+  const { can } = useAuth()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
   const [status, setStatus] = useState('')
+  const [project, setProject] = useState('')
+  const [move, setMove] = useState(null)
   const dq = useDebounced(q, 250)
   const [rows, setRows] = useState(null)
 
   useEffect(() => {
     api.get('/api/employees' + qs({ q: dq, status })).then(setRows).catch(() => setRows([]))
   }, [dq, status, version])
+
+  const projects = useMemo(() => [...new Set((rows || []).map((e) => e.projectName).filter(Boolean))].sort(), [rows])
+  const shown = (rows || []).filter((e) => !project || e.projectName === project)
+  const today = date?.systemDate || ''
 
   return (
     <div className="card overflow-hidden">
@@ -45,6 +53,9 @@ function EmployeeTable() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search by Employee ID, name, email, phone, role, PO or project…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+          <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+        </select>
         <div className="flex gap-1.5">
           {['', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
@@ -54,30 +65,46 @@ function EmployeeTable() {
           ))}
         </div>
       </div>
+      {rows && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">{shown.length} of {rows.length} people</p>}
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
           <thead><tr>
-            <th className="th">Employee ID</th><th className="th">Name / role</th><th className="th">Contact</th>
-            <th className="th">PO / line</th><th className="th text-right">Rate / mo</th><th className="th">Hire date</th><th className="th">Last working day</th><th className="th">Status</th>
+            <th className="th">Employee ID</th><th className="th">Name / title</th><th className="th">Contact</th>
+            <th className="th">PO / line</th><th className="th text-right">Unit price</th><th className="th text-right">Budget</th><th className="th">Hire date</th><th className="th">Last working day</th><th className="th">Status</th>
+            {can.employees && <th className="th" />}
           </tr></thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {rows?.map((e) => (
+            {shown.map((e) => (
               <tr key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
                 <td className="td font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</td>
-                <td className="td"><p className="font-semibold">{e.fullName}</p><p className="text-xs text-slate-500">{e.role}</p></td>
-                <td className="td"><p>{e.email}</p><p className="text-xs text-slate-500">{e.phone}</p></td>
+                <td className="td"><p className="font-semibold">{e.fullName}</p><p className="text-xs text-slate-500">{e.role}{e.team ? ` · ${e.team}` : ''}</p></td>
+                <td className="td"><p>{e.email || '—'}</p><p className="text-xs text-slate-500">{e.phone}</p></td>
                 <td className="td">{e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="text-xs text-slate-500">{e.projectName}</p></> : '—'}</td>
                 <td className="td text-right tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'}</td>
-                <td className="td">{fmtDate(e.hireDate)}</td>
+                <td className="td text-right tabular-nums">{e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</td>
+                <td className="td">{fmtDate(e.hireDate)}{e.hireDate > today && e.status === 'HIRED' && <p className="text-xs font-semibold text-sky-600">joins later</p>}</td>
                 <td className="td">{fmtDate(e.lastWorkingDay)}</td>
                 <td className="td"><StatusBadge status={e.status} /></td>
+                {can.employees && (
+                  <td className="td text-right" onClick={(ev) => ev.stopPropagation()}>
+                    {e.status !== 'RESIGNED' && (
+                      <button className="btn-secondary whitespace-nowrap px-2.5 py-1.5 text-xs" onClick={() => setMove(e)} title="Move to another PO from a chosen date">
+                        <ArrowRightLeft className="h-3.5 w-3.5" />{e.currentPoNumber ? 'Re-allocate' : 'Assign PO'}
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
         {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
-        {rows && rows.length === 0 && <Empty icon={Users} title="No employees found">Adjust the search or status filter.</Empty>}
+        {rows && shown.length === 0 && <Empty icon={Users} title="No employees found">Adjust the search, project or status filter.</Empty>}
       </div>
+      <ReallocateModal open={!!move} onClose={() => setMove(null)} onSaved={refresh}
+        emp={move && { id: move.id, employeeId: move.employeeId, fullName: move.fullName, hireDate: move.hireDate, positionBudget: move.positionBudget }}
+        current={move?.currentPoNumber ? { poNumber: move.currentPoNumber, projectName: move.projectName, lineNumber: move.currentLineNumber,
+          lineItemId: move.currentLineItemId, monthlyRate: move.billingRate, currency: move.currency } : null} />
     </div>
   )
 }
@@ -122,9 +149,9 @@ function VacancyTable() {
             {rows?.map((v) => (
               <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                 <td className="td font-mono text-xs">#{v.id}</td>
-                <td className="td font-semibold">{v.role}</td>
+                <td className="td"><p className="font-semibold">{v.role}</p>{v.notes && <p className="max-w-xs whitespace-normal text-xs text-slate-500">{v.notes}</p>}</td>
                 <td className="td"><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="text-xs text-slate-500">{v.projectName} · {v.lineDescription}</p></td>
-                <td className="td text-right tabular-nums">{money(v.monthlyRate, v.currency)}</td>
+                <td className="td text-right tabular-nums">{money(v.monthlyRate, v.currency)}{v.positionBudget != null && <p className="text-xs text-slate-500">budget {money(v.positionBudget, v.currency)}</p>}</td>
                 <td className="td">{v.vacatedByEmployeeId ? <><p className="font-mono text-xs">{v.vacatedByEmployeeId}</p><p className="text-xs text-slate-500">{v.vacatedByName}</p></> : '—'}</td>
                 <td className="td">{fmtDate(v.availableFrom)}</td>
                 <td className="td">{v.filledByEmployeeId ? <><p className="font-mono text-xs">{v.filledByEmployeeId}</p><p className="text-xs text-slate-500">{v.filledByName} · {fmtDate(v.filledAt)}</p></> : '—'}</td>

@@ -27,7 +27,8 @@ public final class DtoMapper {
                 po.getPoNumber(), po.getProject().getName(), li.getLineNumber(), li.getDescription(),
                 from == null ? null : from.getEmployeeId(), from == null ? null : from.getFullName(),
                 v.getAvailableFrom(),
-                by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(), po.getCurrency());
+                by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(), po.getCurrency(),
+                v.getPositionBudget(), v.getNotes(), po.getProject().getId());
     }
 
     public static EmployeeSummary summary(Employee e, PoAssignment current) {
@@ -36,7 +37,8 @@ public final class DtoMapper {
         return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.getStatus().name(),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
-                po == null ? null : po.getProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency());
+                po == null ? null : po.getProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
+                e.getShortName(), e.getTeam(), e.getPositionBudget(), e.getMonthlySalary(), li == null ? null : li.getId());
     }
 
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies) {
@@ -45,6 +47,8 @@ public final class DtoMapper {
         return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.getStatus().name(), e.getMonthlySalary(), e.getSkills(),
                 e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
-                vacancies.stream().map(DtoMapper::vacancy).toList());
+                vacancies.stream().map(DtoMapper::vacancy).toList(),
+                e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), e.getPositionBudget(),
+                e.getResignationReason(), e.getResignedOn(), e.getNotes());
     }
 }

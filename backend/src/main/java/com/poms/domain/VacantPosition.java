@@ -28,8 +28,18 @@ public class VacantPosition {
     @JoinColumn(name = "filled_by_employee_id")
     private Employee filledBy;
     private LocalDate filledAt;
+    @Column(precision = 14, scale = 2)
+    private BigDecimal positionBudget;
+    /** Recruiting notes, e.g. "2 | Pending feedback" or "CVs required". */
+    @Column(length = 500)
+    private String notes;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
+
+    public BigDecimal getPositionBudget() { return positionBudget; }
+    public void setPositionBudget(BigDecimal v) { this.positionBudget = v; }
+    public String getNotes() { return notes; }
+    public void setNotes(String v) { this.notes = v; }
 
     protected VacantPosition() {}
     public VacantPosition(PoLineItem lineItem, BigDecimal monthlyRate, String role, Employee vacatedBy, LocalDate availableFrom) {

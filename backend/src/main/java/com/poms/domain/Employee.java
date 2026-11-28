@@ -10,19 +10,33 @@ import java.time.LocalDate;
 public class Employee {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    /** Business key, e.g. EMP-1001. Unique and immutable once created. */
-    @Column(nullable = false, unique = true, length = 30, updatable = false)
+    /** Business key (HR code), e.g. 2186 or EMP-1001. Unique; editable by admins (e.g. once HR assigns the code). */
+    @Column(nullable = false, unique = true, length = 30)
     private String employeeId;
     @Column(nullable = false, length = 150)
     private String fullName;
-    @Column(nullable = false)
+    @Column(length = 100)
+    private String shortName;
     private String email;
-    @Column(nullable = false, unique = true)
+    @Column(unique = true)
     private String emailNormalized;
-    @Column(nullable = false)
     private String phone;
-    @Column(nullable = false, unique = true)
+    @Column(unique = true)
     private String phoneNormalized;
+    @Column(length = 100)
+    private String team;
+    @Column(length = 100)
+    private String recruiter;
+    @Column(length = 30)
+    private String noticePeriod;
+    /** What we pay for the position after our margin is taken from the PO unit price. */
+    @Column(precision = 14, scale = 2)
+    private BigDecimal positionBudget;
+    @Column(length = 500)
+    private String resignationReason;
+    private LocalDate resignedOn;
+    @Column(length = 2000)
+    private String notes;
     @Column(name = "job_role", nullable = false)
     private String role;
     @Column(nullable = false)
@@ -48,6 +62,23 @@ public class Employee {
 
     public Long getId() { return id; }
     public String getEmployeeId() { return employeeId; }
+    public void setEmployeeId(String employeeId) { this.employeeId = employeeId; }
+    public String getShortName() { return shortName; }
+    public void setShortName(String v) { this.shortName = v; }
+    public String getTeam() { return team; }
+    public void setTeam(String v) { this.team = v; }
+    public String getRecruiter() { return recruiter; }
+    public void setRecruiter(String v) { this.recruiter = v; }
+    public String getNoticePeriod() { return noticePeriod; }
+    public void setNoticePeriod(String v) { this.noticePeriod = v; }
+    public BigDecimal getPositionBudget() { return positionBudget; }
+    public void setPositionBudget(BigDecimal v) { this.positionBudget = v; }
+    public String getResignationReason() { return resignationReason; }
+    public void setResignationReason(String v) { this.resignationReason = v; }
+    public LocalDate getResignedOn() { return resignedOn; }
+    public void setResignedOn(LocalDate v) { this.resignedOn = v; }
+    public String getNotes() { return notes; }
+    public void setNotes(String v) { this.notes = v; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
     public String getEmail() { return email; }

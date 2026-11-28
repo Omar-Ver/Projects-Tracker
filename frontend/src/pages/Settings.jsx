@@ -7,12 +7,14 @@ import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { PALETTES, applyBrand, swatch } from '../brand'
 import { fmtDateTime } from '../format'
 import { ConfirmDialog, Empty, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle } from '../components/ui'
+import ImportPanel from '../components/ImportPanel'
 
 const TABS = [
   { key: 'users', label: 'Users & permissions', icon: UsersIcon },
   { key: 'company', label: 'Company & branding', icon: Building2 },
   { key: 'regional', label: 'Regional & numbering', icon: Globe2 },
   { key: 'access', label: 'System', icon: ShieldCheck },
+  { key: 'import', label: 'Data import', icon: Upload },
 ]
 
 const LOCALE_LABEL = {
@@ -36,6 +38,7 @@ export default function Admin() {
       </div>
       {['company', 'regional', 'access'].includes(tab) && <PreferencesForm tab={tab} />}
       {tab === 'users' && <UsersPanel />}
+      {tab === 'import' && <ImportPanel />}
     </div>
   )
 }

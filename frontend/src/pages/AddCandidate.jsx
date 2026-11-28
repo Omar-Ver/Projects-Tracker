@@ -6,7 +6,7 @@ import { useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
 
-const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '' }
+const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', noticePeriod: '', positionBudget: '' }
 
 // One-click demo presets (mirror the seeded data so the duplicate rules can be tried instantly).
 const PRESETS = [
@@ -74,7 +74,7 @@ export default function AddCandidate() {
   }
 
   const errorFor = (k) => conflicts[k] || serverErrors[k]
-  const required = ['employeeId', 'fullName', 'email', 'phone', 'role', 'hireDate']
+  const required = ['employeeId', 'fullName', 'role', 'hireDate']
   const missing = required.filter((k) => !String(form[k] || '').trim())
   const allocationMissing = !selected
   const hasConflicts = Object.keys(conflicts).length > 0
@@ -133,7 +133,14 @@ export default function AddCandidate() {
         lineItemId: allocMode === 'line' ? Number(lineItemId) : null,
         vacancyId: allocMode === 'vacancy' ? Number(vacancyId) : null,
         poStartDate: poStartDate || null,
+        email: form.email.trim() || null,
+        phone: form.phone.trim() || null,
+        extra: {
+          shortName: form.shortName, team: form.team, recruiter: form.recruiter, noticePeriod: form.noticePeriod,
+          positionBudget: form.positionBudget === '' ? null : Number(form.positionBudget),
+        },
       }
+      ;['shortName', 'team', 'recruiter', 'noticePeriod', 'positionBudget'].forEach((k) => delete body[k])
       const created = await api.post('/api/employees', body)
       toast.success('Employee onboarded', `${created.employeeId} · ${created.fullName} assigned to ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}`)
       if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position #${vacancyId} is now closed.`)
@@ -218,10 +225,15 @@ export default function AddCandidate() {
             </Field>
             <Field label="Full name" required error={errorFor('fullName')}><input className={`input ${errorFor('fullName') ? 'input-error' : ''}`} value={form.fullName} onChange={set('fullName')} /></Field>
             <Field label="Role" required error={errorFor('role')}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Senior Java Developer" /></Field>
-            <Field label="Email address" required error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
-            <Field label="Phone number" required error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
+            <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
+            <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
             <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate} onChange={set('hireDate')} /></Field>
-            <Field label="Monthly compensation" hint="Internal cost (billing rate comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
+            <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
+            <Field label="Position budget" hint="Paid for the position after our margin"><input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} /></Field>
+            <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
+            <Field label="Team"><input className="input" value={form.team} onChange={set('team')} /></Field>
+            <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>
+            <Field label="Notice period (days)"><input className="input" value={form.noticePeriod} onChange={set('noticePeriod')} /></Field>
             <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} /></Field>
             <Field label="Skills"><input className="input" value={form.skills} onChange={set('skills')} placeholder="Comma separated" /></Field>
           </div>

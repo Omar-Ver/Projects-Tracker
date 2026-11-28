@@ -80,7 +80,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/auth/**").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
-                    .requestMatchers("/api/users/**", "/api/system/**").hasAuthority("PERM_ADMIN")
+                    .requestMatchers("/api/users/**", "/api/system/**", "/api/import/**").hasAuthority("PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
                     .requestMatchers("/api/audit/**").hasAuthority("PERM_AUDIT")
                     // deletes: "Delete Records" plus the permission for that area

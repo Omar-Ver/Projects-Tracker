@@ -1,5 +1,6 @@
 package com.poms.web.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
@@ -19,9 +20,8 @@ public final class EmployeeDtos {
             @Size(max = 30) String employeeId,          // blank + autoGenerateId=true -> EMP-XXXX
             boolean autoGenerateId,
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
-            @NotBlank(message = "Email is required") @Email(message = "Invalid email address") String email,
-            @NotBlank(message = "Phone number is required")
-            @Pattern(regexp = "^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
+            @Email(message = "Invalid email address") String email,
+            @Pattern(regexp = "^$|^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
             @NotBlank(message = "Role is required") String role,
             @NotNull(message = "Hire date is required") LocalDate hireDate,
             @PositiveOrZero BigDecimal monthlySalary,
@@ -30,24 +30,42 @@ public final class EmployeeDtos {
             Long lineItemId,
             Long vacancyId,
             /* optional: start date on the PO (billing start); defaults to hireDate */
-            LocalDate poStartDate) {}
+            LocalDate poStartDate,
+            @Valid Extra extra) {}
+
+    /** HR-sheet details shared by onboarding and editing (all optional). */
+    public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
+                        @Size(max = 30) String noticePeriod, @PositiveOrZero BigDecimal positionBudget,
+                        @Size(max = 500) String resignationReason, LocalDate resignedOn, @Size(max = 2000) String notes) {}
 
     public record UpdateEmployeeRequest(
+            /* optional: change the Employee ID / HR code (e.g. once HR assigns it) */
+            @Size(max = 30) String employeeId,
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
-            @NotBlank(message = "Email is required") @Email(message = "Invalid email address") String email,
-            @NotBlank(message = "Phone number is required")
-            @Pattern(regexp = "^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
+            @Email(message = "Invalid email address") String email,
+            @Pattern(regexp = "^$|^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
             @NotBlank(message = "Role is required") String role,
             @NotNull(message = "Hire date is required") LocalDate hireDate,
             @PositiveOrZero BigDecimal monthlySalary,
             @Size(max = 2000) String skills,
-            @Min(0) @Max(60) Integer experienceYears) {}
+            @Min(0) @Max(60) Integer experienceYears,
+            @Valid Extra extra) {}
 
     /** lastWorkingDay = null removes the LWD (reverts RESIGNING -> HIRED). */
     public record LastWorkingDayRequest(LocalDate lastWorkingDay, Boolean requireReplacement) {}
 
-    public record TransferRequest(@NotNull(message = "Target line item is required") Long lineItemId,
-                                  @NotNull(message = "Effective date is required") LocalDate effectiveDate) {}
+    /**
+     * Re-allocation: move the employee to a free slot on {@code lineItemId} or into the open vacancy {@code vacancyId}
+     * from {@code effectiveDate}. The old PO is billed up to the day before.
+     */
+    public record TransferRequest(Long lineItemId,
+                                  Long vacancyId,
+                                  @NotNull(message = "Re-allocation date is required") LocalDate effectiveDate,
+                                  /* open a replacement vacancy on the line the employee leaves */
+                                  Boolean backfillOldPosition,
+                                  /* optional new position budget on the new PO */
+                                  @PositiveOrZero BigDecimal positionBudget,
+                                  @Size(max = 500) String reason) {}
 
     public record UniquenessResult(boolean available, Map<String, String> conflicts,
                                    String normalizedEmail, String normalizedPhone) {}
@@ -57,7 +75,9 @@ public final class EmployeeDtos {
     public record EmployeeSummary(Long id, String employeeId, String fullName, String email, String phone, String role,
                                   LocalDate hireDate, LocalDate lastWorkingDay, String status,
                                   String currentPoNumber, String currentLineNumber, String projectName,
-                                  BigDecimal billingRate, String currency) {}
+                                  BigDecimal billingRate, String currency,
+                                  String shortName, String team, BigDecimal positionBudget, BigDecimal monthlySalary,
+                                  Long currentLineItemId) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
@@ -66,13 +86,16 @@ public final class EmployeeDtos {
     public record VacancyDto(Long id, String status, String role, BigDecimal monthlyRate, Long lineItemId,
                              String poNumber, String projectName, String lineNumber, String lineDescription,
                              String vacatedByEmployeeId, String vacatedByName, LocalDate availableFrom,
-                             String filledByEmployeeId, String filledByName, LocalDate filledAt, String currency) {}
+                             String filledByEmployeeId, String filledByName, LocalDate filledAt, String currency,
+                             BigDecimal positionBudget, String notes, Long projectId) {}
 
     public record EmployeeDetail(Long id, String employeeId, String fullName, String email, String phone, String role,
                                  LocalDate hireDate, LocalDate lastWorkingDay, String status, BigDecimal monthlySalary,
                                  String skills, Integer experienceYears, Boolean replacementRequested,
                                  AssignmentDto currentAssignment, List<AssignmentDto> poHistory,
-                                 List<VacancyDto> vacanciesCreated) {}
+                                 List<VacancyDto> vacanciesCreated,
+                                 String shortName, String team, String recruiter, String noticePeriod,
+                                 BigDecimal positionBudget, String resignationReason, LocalDate resignedOn, String notes) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 }

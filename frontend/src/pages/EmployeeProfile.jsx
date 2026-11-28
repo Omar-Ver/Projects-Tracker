@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft, Mail, Phone, CalendarDays, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2,
+  Users, StickyNote, Clock,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { defaultCurrency, fmtDate, money } from '../format'
+import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../components/ui'
 import HistoryTimeline from '../components/History'
+import ReallocateModal from '../components/ReallocateModal'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -36,6 +38,13 @@ export default function EmployeeProfile() {
 
   const resigned = emp.status === 'RESIGNED'
   const cur = emp.currentAssignment
+  const today = date?.systemDate
+  const joinsLater = today && emp.hireDate > today
+  // A re-allocation dated in the future: the new PO is "current" but the previous one is still running.
+  const prev = emp.poHistory[0]
+  const pendingMove = cur && today && cur.startDate > today && prev && prev.endReason === 'TRANSFERRED' && prev.endDate >= today ? prev : null
+  const rate = cur?.monthlyRate
+  const margin = (cost) => (rate != null && cost != null ? `${money(rate - cost, cur.currency)} (${Math.round(((rate - cost) / rate) * 100)}%)` : '—')
 
   const submitLwd = async (requireReplacement) => {
     setSaving(true)
@@ -78,9 +87,11 @@ export default function EmployeeProfile() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold">{emp.fullName}</h1>
             <StatusBadge status={emp.status} />
+            {joinsLater && <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">Joins {fmtDate(emp.hireDate)}</span>}
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{emp.employeeId}</span> · {emp.role}
+            {emp.shortName && <> · “{emp.shortName}”</>}{emp.team && <> · {emp.team} team</>}
           </p>
         </div>
         {(can.employees || can.del.employees) && (
@@ -106,13 +117,19 @@ export default function EmployeeProfile() {
           {/* Current PO */}
           <section className="card p-5">
             <h2 className="mb-4 flex items-center gap-2 font-semibold"><Briefcase className="h-4 w-4 text-indigo-500" />Current active PO</h2>
+            {pendingMove && (
+              <p className="mb-4 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>Re-allocation planned: stays on <b>{pendingMove.poNumber}</b> ({pendingMove.projectName}) until <b>{fmtDate(pendingMove.endDate)}</b>, then moves to the PO below from <b>{fmtDate(cur.startDate)}</b>.</span>
+              </p>
+            )}
             {cur ? (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <Info label="PO number" value={cur.poNumber} strong />
                 <Info label="Line item" value={`${cur.lineNumber} · ${cur.lineDescription}`} />
                 <Info label="Project" value={cur.projectName} />
-                <Info label="Billing rate" value={`${money(cur.monthlyRate, cur.currency)} / mo`} strong />
-                <Info label="Assigned since" value={fmtDate(cur.startDate)} />
+                <Info label="Unit price" value={`${money(cur.monthlyRate, cur.currency)} / mo`} strong />
+                <Info label={cur.startDate > (today || '') ? 'Starts on' : 'Assigned since'} value={fmtDate(cur.startDate)} />
               </div>
             ) : (
               <Empty icon={Briefcase} title="No active PO allocation">{resigned ? 'Allocation closed on the last working day.' : 'Use “Assign to PO” to allocate.'}</Empty>
@@ -165,10 +182,20 @@ export default function EmployeeProfile() {
         <div className="space-y-6">
           <section className="card space-y-4 p-5">
             <h2 className="font-semibold">Personal & contact</h2>
-            <Info icon={Mail} label="Email (unique)" value={emp.email} />
-            <Info icon={Phone} label="Phone (unique)" value={emp.phone} />
+            <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} />
+            <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} />
             <Info icon={CalendarDays} label="Hire date" value={fmtDate(emp.hireDate)} />
+            {emp.team && <Info icon={Users} label="Team" value={emp.team} />}
+            {emp.recruiter && <Info label="Recruiter" value={emp.recruiter} />}
+            {emp.noticePeriod && <Info label="Notice period" value={/^\d+$/.test(emp.noticePeriod) ? `${emp.noticePeriod} days` : emp.noticePeriod} />}
             {emp.experienceYears != null && <Info label="Experience" value={`${emp.experienceYears} years`} />}
+            {(emp.resignedOn || emp.resignationReason) && <Info label="Resignation" value={[emp.resignedOn && `submitted ${fmtDate(emp.resignedOn)}`, emp.resignationReason].filter(Boolean).join(' · ')} />}
+            {emp.notes && (
+              <div>
+                <p className="label flex items-center gap-1"><StickyNote className="h-3 w-3" />Notes</p>
+                <p className="whitespace-pre-line text-sm text-slate-600 dark:text-slate-400">{emp.notes}</p>
+              </div>
+            )}
             {emp.skills && (
               <div>
                 <p className="label">Skills</p>
@@ -179,11 +206,11 @@ export default function EmployeeProfile() {
 
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4 text-indigo-500" />Financials</h2>
-            <Info label="Billing rate (PO)" value={cur ? `${money(cur.monthlyRate, cur.currency)} / mo` : '—'} />
-            <Info label="Monthly compensation" value={emp.monthlySalary != null ? money(emp.monthlySalary) : '—'} />
-            {cur && emp.monthlySalary != null && cur.currency === defaultCurrency() && (
-              <Info label="Monthly margin" value={`${money(cur.monthlyRate - emp.monthlySalary, cur.currency)} (${Math.round(((cur.monthlyRate - emp.monthlySalary) / cur.monthlyRate) * 100)}%)`} />
-            )}
+            <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
+            <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} />
+            <Info label="Margin (unit price − budget)" value={margin(emp.positionBudget)} />
+            <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />
+            <Info label="Margin after net (unit price − salary)" value={margin(emp.monthlySalary)} />
           </section>
 
           {!resigned && can.employees && (
@@ -233,7 +260,7 @@ export default function EmployeeProfile() {
         <p className="text-xs">For someone who is leaving, set a <b>last working day</b> instead. Employees who appear on an issued invoice can’t be deleted.</p>
       </ConfirmDialog>
       <EditModal open={editOpen} onClose={() => setEditOpen(false)} emp={emp} onSaved={refresh} />
-      <TransferModal open={transferOpen} onClose={() => setTransferOpen(false)} emp={emp} onSaved={refresh} />
+      <ReallocateModal open={transferOpen} onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />
     </div>
   )
 }
@@ -253,95 +280,52 @@ function EditModal({ open, onClose, emp, onSaved }) {
   const [errors, setErrors] = useState({})
   useEffect(() => {
     if (open) {
-      setF({ fullName: emp.fullName, email: emp.email, phone: emp.phone, role: emp.role, hireDate: emp.hireDate,
-        monthlySalary: emp.monthlySalary ?? '', skills: emp.skills ?? '', experienceYears: emp.experienceYears ?? '' })
+      setF({ employeeId: emp.employeeId, fullName: emp.fullName, email: emp.email ?? '', phone: emp.phone ?? '', role: emp.role, hireDate: emp.hireDate,
+        monthlySalary: emp.monthlySalary ?? '', skills: emp.skills ?? '', experienceYears: emp.experienceYears ?? '',
+        shortName: emp.shortName ?? '', team: emp.team ?? '', recruiter: emp.recruiter ?? '', noticePeriod: emp.noticePeriod ?? '',
+        positionBudget: emp.positionBudget ?? '', resignationReason: emp.resignationReason ?? '', resignedOn: emp.resignedOn ?? '', notes: emp.notes ?? '' })
       setErrors({})
     }
   }, [open, emp])
   if (!f) return null
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const num = (v) => (v === '' ? null : Number(v))
   const save = async () => {
     try {
       await api.put(`/api/employees/${emp.id}`, {
-        ...f, monthlySalary: f.monthlySalary === '' ? null : Number(f.monthlySalary),
-        experienceYears: f.experienceYears === '' ? null : Number(f.experienceYears),
+        employeeId: f.employeeId, fullName: f.fullName, email: f.email || null, phone: f.phone || null, role: f.role,
+        hireDate: f.hireDate, monthlySalary: num(f.monthlySalary), skills: f.skills, experienceYears: num(f.experienceYears),
+        extra: {
+          shortName: f.shortName, team: f.team, recruiter: f.recruiter, noticePeriod: f.noticePeriod,
+          positionBudget: num(f.positionBudget), resignationReason: f.resignationReason, resignedOn: f.resignedOn || null, notes: f.notes,
+        },
       })
-      toast.success('Profile updated', emp.employeeId)
+      toast.success('Profile updated', f.employeeId)
       onSaved(); onClose()
-    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save', e.message) }
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save', errorText(e)) }
   }
+  const err = (k) => (errors[k] ? 'input-error' : '')
   return (
-    <Modal open={open} onClose={onClose} title={`Edit ${emp.employeeId}`} width="max-w-2xl"
+    <Modal open={open} onClose={onClose} title={`Edit ${emp.employeeId}`} width="max-w-3xl"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save}>Save changes</button></>}>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Employee ID" hint="Immutable"><input className="input" value={emp.employeeId} disabled /></Field>
-        <Field label="Full name" required error={errors.fullName}><input className="input" value={f.fullName} onChange={set('fullName')} /></Field>
-        <Field label="Email" required error={errors.email}><input className={`input ${errors.email ? 'input-error' : ''}`} value={f.email} onChange={set('email')} /></Field>
-        <Field label="Phone" required error={errors.phone}><input className={`input ${errors.phone ? 'input-error' : ''}`} value={f.phone} onChange={set('phone')} /></Field>
-        <Field label="Role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} /></Field>
+        <Field label="Full name" required error={errors.fullName} className="sm:col-span-2"><input className="input" value={f.fullName} onChange={set('fullName')} /></Field>
+        <Field label="Short name"><input className="input" value={f.shortName} onChange={set('shortName')} /></Field>
+        <Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field>
+        <Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field>
+        <Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
+        <Field label="Team"><input className="input" value={f.team} onChange={set('team')} /></Field>
         <Field label="Hire date" required error={errors.hireDate}><input type="date" className="input" value={f.hireDate} onChange={set('hireDate')} /></Field>
-        <Field label="Monthly compensation"><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
+        <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
+        <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>
+        <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>
+        <Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field>
         <Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field>
-        <Field label="Skills" className="sm:col-span-2"><input className="input" value={f.skills} onChange={set('skills')} /></Field>
-      </div>
-    </Modal>
-  )
-}
-
-function TransferModal({ open, onClose, emp, onSaved }) {
-  const toast = useToast()
-  const { date } = useSystem()
-  const [options, setOptions] = useState([])
-  const [lineItemId, setLineItemId] = useState('')
-  const [effectiveDate, setEffectiveDate] = useState('')
-  useEffect(() => {
-    if (!open) return
-    setEffectiveDate(date?.systemDate || '')
-    api.get('/api/allocation-options').then((o) => setOptions(o.filter((x) => x.type === 'LINE_ITEM'))).catch(() => {})
-  }, [open, date])
-  const cur = emp.currentAssignment
-  const target = options.find((o) => String(o.lineItemId) === String(lineItemId))
-  const dayBefore = effectiveDate ? (() => { const d = new Date(effectiveDate); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10) })() : null
-  const save = async () => {
-    try {
-      await api.post(`/api/employees/${emp.id}/transfer`, { lineItemId: Number(lineItemId), effectiveDate })
-      toast.success(cur ? 'Re-allocated' : 'Assigned to PO', cur ? 'The previous PO is now in the PO history, ending the day before.' : `Billing starts ${fmtDate(effectiveDate)}.`)
-      onSaved(); onClose()
-    } catch (e) { toast.error(cur ? 'Re-allocation failed' : 'Assignment failed', Object.values(e.fieldErrors || {})[0] || e.message) }
-  }
-  return (
-    <Modal open={open} onClose={onClose} title={cur ? 'Re-allocate to another PO' : 'Assign to a PO'}
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!lineItemId || !effectiveDate} onClick={save}>{cur ? 'Re-allocate' : 'Assign'}</button></>}>
-      <div className="space-y-4">
-        {cur && (
-          <p className="rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
-            Currently on <b>{cur.poNumber}</b> line {cur.lineNumber} since {fmtDate(cur.startDate)}.
-          </p>
-        )}
-        <Field label="New PO line item" required
-          hint={options.filter((o) => o.lineItemId !== cur?.lineItemId).length === 0
-            ? 'No free slots on open POs. Add a line item or raise a headcount on the Purchase Orders page first.' : undefined}>
-          <select className="input" value={lineItemId} onChange={(e) => setLineItemId(e.target.value)}>
-            <option value="">Select a line item with a free slot…</option>
-            {options.filter((o) => o.lineItemId !== cur?.lineItemId).map((o) => (
-              <option key={o.lineItemId} value={o.lineItemId}>{o.poNumber} · L{o.lineNumber} {o.description} — {money(o.monthlyRate, o.currency)}/mo ({o.availableSlots} free)</option>
-            ))}
-          </select>
-        </Field>
-        <Field label={cur ? 'Re-allocation date (start on the new PO)' : 'Start date on this PO'} required
-          hint={cur ? 'Can be in the past or the future.' : `Can't be before the hire date (${fmtDate(emp.hireDate)}).`}>
-          <input type="date" className="input" min={cur ? undefined : emp.hireDate} value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
-        </Field>
-        {effectiveDate && target && (
-          <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
-            <p className="font-semibold">How invoices will split</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">
-              {cur && <li><b>{cur.poNumber}</b> is billed up to <b>{fmtDate(dayBefore)}</b>.</li>}
-              <li><b>{target.poNumber}</b> is billed from <b>{fmtDate(effectiveDate)}</b> at {money(target.monthlyRate, target.currency)}/mo.</li>
-              {cur && <li>A month containing the change shows both POs, each pro-rated by its days.</li>}
-            </ul>
-          </div>
-        )}
+        <Field label="Resignation submitted on"><input type="date" className="input" value={f.resignedOn} onChange={set('resignedOn')} /></Field>
+        <Field label="Resignation reason" className="sm:col-span-2"><input className="input" value={f.resignationReason} onChange={set('resignationReason')} /></Field>
+        <Field label="Skills" className="sm:col-span-3"><input className="input" value={f.skills} onChange={set('skills')} /></Field>
+        <Field label="Notes" className="sm:col-span-3"><textarea rows={3} className="input" value={f.notes} onChange={set('notes')} /></Field>
       </div>
     </Modal>
   )

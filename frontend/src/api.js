@@ -85,6 +85,8 @@ export const api = {
   put: (p, b) => request('PUT', p, b),
   patch: (p, b) => request('PATCH', p, b),
   del: (p) => request('DELETE', p),
+  /** POST a ready-made FormData (file + extra fields). */
+  form: (p, fd) => request('POST', p, fd, { form: true }),
   upload: (p, file) => {
     const fd = new FormData()
     fd.append('file', file)
