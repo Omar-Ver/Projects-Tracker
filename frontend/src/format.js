@@ -59,3 +59,8 @@ export function compactNumber(v) {
     return String(v)
   }
 }
+
+/** Amount with 2 decimals and no currency symbol, e.g. 1,146,402.00 */
+export function plainAmount(v) {
+  return new Intl.NumberFormat(defaults.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v ?? 0))
+}

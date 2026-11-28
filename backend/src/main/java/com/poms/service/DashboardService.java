@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
@@ -38,9 +39,12 @@ public class DashboardService {
     private final VacantPositionRepository vacancies;
     private final PurchaseOrderService poService;
     private final ClockService clock;
+    private final InvoiceService invoices;
 
     public DashboardService(PurchaseOrderRepository orders, PoAssignmentRepository assignments,
-                            VacantPositionRepository vacancies, PurchaseOrderService poService, ClockService clock) {
+                            VacantPositionRepository vacancies, PurchaseOrderService poService, ClockService clock,
+                            InvoiceService invoices) {
+        this.invoices = invoices;
         this.orders = orders; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
     }
@@ -92,7 +96,7 @@ public class DashboardService {
         int lineCount = poRows.stream().mapToInt(p -> p.lineItems().size()).sum();
         Totals totals = new Totals(projectRows.size(), poRows.size(), lineCount,
                 sum(poRows.stream().map(PoRow::metrics).toList()));
-        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows);
+        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows, revenue(f, poRows, today));
     }
 
     // ------------------------------------------------------------------ per line item
@@ -133,21 +137,56 @@ public class DashboardService {
 
     private static boolean matches(DashboardFilter f, PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs) {
         List<BooleanSupplier> checks = new ArrayList<>();
-        if (has(f.poNumber())) checks.add(() ->like(po.getPoNumber(), f.poNumber()));
+        if (has(f.poNumber())) checks.add(() -> tokens(f.poNumber()).stream().anyMatch(t -> like(po.getPoNumber(), t)));
         if (has(f.project())) checks.add(() -> projectMatch(po.getProject(), f.project())
                 || as.stream().anyMatch(a -> a.getProject() != null && projectMatch(a.getProject(), f.project()))
                 || vs.stream().anyMatch(v -> v.getProject() != null && projectMatch(v.getProject(), f.project())));
         if (has(f.lineItem())) checks.add(() ->like(li.getLineNumber(), f.lineItem()) || like(li.getDescription(), f.lineItem()));
         if (has(f.employeeId())) checks.add(() ->as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.employeeId())));
-        if (has(f.status())) checks.add(() ->statusMatch(f.status().trim().toUpperCase(Locale.ROOT), as, vs));
+        if (has(f.status())) checks.add(() -> tokens(f.status()).stream().anyMatch(t -> statusMatch(t.toUpperCase(Locale.ROOT), as, vs)));
         if (has(f.q())) checks.add(() ->like(po.getPoNumber(), f.q()) || like(po.getProject().getName(), f.q())
                 || like(po.getProject().getClientName(), f.q()) || like(li.getLineNumber(), f.q()) || like(li.getDescription(), f.q())
                 || as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.q()) || like(a.getEmployee().getFullName(), f.q())));
         return checks.stream().allMatch(BooleanSupplier::getAsBoolean);
     }
 
-    private static boolean projectMatch(Project p, String needle) {
-        return like(p.getName(), needle) || like(p.getClientName(), needle) || String.valueOf(p.getId()).equals(needle.trim());
+    /** Any of the comma-separated project values: exact name, id, or (single value) a partial name/client match. */
+    private static boolean projectMatch(Project p, String filter) {
+        List<String> ts = tokens(filter);
+        if (ts.size() > 1) return ts.stream().anyMatch(t -> p.getName().equalsIgnoreCase(t) || String.valueOf(p.getId()).equals(t));
+        String needle = filter.trim();
+        return like(p.getName(), needle) || like(p.getClientName(), needle) || String.valueOf(p.getId()).equals(needle);
+    }
+
+    static List<String> tokens(String s) {
+        if (s == null) return List.of();
+        return Arrays.stream(s.split(",")).map(String::trim).filter(t -> !t.isEmpty()).toList();
+    }
+
+    /** Month revenue on exactly the lines the dashboard shows (same pro-rata rules as the invoice). */
+    private Revenue revenue(DashboardFilter f, List<PoRow> poRows, LocalDate today) {
+        YearMonth ym;
+        try { ym = has(f.month()) ? YearMonth.parse(f.month().trim()) : YearMonth.from(today); }
+        catch (Exception e) { ym = YearMonth.from(today); }
+        Set<String> keys = new HashSet<>();
+        poRows.forEach(po -> po.lineItems().forEach(li -> keys.add(po.poNumber() + "#" + li.lineNumber())));
+        // With a project filter, count only people of the matching projects (a shared PO also has other projects' people).
+        Set<String> projectNames = new HashSet<>();
+        if (has(f.project())) {
+            orders.findAllWithDetails().forEach(po -> { if (projectMatch(po.getProject(), f.project())) projectNames.add(po.getProject().getName()); });
+            assignments.findAllWithDetails().stream().map(PoAssignment::getProject).filter(Objects::nonNull)
+                    .filter(p -> projectMatch(p, f.project())).forEach(p -> projectNames.add(p.getName()));
+        }
+        var preview = invoices.preview(new com.poms.web.dto.InvoiceDtos.InvoiceRequest(ym.getYear(), ym.getMonthValue(), null, null));
+        var lines = preview.lines().stream()
+                .filter(l -> keys.contains(l.poNumber() + "#" + l.lineNumber()))
+                .filter(l -> !has(f.project()) || projectNames.contains(l.projectName()))
+                .toList();
+        BigDecimal amount = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        Set<String> curs = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::currency).filter(Objects::nonNull).collect(Collectors.toSet());
+        return new Revenue(ym.getYear(), ym.getMonthValue(), amount, curs.size() == 1 ? curs.iterator().next() : (curs.isEmpty() ? null : "MIXED"),
+                lines.size(), lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::employeeId).distinct().count(),
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::proRated).count());
     }
 
     private static boolean statusMatch(String status, List<PoAssignment> as, List<VacantPosition> vs) {

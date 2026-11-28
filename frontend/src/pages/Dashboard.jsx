@@ -2,18 +2,30 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Search, Wallet, TrendingUp, PiggyBank, Users, UserMinus, Briefcase, FolderKanban, ChevronDown, ChevronRight,
-  Plus, X, FilterX, CircleDollarSign, Trash2, Pencil, Lock, Unlock,
+  Plus, X, FilterX, CircleDollarSign, Trash2, Pencil, Lock, Unlock, Receipt,
 } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { money, fmtDate, defaultCurrency, compactNumber } from '../format'
-import { ConfirmDialog, Empty, IconButton, KpiCard, PageHeader, ProgressBar, Spinner, useDebounced } from '../components/ui'
+import { money, fmtDate, defaultCurrency, compactNumber, plainAmount } from '../format'
+import { ConfirmDialog, Empty, IconButton, KpiCard, MultiSelect, PageHeader, ProgressBar, Spinner, useDebounced } from '../components/ui'
+import SavedFilters from '../components/SavedFilters'
 import { NewPoModal, PoCard, ProjectModal } from '../components/po'
 
-const EMPTY_FILTERS = { q: '', poNumber: '', project: '', lineItem: '', employeeId: '', status: '' }
+const EMPTY_FILTERS = { q: '', poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [] }
+const STATUS_OPTIONS = [
+  { value: 'HIRED', label: 'Hired' }, { value: 'RESIGNING', label: 'Resigning' },
+  { value: 'RESIGNED', label: 'Resigned' }, { value: 'VACANT', label: 'Open vacancy' },
+]
+/** Accept filters saved by older versions (single values) as well as the current arrays. */
+const normalize = (f) => ({
+  ...EMPTY_FILTERS, ...f,
+  poNumbers: f.poNumbers || (f.poNumber ? [f.poNumber] : []),
+  projects: f.projects || (f.project ? [f.project] : []),
+  statuses: f.statuses || (f.status ? [f.status] : []),
+})
 
 export default function Dashboard() {
-  const { version, refresh } = useSystem()
+  const { version, refresh, date } = useSystem()
   const { can } = useAuth()
   const toast = useToast()
   const [editProject, setEditProject] = useState(null)
@@ -28,15 +40,22 @@ export default function Dashboard() {
   const [showPo, setShowPo] = useState(false)
   const [showProject, setShowProject] = useState(false)
 
+  // Revenue month: always opens on the current (system) month.
+  const [month, setMonth] = useState('')
+  useEffect(() => { if (date && !month) setMonth(date.systemDate.slice(0, 7)) }, [date]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     let cancel = false
     setLoading(true)
-    api.get('/api/dashboard' + qs(debounced))
+    api.get('/api/dashboard' + qs({
+      q: debounced.q, lineItem: debounced.lineItem, employeeId: debounced.employeeId,
+      poNumber: debounced.poNumbers.join(','), project: debounced.projects.join(','), status: debounced.statuses.join(','), month,
+    }))
       .then((d) => { if (!cancel) { setData(d); setError(null) } })
       .catch((e) => !cancel && setError(e.message))
       .finally(() => !cancel && setLoading(false))
     return () => { cancel = true }
-  }, [debounced, version])
+  }, [debounced, version, month])
 
   useEffect(() => {
     Promise.all([api.get('/api/purchase-orders'), api.get('/api/projects')])
@@ -45,7 +64,11 @@ export default function Dashboard() {
   }, [version])
 
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
-  const active = Object.values(filters).some((v) => v)
+  const setList = (k) => (v) => setFilters((f) => ({ ...f, [k]: v }))
+  const active = Object.values(filters).some((v) => (Array.isArray(v) ? v.length : v))
+  const rev = data?.revenue
+  const revMonthLabel = rev ? new Date(rev.year, rev.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : ''
+  const isCurrentMonth = date && month === date.systemDate.slice(0, 7)
   const m = data?.totals?.metrics
 
   // Totals are shown in the POs' own currency; amounts are never converted between currencies.
@@ -88,31 +111,22 @@ export default function Dashboard() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search PO #, project, client, line item, employee ID or name…" value={filters.q} onChange={set('q')} />
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-5">
-          <select className="input" value={filters.poNumber} onChange={set('poNumber')} aria-label="PO number">
-            <option value="">All PO numbers</option>
-            {options.pos.map((p) => <option key={p.id} value={p.poNumber}>{p.poNumber}</option>)}
-          </select>
-          <select className="input" value={filters.project} onChange={set('project')} aria-label="Project">
-            <option value="">All projects</option>
-            {options.projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
-          </select>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <MultiSelect label="PO numbers" allLabel="All PO numbers" value={filters.poNumbers} onChange={setList('poNumbers')}
+            options={options.pos.map((p) => ({ value: p.poNumber, label: p.poNumber, hint: p.projectName }))} />
+          <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')}
+            options={options.projects.map((p) => ({ value: p.name, label: p.name }))} />
+          <MultiSelect label="Status" allLabel="Any status" value={filters.statuses} onChange={setList('statuses')} options={STATUS_OPTIONS} />
           <input className="input" placeholder="Line item (e.g. 10, Java)" value={filters.lineItem} onChange={set('lineItem')} />
           <input className="input" placeholder="Employee ID" value={filters.employeeId} onChange={set('employeeId')} />
-          <div className="col-span-2 flex gap-2 md:col-span-1">
-            <select className="input" value={filters.status} onChange={set('status')} aria-label="Status">
-              <option value="">Any status</option>
-              <option value="HIRED">Hired</option>
-              <option value="RESIGNING">Resigning</option>
-              <option value="RESIGNED">Resigned</option>
-              <option value="VACANT">Open vacancy</option>
-            </select>
-            {active && (
-              <button className="btn-secondary shrink-0 px-2.5" onClick={() => setFilters(EMPTY_FILTERS)} title="Clear filters">
-                <FilterX className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <SavedFilters scope="dashboard" current={filters} active={active} onApply={(f) => setFilters(normalize(f))} />
+          {active && (
+            <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setFilters(EMPTY_FILTERS)} title="Clear filters">
+              <FilterX className="h-4 w-4" />Clear filters
+            </button>
+          )}
         </div>
         {data?.filtered && (
           <p className="mt-3 text-xs font-medium text-indigo-600 dark:text-indigo-400">
@@ -125,6 +139,30 @@ export default function Dashboard() {
 
       {/* KPI cards */}
       <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+        {/* Month revenue: opens on the current month, recalculated for the filters above */}
+        <div className="card flex flex-col gap-4 border-indigo-200 bg-gradient-to-r from-indigo-950 to-indigo-800 p-5 text-white sm:flex-row sm:items-center dark:border-indigo-500/30">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-200">
+              <Receipt className="h-4 w-4" />Revenue · {revMonthLabel || '…'}{isCurrentMonth && <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">This month</span>}
+            </p>
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 font-bold tabular-nums" title={rev ? money(rev.amount, rev.currency || totalCur) : undefined}>
+              <span className="text-sm text-indigo-200">{rev?.currency && rev.currency !== 'MIXED' ? rev.currency : unit}</span>
+              <span className="break-all text-3xl">{rev ? plainAmount(rev.amount) : '—'}</span>
+            </p>
+            <p className="mt-1 text-xs text-indigo-200">
+              {rev ? `${rev.lines} billable line${rev.lines === 1 ? '' : 's'} · ${rev.employees} employee${rev.employees === 1 ? '' : 's'}${rev.proRated ? ` · ${rev.proRated} pro-rated` : ''}` : ''}
+              {data?.filtered ? ' · for the current filter' : ' · all POs'}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <input type="month" className="input h-9 w-auto border-white/20 bg-white/10 text-white [color-scheme:dark]" value={month}
+              onChange={(e) => setMonth(e.target.value)} aria-label="Revenue month" />
+            {!isCurrentMonth && date && (
+              <button className="btn-secondary h-9 px-2.5 text-xs" onClick={() => setMonth(date.systemDate.slice(0, 7))}>This month</button>
+            )}
+            <Link to="/invoices" className="btn-secondary h-9 px-2.5 text-xs">Invoice</Link>
+          </div>
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard icon={Wallet} label="Total PO value" unit={unit} value={amount(m?.totalValue)} title={full(m?.totalValue)} hint={data ? `${data.totals.poCount} POs · ${data.totals.lineItemCount} lines` : ''} />
           <KpiCard icon={TrendingUp} tone="violet" label="Utilized" unit={unit} value={amount(m?.utilized)} title={full(m?.utilized)} hint={m ? `${m.utilizationPct}% of value · billed to date` : ''} />

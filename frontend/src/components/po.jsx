@@ -8,6 +8,7 @@ import { useAuth, useToast } from '../context'
 import { money, fmtDate, defaultCurrency } from '../format'
 import { ConfirmDialog, Field, IconButton, Modal, StatusBadge, Toggle } from './ui'
 import HistoryTimeline from './History'
+import ActionCenter from './ActionCenter'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
@@ -18,9 +19,12 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [lineModal, setLineModal] = useState(null) // {} = new line, {line} = edit
   const [confirm, setConfirm] = useState(null) // {kind:'po'} | {kind:'line', line} | {kind:'status'}
   const [busy, setBusy] = useState(false)
+  const [actionsOpen, setActionsOpen] = useState(false)
   const expanded = open || expandAll
   const m = po.metrics
   const closed = po.status === 'CLOSED'
+  // people (and vacancies) who will need a decision once this PO is closed
+  const onPo = (m?.activeEmployees || 0) + (m?.resigningEmployees || 0) + (m?.openVacancies || 0)
 
   const run = async (fn, okTitle, okMsg) => {
     setBusy(true)
@@ -29,13 +33,16 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
       toast.success(okTitle, okMsg)
       setConfirm(null)
       onChanged()
-    } catch (e) { toast.error('Action failed', errorText(e)) } finally { setBusy(false) }
+      return true
+    } catch (e) { toast.error('Action failed', errorText(e)); return false } finally { setBusy(false) }
   }
   const onConfirm = () => {
     if (confirm.kind === 'po') return run(() => api.del(`/api/purchase-orders/${po.poId}`), 'PO deleted', po.poNumber)
     if (confirm.kind === 'line') return run(() => api.del(`/api/purchase-orders/${po.poId}/line-items/${confirm.line.id}`), 'Line item deleted', `${po.poNumber} line ${confirm.line.lineNumber}`)
-    return run(() => api.patch(`/api/purchase-orders/${po.poId}/status`, { status: closed ? 'ACTIVE' : 'CLOSED' }),
-      closed ? 'PO reopened' : 'PO closed', po.poNumber)
+    const closing = !closed
+    return run(() => api.patch(`/api/purchase-orders/${po.poId}/status`, { status: closing ? 'CLOSED' : 'ACTIVE' }),
+      closing ? 'PO closed' : 'PO reopened', po.poNumber)
+      .then((ok) => { if (ok && closing && onPo > 0) setActionsOpen(true) })
   }
 
   return (
@@ -149,8 +156,17 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
         {confirm?.kind === 'line' && <p>Delete line <b>{confirm.line?.lineNumber}</b> ({confirm.line?.description}) from {po.poNumber}? Only possible if nobody was ever assigned to it.</p>}
         {confirm?.kind === 'status' && (closed
           ? <p>Reopen <b>{po.poNumber}</b> so new hires and transfers can be allocated to it again?</p>
-          : <p>Close <b>{po.poNumber}</b>? Current employees stay and are still invoiced, but no new hires or transfers can be allocated to it.</p>)}
+          : <>
+            <p>Close <b>{po.poNumber}</b>? No new hires or transfers can be allocated to it.</p>
+            {onPo > 0
+              ? <p className="rounded-lg bg-amber-50 p-2 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <b>{onPo}</b> {onPo === 1 ? 'person / vacancy is' : 'people / vacancies are'} still on this PO. After closing, you'll get a list to
+                <b> re-allocate</b> each person to another PO or <b>set their last working day</b>. They stay in the bell notifications until handled.
+              </p>
+              : <p>Nobody is on this PO, so nothing else is needed.</p>}
+          </>)}
       </ConfirmDialog>
+      {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} poId={po.poId} poNumber={po.poNumber} />}
     </div>
   )
 }

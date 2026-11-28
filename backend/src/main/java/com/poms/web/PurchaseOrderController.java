@@ -32,8 +32,9 @@ public class PurchaseOrderController {
                                        @RequestParam(required = false) String project,
                                        @RequestParam(required = false) String lineItem,
                                        @RequestParam(required = false) String employeeId,
-                                       @RequestParam(required = false) String status) {
-        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status));
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String month) {
+        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, month));
     }
 
     @GetMapping("/projects")

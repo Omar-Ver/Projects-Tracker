@@ -172,6 +172,18 @@ Back up the database first (for the built-in H2 database: copy `data/poms.mv.db`
 The sheet has no PO dates: PO start = earliest start on the PO, PO end = the date chosen on the import screen,
 and each line's budget = unit price × headcount × months in that period. Adjust them on the Purchase Orders page.
 
+### Closed or ending POs (bell in the top bar)
+
+The bell counts people and open vacancies still on a PO that is **closed**, has **passed its end date**, or
+**ends within 30 days**. Closing a PO that still has people opens the same list straight away. For each person:
+**Re-allocate** (pop-up below) or **Set last working day**; open vacancies on a closed PO can be cancelled.
+
+### Dashboard filters
+
+PO numbers, projects and status are multi-select (any selected value matches). The revenue card always opens
+on the current month (pick another month if needed) and is recalculated for the filters. **Save filter** stores
+the current filters under a name (per user); pick it again from **Saved filters**.
+
 ### Re-allocating an employee
 
 **Re-allocate** (employee list or profile) opens a pop-up: 1) same or different project, 2) PO number,

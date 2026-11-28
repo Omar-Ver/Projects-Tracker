@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
+import { NotificationBell } from './components/ActionCenter'
 import BrandMark from './components/BrandMark'
 import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
 import { Spinner } from './components/ui'
@@ -89,6 +90,7 @@ function Shell() {
         </button>
         <SystemDateBar />
         <div className="ml-auto flex items-center gap-2">
+          <NotificationBell />
           <button onClick={toggle} className="btn-secondary p-2" title={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Toggle theme">
             {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>

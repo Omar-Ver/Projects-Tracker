@@ -8,8 +8,9 @@ import java.util.List;
 public final class DashboardDtos {
     private DashboardDtos() {}
 
+    /** poNumber, project and status accept several values separated by commas (any of them matches). month = YYYY-MM for the revenue card. */
     public record DashboardFilter(String q, String poNumber, String project, String lineItem,
-                                  String employeeId, String status) {
+                                  String employeeId, String status, String month) {
         public boolean isEmpty() {
             return blank(q) && blank(poNumber) && blank(project) && blank(lineItem) && blank(employeeId) && blank(status);
         }
@@ -34,6 +35,9 @@ public final class DashboardDtos {
 
     public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics) {}
 
+    /** Billed amount (pro-rata, like the invoice) for one month on the filtered lines. */
+    public record Revenue(int year, int month, BigDecimal amount, String currency, int lines, long employees, long proRated) {}
+
     public record DashboardResponse(LocalDate systemDate, boolean filtered, Totals totals,
-                                    List<ProjectRow> projects, List<PoRow> purchaseOrders) {}
+                                    List<ProjectRow> projects, List<PoRow> purchaseOrders, Revenue revenue) {}
 }

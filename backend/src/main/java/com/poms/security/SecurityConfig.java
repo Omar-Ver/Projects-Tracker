@@ -78,6 +78,8 @@ public class SecurityConfig {
                             "/api/settings/public").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                     .requestMatchers("/api/auth/**").authenticated()
+                    // personal saved filters: any signed-in user, own records only (checked in the controller)
+                    .requestMatchers("/api/saved-filters", "/api/saved-filters/**").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     .requestMatchers("/api/users/**", "/api/system/**", "/api/import/**").hasAuthority("PERM_ADMIN")
