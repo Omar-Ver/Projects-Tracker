@@ -20,6 +20,10 @@ public class PoAssignment {
     @Column(nullable = false)
     private LocalDate startDate;
     private LocalDate endDate;
+    /** Project this person works under on the PO; null = the PO's own project. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_id")
+    private Project project;
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal monthlyRate;
     @Column(nullable = false)
@@ -43,6 +47,9 @@ public class PoAssignment {
         this.endDate = null; this.active = true; this.endReason = null;
     }
 
+    public Project getProject() { return project; }
+    public void setProject(Project project) { this.project = project; }
+    public Project effectiveProject() { return project != null ? project : lineItem.getPurchaseOrder().getProject(); }
     public Long getId() { return id; }
     public Employee getEmployee() { return employee; }
     public PoLineItem getLineItem() { return lineItem; }

@@ -60,6 +60,8 @@ public final class EmployeeDtos {
      */
     public record TransferRequest(Long lineItemId,
                                   Long vacancyId,
+                                  /* project the person works under on the new PO (default: the PO's project or the vacancy's) */
+                                  Long projectId,
                                   @NotNull(message = "Re-allocation date is required") LocalDate effectiveDate,
                                   /* open a replacement vacancy on the line the employee leaves */
                                   Boolean backfillOldPosition,

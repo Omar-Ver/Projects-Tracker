@@ -74,10 +74,12 @@ public class PurchaseOrderService {
     public List<ProjectDto> listProjects() {
         Map<Long, Long> poCounts = orders.findAll().stream()
                 .collect(Collectors.groupingBy(p -> p.getProject().getId(), Collectors.counting()));
+        Map<Long, Long> sharedCounts = new HashMap<>();
+        sharedProjects().values().forEach(m -> m.keySet().forEach(pid -> sharedCounts.merge(pid, 1L, Long::sum)));
         return projects.findAll().stream()
                 .sorted(Comparator.comparing(Project::getName))
                 .map(p -> new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(),
-                        poCounts.getOrDefault(p.getId(), 0L).intValue()))
+                        poCounts.getOrDefault(p.getId(), 0L).intValue(), sharedCounts.getOrDefault(p.getId(), 0L).intValue()))
                 .toList();
     }
 
@@ -87,7 +89,7 @@ public class PurchaseOrderService {
             throw ApiException.conflict("Project already exists.", Map.of("name", "A project with this name already exists."));
         Project p = projects.save(new Project(req.name().trim(), req.clientName(), req.description()));
         audit.record("PROJECT_CREATED", "Project", p.getId(), p.getName(), req.clientName());
-        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0);
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0, 0);
     }
 
     @Transactional
@@ -105,7 +107,7 @@ public class PurchaseOrderService {
         p.setClientName(blankToNull(req.clientName()));
         p.setDescription(blankToNull(req.description()));
         audit.record("PROJECT_UPDATED", "Project", id, name, changes.isEmpty() ? "no changes" : String.join("; ", changes));
-        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id));
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id), 0);
     }
 
     /** A project can only be deleted while it has no purchase orders. */
@@ -115,6 +117,10 @@ public class PurchaseOrderService {
         long pos = orders.countByProjectId(id);
         if (pos > 0)
             throw ApiException.rule("Project " + p.getName() + " still has " + pos + " purchase order(s). Delete or move them to another project first.");
+        long people = assignments.findAllWithDetails().stream().filter(a -> a.getProject() != null && a.getProject().getId().equals(id)).count()
+                + vacancies.findAllWithDetails().stream().filter(v -> v.getProject() != null && v.getProject().getId().equals(id)).count();
+        if (people > 0)
+            throw ApiException.rule("Project " + p.getName() + " still has " + people + " person / vacancy allocation(s) on shared POs. Re-allocate them first.");
         projects.delete(p);
         audit.record("PROJECT_DELETED", "Project", id, p.getName(), null);
     }
@@ -124,7 +130,8 @@ public class PurchaseOrderService {
     @Transactional(readOnly = true)
     public List<PurchaseOrderDto> listOrders() {
         Map<Long, SlotUsage> usage = slotUsage();
-        return orders.findAllWithDetails().stream().map(po -> toDto(po, usage)).toList();
+        Map<Long, Map<Long, String>> shared = sharedProjects();
+        return orders.findAllWithDetails().stream().map(po -> toDto(po, usage, shared)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -152,7 +159,7 @@ public class PurchaseOrderService {
                 Normalizer.isBlank(req.currency()) ? settings.currency() : req.currency().toUpperCase(Locale.ROOT));
         long months = Math.max(1, ChronoUnit.MONTHS.between(req.startDate().withDayOfMonth(1), req.endDate().withDayOfMonth(1)) + 1);
         for (LineItemRequest li : req.lineItems()) po.addLineItem(newLine(li, months));
-        PurchaseOrderDto dto = toDto(orders.save(po), Map.of());
+        PurchaseOrderDto dto = toDto(orders.save(po), Map.of(), Map.of());
         audit.record("PO_CREATED", "PurchaseOrder", dto.id(), number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
         return dto;
     }
@@ -285,7 +292,7 @@ public class PurchaseOrderService {
             if (v.getStatus() != VacancyStatus.OPEN) continue;
             PoLineItem li = v.getLineItem();
             PurchaseOrder po = li.getPurchaseOrder();
-            out.add(new AllocationOption("VACANCY", li.getId(), v.getId(), po.getPoNumber(), po.getProject().getName(),
+            out.add(new AllocationOption("VACANCY", li.getId(), v.getId(), po.getPoNumber(), v.effectiveProject().getName(),
                     li.getLineNumber(), li.getDescription(), v.getMonthlyRate(), 1,
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency()));
         }
@@ -318,13 +325,35 @@ public class PurchaseOrderService {
         return new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount(), allocated);
     }
 
-    private static PurchaseOrderDto toDto(PurchaseOrder po, Map<Long, SlotUsage> usage) {
+    /** Projects (other than the PO's own) whose people or vacancies are on each PO: poId -> (projectId -> name). */
+    private Map<Long, Map<Long, String>> sharedProjects() {
+        Map<Long, Map<Long, String>> out = new HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            PurchaseOrder po = a.getLineItem().getPurchaseOrder();
+            if (a.getProject() != null && !a.getProject().getId().equals(po.getProject().getId()))
+                out.computeIfAbsent(po.getId(), k -> new TreeMap<>()).put(a.getProject().getId(), a.getProject().getName());
+        }
+        for (VacantPosition v : vacancies.findAllWithDetails()) {
+            PurchaseOrder po = v.getLineItem().getPurchaseOrder();
+            if (v.getProject() != null && !v.getProject().getId().equals(po.getProject().getId()))
+                out.computeIfAbsent(po.getId(), k -> new TreeMap<>()).put(v.getProject().getId(), v.getProject().getName());
+        }
+        return out;
+    }
+
+    private PurchaseOrderDto toDto(PurchaseOrder po, Map<Long, SlotUsage> usage) {
+        return toDto(po, usage, sharedProjects());
+    }
+
+    private static PurchaseOrderDto toDto(PurchaseOrder po, Map<Long, SlotUsage> usage, Map<Long, Map<Long, String>> shared) {
+        Map<Long, String> sh = shared.getOrDefault(po.getId(), Map.of());
         List<LineItemDto> lines = po.getLineItems().stream().map(li -> {
             SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
             return new LineItemDto(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
                     li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage));
         }).toList();
         return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
-                po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines);
+                po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines,
+                new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()));
     }
 }

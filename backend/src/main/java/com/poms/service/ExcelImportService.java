@@ -201,7 +201,7 @@ public class ExcelImportService {
         byPo.forEach((po, list) -> poProject.put(po, mostFrequent(list.stream().map(r -> r.project).filter(Objects::nonNull).toList(), "Unassigned")));
         Set<String> projectNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         projectNames.addAll(poProject.values());
-        rows.stream().filter(r -> r.po == null && r.project != null).forEach(r -> projectNames.add(r.project));
+        rows.stream().filter(r -> r.project != null).forEach(r -> projectNames.add(r.project)); // incl. batches sharing a PO
 
         // line key = po + "#" + lineNo
         Map<String, List<Row>> byLine = new LinkedHashMap<>();
@@ -373,9 +373,12 @@ public class ExcelImportService {
 
         Map<String, Project> projectByName = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (String name : projectNames) {
-            boolean hasPo = poProject.values().stream().anyMatch(name::equalsIgnoreCase);
-            projectByName.put(name, projects.save(new Project(trim(name, 150), trim(clientName, 255),
-                    hasPo ? "Imported from " + fileName : "Imported from " + fileName + " - no PO in the sheet yet")));
+            boolean ownsPo = poProject.values().stream().anyMatch(name::equalsIgnoreCase);
+            String sharedPos = rows.stream().filter(r -> r.po != null && name.equalsIgnoreCase(r.project) && !name.equalsIgnoreCase(poProject.get(r.po)))
+                    .map(r -> r.po).distinct().sorted().collect(Collectors.joining(", "));
+            String desc = "Imported from " + fileName + (ownsPo ? "" : sharedPos.isEmpty() ? " - no PO in the sheet yet" : "")
+                    + (sharedPos.isEmpty() ? "" : (ownsPo ? "; also" : " -") + " people on PO " + sharedPos);
+            projectByName.put(name, projects.save(new Project(trim(name, 150), trim(clientName, 255), trim(desc, 1000))));
         }
         Map<String, PoLineItem> lineByKey = new HashMap<>();
         for (ImportPo p : poList) {
@@ -423,7 +426,6 @@ public class ExcelImportService {
             e.setNotes(trim(join("\n",
                     r.comment,
                     r.replacing == null ? null : "Replacing: " + r.replacing,
-                    r.project != null && poProj != null && !r.project.equalsIgnoreCase(poProj) ? "Sheet project: " + r.project : null,
                     r.prev == null ? null : "Previous/current salary (sheet): " + r.prev.toPlainString(),
                     r.jid == null ? null : "J-ID: " + r.jid,
                     r.kind == Kind.UPCOMING ? "Status in sheet: " + r.status + " (joining on " + r.hired + ")" : null), 2000));
@@ -440,6 +442,7 @@ public class ExcelImportService {
             BigDecimal rate = r.price != null ? r.price : li.getMonthlyRate();
             LocalDate start = r.hired.isBefore(li.getPurchaseOrder().getStartDate()) ? li.getPurchaseOrder().getStartDate() : r.hired;
             PoAssignment a = new PoAssignment(e, li, start, rate);
+            if (r.project != null && !r.project.equalsIgnoreCase(poProject.get(r.po))) a.setProject(projectByName.get(r.project));
             if (r.kind == Kind.RESIGNED) a.close(r.lwd.isBefore(start) ? start : r.lwd, "RESIGNED");
             assignments.save(a);
             assignmentCount++;
@@ -459,6 +462,7 @@ public class ExcelImportService {
                     trim(Objects.requireNonNullElse(r.title, li.getDescription()), 255), vacatedBy,
                     vacatedBy != null && vacatedBy.getLastWorkingDay() != null ? vacatedBy.getLastWorkingDay().plusDays(1) : null);
             v.setPositionBudget(r.budget);
+            if (r.project != null && !r.project.equalsIgnoreCase(poProject.get(r.po))) v.setProject(projectByName.get(r.project));
             boolean candidate = r.hr != null || r.email != null || r.phone != null;
             v.setNotes(trim(join(" · ",
                     r.status != null && !r.status.equalsIgnoreCase("vacant") ? r.status : null,

@@ -16,6 +16,8 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
   const toast = useToast()
   const { date } = useSystem()
   const [options, setOptions] = useState(null)
+  const [poMeta, setPoMeta] = useState({}) // poNumber -> projects sharing the PO
+  const [projectIds, setProjectIds] = useState({}) // project name -> id
   const [projectMode, setProjectMode] = useState('same')
   const [project, setProject] = useState('')
   const [po, setPo] = useState('')
@@ -34,23 +36,29 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
     setProject(current?.projectName || '')
     setEffectiveDate(date?.systemDate || '')
     setBudget(emp?.positionBudget ?? '')
-    api.get('/api/allocation-options')
-      .then((o) => setOptions(o.filter((x) => x.lineItemId !== current?.lineItemId)))
+    Promise.all([api.get('/api/allocation-options'), api.get('/api/purchase-orders'), api.get('/api/projects')])
+      .then(([o, list, prj]) => {
+        setPoMeta(Object.fromEntries(list.map((p) => [p.poNumber, p.sharedProjectNames || []])))
+        setProjectIds(Object.fromEntries(prj.map((p) => [p.name, p.id])))
+        setOptions(o.filter((x) => x.lineItemId !== current?.lineItemId))
+      })
       .catch(() => setOptions([]))
   }, [open, emp?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const projects = useMemo(() => [...new Set((options || []).map((o) => o.projectName))].sort(), [options])
+  // an option belongs to its PO's project and to every project sharing that PO (e.g. Cash 25-2 on a Cash PO)
+  const inProject = (o, name) => o.projectName === name || (poMeta[o.poNumber] || []).includes(name)
+  const projects = useMemo(() => [...new Set((options || []).flatMap((o) => [o.projectName, ...(poMeta[o.poNumber] || [])]))].sort(), [options, poMeta])
   const chosenProject = projectMode === 'same' ? current?.projectName : project
   const pos = useMemo(() => {
     const m = new Map()
-    ;(options || []).filter((o) => o.projectName === chosenProject).forEach((o) => {
+    ;(options || []).filter((o) => inProject(o, chosenProject)).forEach((o) => {
       const p = m.get(o.poNumber) || { poNumber: o.poNumber, free: 0, vacancies: 0 }
       if (o.type === 'VACANCY') p.vacancies++; else p.free += o.availableSlots
       m.set(o.poNumber, p)
     })
     return [...m.values()].sort((a, b) => a.poNumber.localeCompare(b.poNumber))
-  }, [options, chosenProject])
-  const slots = (options || []).filter((o) => o.projectName === chosenProject && o.poNumber === po)
+  }, [options, chosenProject, poMeta]) // eslint-disable-line react-hooks/exhaustive-deps
+  const slots = (options || []).filter((o) => inProject(o, chosenProject) && o.poNumber === po)
   const keyOf = (o) => (o.type === 'VACANCY' ? `v${o.vacancyId}` : `l${o.lineItemId}`)
   const target = slots.find((o) => keyOf(o) === slot)
 
@@ -66,6 +74,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
       await api.post(`/api/employees/${emp.id}/transfer`, {
         lineItemId: target.type === 'LINE_ITEM' ? target.lineItemId : null,
         vacancyId: target.type === 'VACANCY' ? target.vacancyId : null,
+        projectId: projectIds[chosenProject] ?? null,
         effectiveDate,
         backfillOldPosition: !!current && backfill,
         positionBudget: budget === '' ? null : Number(budget),

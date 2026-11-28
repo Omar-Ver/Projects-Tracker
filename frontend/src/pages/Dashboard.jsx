@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { money, fmtDate, defaultCurrency } from '../format'
+import { money, fmtDate, defaultCurrency, compactNumber } from '../format'
 import { ConfirmDialog, Empty, IconButton, KpiCard, PageHeader, ProgressBar, Spinner, useDebounced } from '../components/ui'
 import { NewPoModal, PoCard, ProjectModal } from '../components/po'
 
@@ -52,6 +52,10 @@ export default function Dashboard() {
   const pos = data?.purchaseOrders || []
   const currencies = [...new Set(pos.map((p) => p.currency).filter(Boolean))]
   const totalCur = currencies.length === 1 ? currencies[0] : undefined
+  const unit = totalCur || defaultCurrency()
+  // compact number (e.g. 349.5M) in the card, exact amount on hover
+  const amount = (v) => (v == null ? '—' : compactNumber(v))
+  const full = (v) => (v == null ? undefined : money(v, totalCur))
   const projectCur = (projectId) => {
     const cs = [...new Set(pos.filter((p) => p.projectId === projectId).map((p) => p.currency))]
     return cs.length === 1 ? cs[0] : undefined
@@ -120,14 +124,18 @@ export default function Dashboard() {
       {error && <div className="card mb-6 border-rose-300 p-4 text-sm text-rose-600 dark:border-rose-500/40">{error}</div>}
 
       {/* KPI cards */}
-      <div className={`grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-7 transition-opacity ${loading ? 'opacity-60' : ''}`}>
-        <KpiCard icon={Wallet} label="Total PO value" value={m ? money(m.totalValue, totalCur, true) : '—'} hint={data ? `${data.totals.poCount} POs · ${data.totals.lineItemCount} lines` : ''} />
-        <KpiCard icon={TrendingUp} tone="violet" label="Utilized" value={m ? money(m.utilized, totalCur, true) : '—'} hint={m ? `${m.utilizationPct}% of value` : ''} />
-        <KpiCard icon={CircleDollarSign} tone="sky" label="Committed" value={m ? money(m.committed, totalCur, true) : '—'} hint="Utilized + forecast" />
-        <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" value={m ? money(m.remaining, totalCur, true) : '—'} hint={m && Number(m.remaining) < 0 ? 'Over-committed!' : 'Value − committed'} />
-        <KpiCard icon={Users} tone="emerald" label="Active" value={m?.activeEmployees ?? '—'} hint="Hired employees" />
-        <KpiCard icon={UserMinus} tone="amber" label="Resigning" value={m?.resigningEmployees ?? '—'} hint="LWD set" />
-        <KpiCard icon={Briefcase} tone="sky" label="Open vacancies" value={m?.openVacancies ?? '—'} hint="Awaiting backfill" />
+      <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard icon={Wallet} label="Total PO value" unit={unit} value={amount(m?.totalValue)} title={full(m?.totalValue)} hint={data ? `${data.totals.poCount} POs · ${data.totals.lineItemCount} lines` : ''} />
+          <KpiCard icon={TrendingUp} tone="violet" label="Utilized" unit={unit} value={amount(m?.utilized)} title={full(m?.utilized)} hint={m ? `${m.utilizationPct}% of value · billed to date` : ''} />
+          <KpiCard icon={CircleDollarSign} tone="sky" label="Committed" unit={unit} value={amount(m?.committed)} title={full(m?.committed)} hint="Utilized + forecast to PO end" />
+          <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" unit={unit} value={amount(m?.remaining)} title={full(m?.remaining)} hint={m && Number(m.remaining) < 0 ? 'Over-committed!' : 'Value − committed'} />
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <KpiCard icon={Users} tone="emerald" label="Active employees" value={m?.activeEmployees ?? '—'} hint="Hired and working" />
+          <KpiCard icon={UserMinus} tone="amber" label="Resigning" value={m?.resigningEmployees ?? '—'} hint="Last working day set" />
+          <KpiCard icon={Briefcase} tone="sky" label="Open vacancies" value={m?.openVacancies ?? '—'} hint="Awaiting backfill" />
+        </div>
       </div>
 
       {currencies.length > 1 && (

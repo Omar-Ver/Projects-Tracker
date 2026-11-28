@@ -35,8 +35,10 @@ export default function Projects() {
   const rows = useMemo(() => (projects || []).filter((p) => !q
     || [p.name, p.clientName, p.description].some((v) => v && v.toLowerCase().includes(q.toLowerCase()))), [projects, q])
 
+  // a PO belongs to a project as its owner, or shared (people of that project work on it)
+  const onProject = (po, id) => po.projectId === id || (po.sharedProjectIds || []).includes(id)
   const currencyOf = (projectId) => {
-    const cs = [...new Set(pos.filter((p) => p.projectId === projectId).map((p) => p.currency))]
+    const cs = [...new Set(pos.filter((p) => onProject(p, projectId)).map((p) => p.currency))]
     return cs.length === 1 ? cs[0] : undefined
   }
 
@@ -76,7 +78,7 @@ export default function Projects() {
                 return (
                   <tr key={p.id} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40" onClick={() => setViewing(p)}>
                     <td className="td"><p className="font-semibold">{p.name}</p><p className="text-xs text-slate-500">{p.clientName || '—'}</p></td>
-                    <td className="td text-center">{p.poCount}</td>
+                    <td className="td text-center">{p.poCount + (p.sharedPoCount || 0)}{p.sharedPoCount > 0 && <p className="text-[10px] text-slate-500">{p.sharedPoCount} shared</p>}</td>
                     <td className="td text-right tabular-nums">{m ? money(m.totalValue, cur) : '—'}</td>
                     <td className="td">{m ? <><ProgressBar value={m.utilizationPct} /><span className="text-xs text-slate-500">{money(m.utilized, cur)} · {m.utilizationPct}%</span></> : '—'}</td>
                     <td className="td text-center">{m?.activeEmployees ?? 0}</td>
@@ -109,17 +111,18 @@ export default function Projects() {
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2">
               <div><p className="label">Client</p><p className="text-sm">{viewing.clientName || '—'}</p></div>
-              <div><p className="label">Purchase orders</p><p className="text-sm">{viewing.poCount}</p></div>
+              <div><p className="label">Purchase orders</p><p className="text-sm">{viewing.poCount} own{viewing.sharedPoCount > 0 ? ` · ${viewing.sharedPoCount} shared with another project` : ''}</p></div>
               {viewing.description && <div className="sm:col-span-2"><p className="label">Description</p><p className="whitespace-pre-line text-sm">{viewing.description}</p></div>}
             </div>
             <section>
               <h3 className="mb-2 text-sm font-semibold">Purchase orders</h3>
-              {pos.filter((o) => o.projectId === viewing.id).length === 0 ? <p className="text-sm text-slate-500">No purchase orders yet.</p> : (
+              {pos.filter((o) => onProject(o, viewing.id)).length === 0 ? <p className="text-sm text-slate-500">No purchase orders yet.</p> : (
                 <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
-                  {pos.filter((o) => o.projectId === viewing.id).map((o) => (
+                  {pos.filter((o) => onProject(o, viewing.id)).map((o) => (
                     <li key={o.id}>
                       <Link to={`/purchase-orders?po=${encodeURIComponent(o.poNumber)}`} className="flex items-center gap-3 px-3 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40">
                         <span className="font-semibold">{o.poNumber}</span><StatusBadge status={o.status} />
+                        {o.projectId !== viewing.id && <span className="rounded bg-sky-50 px-1.5 text-xs font-medium text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">shared · owned by {o.projectName}</span>}
                         <span className="text-slate-500">{fmtDate(o.startDate)} → {fmtDate(o.endDate)}</span>
                         <span className="ml-auto tabular-nums">{money(o.totalValue, o.currency)}</span>
                         <ArrowRight className="h-4 w-4 text-slate-400" />

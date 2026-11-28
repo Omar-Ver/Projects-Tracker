@@ -124,7 +124,7 @@ class ExcelImportIntegrationTest {
         assertThat(preview.get("clientName").asText()).isEqualTo("Test Client");
         JsonNode c = preview.get("counts");
         assertThat(c.get("purchaseOrders").asInt()).isEqualTo(2);
-        assertThat(c.get("projects").asInt()).isEqualTo(3); // Alpha, Beta + Gamma (vacancy without PO)
+        assertThat(c.get("projects").asInt()).isEqualTo(4); // Alpha, Alpha 2 (shares PO 9000001), Beta + Gamma (vacancy without PO)
         assertThat(c.get("active").asInt()).isEqualTo(3);
         assertThat(c.get("upcoming").asInt()).isEqualTo(1);
         assertThat(c.get("resigning").asInt()).isEqualTo(1);
@@ -152,7 +152,11 @@ class ExcelImportIntegrationTest {
         assertThat(employee("5004").get("status").asText()).isEqualTo("RESIGNED");
         JsonNode newcomer = employee("NEW-R6");
         assertThat(newcomer.get("status").asText()).isEqualTo("HIRED");
-        assertThat(newcomer.get("notes").asText()).contains("Sheet project: Alpha 2");
+        assertThat(newcomer.get("currentAssignment").get("projectName").asText()).isEqualTo("Alpha 2");
+        assertThat(newcomer.get("currentAssignment").get("poNumber").asText()).isEqualTo("9000001");
+        assertThat(fetch("/api/projects").toString()).contains("\"name\":\"Alpha 2\"");
+        String alpha2Invoice = fetch("/api/purchase-orders").toString();
+        assertThat(alpha2Invoice).contains("\"sharedProjectNames\":[\"Alpha 2\"]");
 
         JsonNode open = fetch("/api/vacancies?status=OPEN");
         assertThat(open.size()).isEqualTo(2);
@@ -186,5 +190,18 @@ class ExcelImportIntegrationTest {
                         .content(json.writeValueAsString(Map.of("employeeId", "5006", "fullName", "Newcomer Five", "role", "Tester",
                                 "hireDate", nc.get("hireDate").asText()))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.employeeId").value("5006"));
+    }
+
+    @Test
+    void invoicePdfIsGeneratedWithAllPages() throws Exception {
+        var res = mvc.perform(get("/api/invoices/preview/export").param("year", String.valueOf(TODAY.getYear()))
+                        .param("month", String.valueOf(TODAY.getMonthValue())).param("format", "pdf"))
+                .andExpect(status().isOk()).andExpect(header().string("Content-Type", "application/pdf")).andReturn().getResponse();
+        byte[] pdf = res.getContentAsByteArray();
+        assertThat(new String(pdf, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf)) {
+            String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
+            assertThat(text).contains("DRAFT INVOICE").contains("TOTAL AMOUNT DUE").contains("Monthly rate").contains("Amount").contains("Page 1 of");
+        }
     }
 }

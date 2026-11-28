@@ -16,7 +16,7 @@ public final class PoDtos {
             @Size(max = 150) String clientName,
             @Size(max = 1000) String description) {}
 
-    public record ProjectDto(Long id, String name, String clientName, String description, int poCount) {}
+    public record ProjectDto(Long id, String name, String clientName, String description, int poCount, int sharedPoCount) {}
 
     public record LineItemRequest(
             @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
@@ -61,7 +61,9 @@ public final class PoDtos {
 
     public record PurchaseOrderDto(Long id, String poNumber, Long projectId, String projectName, LocalDate startDate,
                                    LocalDate endDate, String currency, String status, BigDecimal totalValue,
-                                   List<LineItemDto> lineItems) {}
+                                   List<LineItemDto> lineItems,
+                                   /* other projects with people or vacancies on this PO */
+                                   List<Long> sharedProjectIds, List<String> sharedProjectNames) {}
 
     /** A selectable allocation for onboarding: a free line item slot or an open vacancy. */
     public record AllocationOption(String type, Long lineItemId, Long vacancyId, String poNumber, String projectName,

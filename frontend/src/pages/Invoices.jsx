@@ -86,7 +86,7 @@ function Generator({ onIssued }) {
         <div className="flex flex-wrap items-end gap-2">
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
-          <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => window.print()} title="Print or save as PDF"><Printer className="h-4 w-4" />PDF</button>
+          <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('pdf')} title="Download a print-ready PDF (A4 landscape)"><Printer className="h-4 w-4" />PDF</button>
           {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={issue} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
         </div>
       </div>
@@ -133,7 +133,7 @@ function Issued({ viewing, setViewing }) {
           <div className="ml-auto flex gap-2">
             <button className="btn-secondary" onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
             <button className="btn-secondary" onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
-            <button className="btn-secondary" onClick={() => window.print()}><Printer className="h-4 w-4" />PDF</button>
+            <button className="btn-secondary" onClick={() => exportAs('pdf')}><Printer className="h-4 w-4" />PDF</button>
             {can.del.invoices && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleting(s)}><Trash2 className="h-4 w-4" />Delete</button>}
           </div>
         </div>

@@ -65,15 +65,24 @@ public class DashboardService {
                 lines.add(lineRow(po, li, as, vs, usage, today));
             }
             if (lines.isEmpty()) continue;
-            poRows.add(new PoRow(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
+            // Filtering by a project that shares this PO (e.g. "Cash 25-2" on a "Cash" PO): show it under that project.
+            Project shown = po.getProject();
+            if (has(f.project()) && !projectMatch(shown, f.project())) {
+                shown = po.getLineItems().stream().flatMap(li -> byLine.getOrDefault(li.getId(), List.of()).stream())
+                        .map(PoAssignment::getProject).filter(p -> p != null && projectMatch(p, f.project()))
+                        .findFirst().orElse(shown);
+            }
+            poRows.add(new PoRow(po.getId(), po.getPoNumber(), shown.getId(), shown.getName(),
                     po.getStatus().name(), po.getCurrency(), po.getStartDate(), po.getEndDate(),
                     sum(lines.stream().map(LineRow::metrics).toList()), lines));
         }
 
         Map<Long, List<PoRow>> byProject = poRows.stream()
                 .collect(Collectors.groupingBy(PoRow::projectId, LinkedHashMap::new, Collectors.toList()));
-        Map<Long, String> clients = orders.findAllWithDetails().stream()
-                .collect(Collectors.toMap(p -> p.getProject().getId(), p -> Objects.toString(p.getProject().getClientName(), ""), (a, b) -> a));
+        Map<Long, String> clients = new HashMap<>();
+        orders.findAllWithDetails().forEach(p -> clients.putIfAbsent(p.getProject().getId(), Objects.toString(p.getProject().getClientName(), "")));
+        assignments.findAllWithDetails().stream().map(PoAssignment::getProject).filter(Objects::nonNull)
+                .forEach(p -> clients.putIfAbsent(p.getId(), Objects.toString(p.getClientName(), "")));
         List<ProjectRow> projectRows = byProject.entrySet().stream()
                 .map(en -> new ProjectRow(en.getKey(), en.getValue().get(0).projectName(), clients.get(en.getKey()),
                         en.getValue().size(), sum(en.getValue().stream().map(PoRow::metrics).toList())))
@@ -125,8 +134,9 @@ public class DashboardService {
     private static boolean matches(DashboardFilter f, PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs) {
         List<BooleanSupplier> checks = new ArrayList<>();
         if (has(f.poNumber())) checks.add(() ->like(po.getPoNumber(), f.poNumber()));
-        if (has(f.project())) checks.add(() ->like(po.getProject().getName(), f.project())
-                || like(po.getProject().getClientName(), f.project()) || String.valueOf(po.getProject().getId()).equals(f.project().trim()));
+        if (has(f.project())) checks.add(() -> projectMatch(po.getProject(), f.project())
+                || as.stream().anyMatch(a -> a.getProject() != null && projectMatch(a.getProject(), f.project()))
+                || vs.stream().anyMatch(v -> v.getProject() != null && projectMatch(v.getProject(), f.project())));
         if (has(f.lineItem())) checks.add(() ->like(li.getLineNumber(), f.lineItem()) || like(li.getDescription(), f.lineItem()));
         if (has(f.employeeId())) checks.add(() ->as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.employeeId())));
         if (has(f.status())) checks.add(() ->statusMatch(f.status().trim().toUpperCase(Locale.ROOT), as, vs));
@@ -134,6 +144,10 @@ public class DashboardService {
                 || like(po.getProject().getClientName(), f.q()) || like(li.getLineNumber(), f.q()) || like(li.getDescription(), f.q())
                 || as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.q()) || like(a.getEmployee().getFullName(), f.q())));
         return checks.stream().allMatch(BooleanSupplier::getAsBoolean);
+    }
+
+    private static boolean projectMatch(Project p, String needle) {
+        return like(p.getName(), needle) || like(p.getClientName(), needle) || String.valueOf(p.getId()).equals(needle.trim());
     }
 
     private static boolean statusMatch(String status, List<PoAssignment> as, List<VacantPosition> vs) {

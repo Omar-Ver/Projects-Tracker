@@ -33,12 +33,18 @@ public class VacantPosition {
     /** Recruiting notes, e.g. "2 | Pending feedback" or "CVs required". */
     @Column(length = 500)
     private String notes;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_id")
+    private Project project;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
     public BigDecimal getPositionBudget() { return positionBudget; }
     public void setPositionBudget(BigDecimal v) { this.positionBudget = v; }
     public String getNotes() { return notes; }
+    public Project getProject() { return project; }
+    public void setProject(Project project) { this.project = project; }
+    public Project effectiveProject() { return project != null ? project : lineItem.getPurchaseOrder().getProject(); }
     public void setNotes(String v) { this.notes = v; }
 
     protected VacantPosition() {}

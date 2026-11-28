@@ -1,6 +1,7 @@
 package com.poms.web;
 
 import com.poms.service.ExportService;
+import com.poms.service.InvoicePdfService;
 import com.poms.service.InvoiceService;
 import com.poms.web.dto.InvoiceDtos.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,9 +26,10 @@ public class InvoiceController {
 
     private final InvoiceService service;
     private final ExportService export;
+    private final InvoicePdfService pdf;
 
-    public InvoiceController(InvoiceService service, ExportService export) {
-        this.service = service; this.export = export;
+    public InvoiceController(InvoiceService service, ExportService export, InvoicePdfService pdf) {
+        this.service = service; this.export = export; this.pdf = pdf;
     }
 
     @GetMapping("/preview")
@@ -35,13 +37,13 @@ public class InvoiceController {
     public InvoicePreview preview(@Valid @ModelAttribute InvoiceRequest req) { return service.preview(req); }
 
     @GetMapping("/preview/export")
-    @Operation(summary = "Export a generated invoice as csv or xlsx")
+    @Operation(summary = "Export a generated invoice as csv, xlsx or pdf")
     public ResponseEntity<byte[]> exportPreview(@Valid @ModelAttribute InvoiceRequest req,
                                                 @RequestParam(defaultValue = "csv") String format) {
         InvoicePreview p = service.preview(req);
         String name = String.format("invoice-%04d-%02d%s", req.year(), req.month(),
                 p.poNumber() == null ? "" : "-" + p.poNumber());
-        return file(p, "Invoice (draft) " + String.format("%04d-%02d", req.year(), req.month()), name, format);
+        return file(p, "Invoice (draft) " + String.format("%04d-%02d", req.year(), req.month()), name, format, null, null);
     }
 
     @PostMapping
@@ -63,10 +65,16 @@ public class InvoiceController {
     @GetMapping("/{id}/export")
     public ResponseEntity<byte[]> exportIssued(@PathVariable Long id, @RequestParam(defaultValue = "csv") String format) {
         IssuedInvoice inv = service.get(id);
-        return file(inv.content(), "Invoice " + inv.summary().invoiceNumber(), inv.summary().invoiceNumber(), format);
+        return file(inv.content(), "Invoice " + inv.summary().invoiceNumber(), inv.summary().invoiceNumber(), format,
+                inv.summary().invoiceNumber(), inv.summary().issuedAt());
     }
 
-    private ResponseEntity<byte[]> file(InvoicePreview p, String title, String baseName, String format) {
+    private ResponseEntity<byte[]> file(InvoicePreview p, String title, String baseName, String format, String number, java.time.Instant issuedAt) {
+        if ("pdf".equalsIgnoreCase(format)) {
+            return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(baseName + ".pdf").build().toString())
+                    .body(pdf.render(p, number, issuedAt));
+        }
         boolean xlsx = "xlsx".equals(format.toLowerCase(Locale.ROOT)) || "excel".equals(format.toLowerCase(Locale.ROOT));
         byte[] body = xlsx ? export.xlsx(p, title) : export.csv(p, title);
         return ResponseEntity.ok()

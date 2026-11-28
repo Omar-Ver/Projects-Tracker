@@ -50,3 +50,12 @@ export function todayIso() {
   const off = d.getTimezoneOffset()
   return new Date(d.getTime() - off * 60000).toISOString().slice(0, 10)
 }
+
+/** Short number without currency, e.g. 349.5M, 1.2K, 980. */
+export function compactNumber(v) {
+  try {
+    return new Intl.NumberFormat(defaults.locale, { notation: 'compact', maximumFractionDigits: 1 }).format(Number(v ?? 0))
+  } catch {
+    return String(v)
+  }
+}

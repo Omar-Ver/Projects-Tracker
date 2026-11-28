@@ -13,7 +13,7 @@ public final class DtoMapper {
         if (a == null) return null;
         PoLineItem li = a.getLineItem();
         PurchaseOrder po = li.getPurchaseOrder();
-        return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
+        return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
                 li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency());
     }
 
@@ -24,11 +24,11 @@ public final class DtoMapper {
         Employee from = v.getVacatedBy();
         Employee by = v.getFilledBy();
         return new VacancyDto(v.getId(), v.getStatus().name(), v.getRole(), v.getMonthlyRate(), li.getId(),
-                po.getPoNumber(), po.getProject().getName(), li.getLineNumber(), li.getDescription(),
+                po.getPoNumber(), v.effectiveProject().getName(), li.getLineNumber(), li.getDescription(),
                 from == null ? null : from.getEmployeeId(), from == null ? null : from.getFullName(),
                 v.getAvailableFrom(),
                 by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(), po.getCurrency(),
-                v.getPositionBudget(), v.getNotes(), po.getProject().getId());
+                v.getPositionBudget(), v.getNotes(), v.effectiveProject().getId());
     }
 
     public static EmployeeSummary summary(Employee e, PoAssignment current) {
@@ -37,7 +37,7 @@ public final class DtoMapper {
         return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.getStatus().name(),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
-                po == null ? null : po.getProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
+                current == null ? null : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
                 e.getShortName(), e.getTeam(), e.getPositionBudget(), e.getMonthlySalary(), li == null ? null : li.getId());
     }
 

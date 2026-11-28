@@ -55,7 +55,7 @@ public class InvoiceService {
             PoLineItem li = a.getLineItem();
             PurchaseOrder po = li.getPurchaseOrder();
             if (poFilter != null && !po.getPoNumber().equalsIgnoreCase(poFilter)) continue;
-            if (req.projectId() != null && !po.getProject().getId().equals(req.projectId())) continue;
+            if (req.projectId() != null && !a.effectiveProject().getId().equals(req.projectId())) continue;
 
             Employee e = a.getEmployee();
             LocalDate from = ProRata.max(a.getStartDate(), po.getStartDate());
@@ -69,7 +69,7 @@ public class InvoiceService {
             boolean ends = w.to().isBefore(monthEnd);
             boolean resignationEnd = ends && e.getLastWorkingDay() != null && e.getLastWorkingDay().equals(w.to());
             String note = note(starts, ends, resignationEnd, a, e);
-            rows.add(new Row(li.getId(), new InvoiceLineDto(po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
+            rows.add(new Row(li.getId(), new InvoiceLineDto(po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
                     li.getDescription(), e.getEmployeeId(), e.getFullName(), w.from(), w.to(), w.activeDays(), w.totalDays(),
                     a.getMonthlyRate(), amount, !w.fullMonth(), note, po.getCurrency()), starts, resignationEnd));
         }

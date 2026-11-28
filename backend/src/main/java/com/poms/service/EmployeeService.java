@@ -23,10 +23,13 @@ public class EmployeeService {
     private final InvoiceRepository invoices;
     private final SettingsService settings;
     private final AuditService audit;
+    private final ProjectRepository projects;
 
     public EmployeeService(EmployeeRepository employees, PoAssignmentRepository assignments,
                            VacantPositionRepository vacancies, PurchaseOrderService poService,
-                           ClockService clock, InvoiceRepository invoices, SettingsService settings, AuditService audit) {
+                           ClockService clock, InvoiceRepository invoices, SettingsService settings, AuditService audit,
+                           ProjectRepository projects) {
+        this.projects = projects;
         this.employees = employees; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
         this.invoices = invoices; this.settings = settings; this.audit = audit;
@@ -153,7 +156,9 @@ public class EmployeeService {
         e.setStatus(EmployeeStatus.HIRED);
         employees.saveAndFlush(e);
 
-        assignments.save(new PoAssignment(e, lineItem, poStart, rate));
+        PoAssignment first = new PoAssignment(e, lineItem, poStart, rate);
+        if (vacancy != null) first.setProject(vacancy.getProject());
+        assignments.save(first);
         if (vacancy != null) vacancy.fill(e, poStart);
         audit.record("EMPLOYEE_ONBOARDED", "Employee", e.getId(), code, e.getFullName() + " → " + po.getPoNumber() + " / line "
                 + lineItem.getLineNumber() + " from " + poStart + (vacancy != null ? " (fills vacancy #" + vacancy.getId() + ")" : ""));
@@ -362,20 +367,26 @@ public class EmployeeService {
         String fromProject = null;
         if (current != null) {
             current.close(req.effectiveDate().minusDays(1), "TRANSFERRED");
-            fromProject = current.getLineItem().getPurchaseOrder().getProject().getName();
+            fromProject = current.effectiveProject().getName();
             if (Boolean.TRUE.equals(req.backfillOldPosition())) {
                 backfill = new VacantPosition(current.getLineItem(), current.getMonthlyRate(), e.getRole(), e, req.effectiveDate());
                 backfill.setPositionBudget(e.getPositionBudget());
+                backfill.setProject(current.getProject());
                 backfill.setNotes("Backfill after re-allocation of " + e.getEmployeeId() + " " + e.getFullName());
                 vacancies.save(backfill);
             }
         }
         if (req.positionBudget() != null) e.setPositionBudget(req.positionBudget());
-        assignments.save(new PoAssignment(e, target, req.effectiveDate(), rate));
+        PoAssignment moved = new PoAssignment(e, target, req.effectiveDate(), rate);
+        Project chosen = req.projectId() != null
+                ? projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found.")))
+                : vacancy != null ? vacancy.getProject() : null;
+        if (chosen != null && !chosen.getId().equals(to.getProject().getId())) moved.setProject(chosen);
+        assignments.save(moved);
         if (vacancy != null) vacancy.fill(e, req.effectiveDate());
         assignments.flush();
 
-        String toProject = to.getProject().getName();
+        String toProject = moved.effectiveProject().getName();
         String projectNote = fromProject == null ? "" : fromProject.equals(toProject)
                 ? " (same project: " + toProject + ")" : " (project " + fromProject + " → " + toProject + ")";
         String reason = Normalizer.isBlank(req.reason()) ? "" : "; reason: " + req.reason().trim();
