@@ -37,11 +37,11 @@ export function NotificationBell() {
   const total = data ? data.items.length + (data.lines?.length || 0) : 0
   return (
     <>
-      <button onClick={() => setOpen(true)} className="btn-secondary relative h-10 w-10 p-0" aria-label={`${total} item(s) need action`}
+      <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
         title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out` : 'Nothing needs action'}>
-        <Bell className="h-[18px] w-[18px]" />
+        <Bell size={16} />
         {total > 0 && (
-          <span className={`absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full px-1 text-center text-[10px] font-bold leading-5 text-white ring-2 ring-white dark:ring-[#060b14] ${urgent ? 'bg-rose-600' : 'bg-amber-500'}`}>
+          <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[8px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : 'bg-amber-500'}`}>
             {total > 99 ? '99+' : total}
           </span>
         )}

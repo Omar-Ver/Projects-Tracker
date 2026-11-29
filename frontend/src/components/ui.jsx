@@ -23,12 +23,13 @@ export function StatusBadge({ status, className = '' }) {
   )
 }
 
-export function PageHeader({ title, subtitle, actions }) {
+export function PageHeader({ title, subtitle, actions, eyebrow }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
+        {eyebrow && <div className="mb-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-cyan-600 dark:text-cyan-300/80"><span className="h-px w-5 bg-cyan-400" />{eyebrow}</div>}
+        <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[25px]">{title}</h1>
+        {subtitle && <p className="mt-1 text-[11px] text-slate-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2 print:hidden">{actions}</div>}
     </div>
@@ -128,15 +129,15 @@ export function ProgressBar({ value, max = 100, tone = 'bg-indigo-500' }) {
 
 export function Tabs({ tabs, active, onChange }) {
   return (
-    <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900">
+    <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1.5 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:backdrop-blur">
       {tabs.map((t) => (
         <button
           key={t.key}
           onClick={() => onChange(t.key)}
-          className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+          className={`rounded-lg border px-3 py-2 text-[11px] font-semibold transition ${
             active === t.key
-              ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white'
-              : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+              ? 'border-transparent bg-white text-slate-900 shadow-sm dark:border-cyan-300/15 dark:bg-cyan-400/10 dark:text-cyan-200 dark:shadow-none'
+              : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[.04] dark:hover:text-slate-100'
           }`}
         >
           {t.label}

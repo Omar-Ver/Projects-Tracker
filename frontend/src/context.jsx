@@ -37,11 +37,11 @@ export function ToastProvider({ children }) {
         {toasts.map((t) => {
           const { icon: Icon, cls } = TOAST_STYLE[t.type]
           return (
-            <div key={t.id} className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white p-3.5 shadow-lg dark:bg-slate-900 ${cls}`}>
+            <div key={t.id} role="status" className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white px-4 py-3 shadow-2xl dark:bg-[#10243a] ${cls}`}>
               <Icon className="mt-0.5 h-5 w-5 shrink-0" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">{t.title}</p>
-                {t.message && <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">{t.message}</p>}
+                <p className="text-[12px] font-semibold text-slate-900 dark:text-cyan-100">{t.title}</p>
+                {t.message && <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">{t.message}</p>}
               </div>
               <button onClick={() => dismiss(t.id)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" aria-label="Dismiss">
                 <X className="h-4 w-4" />

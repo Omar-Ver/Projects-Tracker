@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Search, CornerDownLeft, UserPlus, CalendarClock, Briefcase, Moon, Sun, User, FileStack, ArrowRight } from 'lucide-react'
+import { Command, X, ChevronRight, UserPlus, CalendarClock, Briefcase, Moon, Sun, User, FileStack, Play } from 'lucide-react'
 import { api, qs } from '../api'
-import { useAuth, useTheme } from '../context'
+import { useAuth, useSystem, useTheme, useToast } from '../context'
 import { useDebounced } from './ui'
 
 /**
@@ -14,6 +14,8 @@ export default function CommandPalette({ open, onClose, groups }) {
   const navigate = useNavigate()
   const { can } = useAuth()
   const { dark, toggle } = useTheme()
+  const { date, refresh } = useSystem()
+  const toast = useToast()
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const [people, setPeople] = useState([])
@@ -44,8 +46,16 @@ export default function CommandPalette({ open, onClose, groups }) {
       can.employees && { key: 'a-add', icon: UserPlus, label: 'Add candidate', run: () => navigate('/add') },
       { key: 'a-ren', icon: CalendarClock, label: 'Upcoming renewals', hint: 'Employees', run: () => navigate('/employees?tab=renewals') },
       { key: 'a-vac', icon: Briefcase, label: 'Vacant positions', hint: 'Employees', run: () => navigate('/employees?tab=vacancies') },
+      can.admin && date?.simulationAllowed && { key: 'a-job', icon: Play, label: 'Run simulation job', run: async () => {
+        try {
+          const r = await api.post('/api/system/lifecycle/run')
+          if (r.messages.length) r.messages.forEach((m) => toast.info('Status transition', m))
+          else toast.success('Simulation job completed', 'No employees were due for a status change.')
+          refresh()
+        } catch (e) { toast.error('Job failed', e.message) }
+      } },
       { key: 'a-theme', icon: dark ? Sun : Moon, label: dark ? 'Switch to light mode' : 'Switch to dark mode', run: toggle },
-    ].filter(Boolean).map((a) => ({ ...a, section: 'Actions' })).filter((i) => match(i.label, i.hint))
+    ].filter(Boolean).map((a) => ({ ...a, section: 'Quick actions' })).filter((i) => match(i.label, i.hint))
     const emps = people.map((e) => ({
       key: 'e' + e.id, section: 'People', icon: User, label: e.fullName,
       hint: [e.employeeId, e.role, e.currentPoNumber].filter(Boolean).join(' · '), run: () => navigate(`/employees/${e.id}`),
@@ -56,7 +66,7 @@ export default function CommandPalette({ open, onClose, groups }) {
     })) : []
     // a number is most likely a PO number: list POs first
     return /^\d{4,}$/.test(needle) ? [...orders, ...emps, ...pages, ...actions] : [...emps, ...orders, ...pages, ...actions]
-  }, [q, groups, people, pos, can, dark, navigate, toggle])
+  }, [q, groups, people, pos, can, dark, navigate, toggle, date, refresh, toast])
 
   useEffect(() => { setActive(0) }, [q])
   useEffect(() => {
@@ -74,38 +84,38 @@ export default function CommandPalette({ open, onClose, groups }) {
 
   let lastSection = null
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-start justify-center p-4 pt-[12vh] print:hidden" onKeyDown={onKey}>
-      <div className="absolute inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={onClose} />
-      <div className="card relative z-10 w-full max-w-xl overflow-hidden !bg-white dark:!bg-[#0b1424]/95" role="dialog" aria-modal="true" aria-label="Search and commands">
-        <div className="flex items-center gap-3 border-b border-slate-200 px-4 dark:border-white/[0.08]">
-          <Search className="h-4 w-4 shrink-0 text-slate-400" />
-          <input ref={input} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people, POs, pages or actions…"
-            className="h-14 w-full bg-transparent text-[15px] outline-none placeholder:text-slate-500" aria-label="Search"
+    <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/60 px-4 pt-[16vh] backdrop-blur-sm print:hidden" onClick={onClose} onKeyDown={onKey}>
+      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#101c30]" onClick={(e) => e.stopPropagation()}
+        role="dialog" aria-modal="true" aria-label="Search and commands">
+        <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-4 dark:border-white/10">
+          <Command size={16} className="shrink-0 text-cyan-500 dark:text-cyan-300" />
+          <input ref={input} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search pages, people, projects, or actions…"
+            className="flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-500 dark:text-white" aria-label="Search"
             role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={items[active] ? `cmdk-${items[active].key}` : undefined} />
-          <kbd className="rounded-md border border-slate-200 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 dark:border-white/10">Esc</kbd>
+          <button onClick={onClose} className="text-slate-500 hover:text-slate-900 dark:hover:text-white" aria-label="Close"><X size={16} /></button>
         </div>
-        <ul ref={list} id="cmdk-list" role="listbox" className="max-h-[52vh] overflow-y-auto p-2">
-          {items.length === 0 && <li className="px-3 py-8 text-center text-sm text-slate-500">No matches for "{q}"</li>}
+        <ul ref={list} id="cmdk-list" role="listbox" className="max-h-[52vh] overflow-y-auto p-3">
+          {items.length === 0 && <li className="px-3 py-8 text-center text-[11px] text-slate-500">No matches for "{q}"</li>}
           {items.map((it, i) => {
             const header = it.section !== lastSection ? (lastSection = it.section) : null
             const Icon = it.icon
             return (
               <li key={it.key}>
-                {header && <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500">{header}</p>}
+                {header && <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-600">{header}</div>}
                 <button id={`cmdk-${it.key}`} data-index={i} role="option" aria-selected={i === active}
                   onMouseMove={() => setActive(i)} onClick={() => choose(i)}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${i === active ? 'bg-cyan-500/10 text-slate-900 ring-1 ring-cyan-500/25 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
-                  <Icon className={`h-4 w-4 shrink-0 ${i === active ? 'text-cyan-500' : 'text-slate-400'}`} />
-                  <span className={`truncate font-medium ${it.mono ? 'font-mono' : ''}`}>{it.label}</span>
-                  {it.hint && <span className="ml-auto truncate pl-3 text-xs text-slate-500">{it.hint}</span>}
-                  {i === active && (it.hint ? <CornerDownLeft className="h-3.5 w-3.5 shrink-0 text-slate-400" /> : <ArrowRight className="ml-auto h-3.5 w-3.5 shrink-0 text-slate-400" />)}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[11px] transition ${i === active ? 'bg-cyan-400/10 text-cyan-800 dark:text-cyan-100' : 'text-slate-600 dark:text-slate-300'}`}>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-cyan-600 dark:bg-white/[.05] dark:text-cyan-200"><Icon size={13} /></span>
+                  <span className={`truncate ${it.mono ? 'font-mono' : ''}`}>{it.label}</span>
+                  {it.hint && <span className="ml-auto truncate pl-3 text-[10px] text-slate-500">{it.hint}</span>}
+                  <ChevronRight size={13} className={`shrink-0 text-slate-400 dark:text-slate-600 ${it.hint ? '' : 'ml-auto'}`} />
                 </button>
               </li>
             )
           })}
         </ul>
-        <div className="flex items-center gap-4 border-t border-slate-200 px-4 py-2 text-[11px] text-slate-500 dark:border-white/[0.08]">
-          <span><kbd className="font-mono">↑ ↓</kbd> move</span><span><kbd className="font-mono">Enter</kbd> open</span><span>Type 2+ letters to search people and POs</span>
+        <div className="flex items-center gap-4 border-t border-slate-200 px-4 py-2 text-[9px] text-slate-500 dark:border-white/10">
+          <span><kbd className="font-mono">↑ ↓</kbd> move</span><span><kbd className="font-mono">Enter</kbd> open</span><span><kbd className="font-mono">Esc</kbd> close</span><span className="ml-auto">Type 2+ letters to search people and POs</span>
         </div>
       </div>
     </div>,

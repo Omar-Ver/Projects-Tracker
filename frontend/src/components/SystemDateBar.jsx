@@ -1,21 +1,22 @@
-import { useRef, useState } from 'react'
-import { CalendarDays, RotateCcw, Play, ChevronDown } from 'lucide-react'
+import { useState } from 'react'
+import { Play, RotateCcw } from 'lucide-react'
 import { api } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { addDays, fmtDate } from '../format'
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const longDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `${MONTHS[m - 1]} ${d}, ${y}` }
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const group = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/[.1] dark:bg-white/[.035]'
+const step = 'rounded-md px-1.5 py-1 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white'
 
-/** Green pulse = the real date is in use; amber = a simulated date. */
-function LiveDot({ simulated }) {
+/** Pulsing badge: cyan "Simulation" on the real date, amber "Simulated" when the date has been moved. */
+function ModeBadge({ simulated, label }) {
   return (
-    <span className={`h-2 w-2 shrink-0 rounded-full ${simulated ? 'bg-amber-400' : 'animate-pulse-dot bg-emerald-400'}`}
-      title={simulated ? 'Simulated date in use' : 'Live: real date in use'} aria-hidden="true" />
+    <span className={`ml-1 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[9px] font-bold uppercase tracking-wider ${simulated ? 'bg-amber-400/10 text-amber-600 dark:text-amber-200' : 'bg-cyan-400/10 text-cyan-700 dark:text-cyan-200'}`}
+      title={simulated ? 'A simulated date is in use' : 'Real date in use'}>
+      <span className={`h-1.5 w-1.5 animate-pulse rounded-full ${simulated ? 'bg-amber-300' : 'bg-cyan-300'}`} />{label}
+    </span>
   )
 }
-
-const pill = 'flex h-10 items-center rounded-xl border border-slate-200 bg-white dark:border-white/10 dark:bg-white/[0.03]'
 
 /**
  * System Date (daily cron simulator). Moving the date re-runs the lifecycle job on the server,
@@ -26,18 +27,16 @@ export default function SystemDateBar() {
   const { can } = useAuth()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
-  const input = useRef(null)
+  const [running, setRunning] = useState(false)
 
-  if (!date) return <div className="text-sm text-slate-400">Connecting…</div>
+  if (!date) return <div className="text-[11px] text-slate-400">Connecting…</div>
 
   // Only administrators may move the date, and only while the simulator is on (Settings → Access & system).
   if (!can.admin || !date.simulationAllowed) {
     return (
-      <div className={`${pill} gap-2.5 px-3 text-sm`} title="Today's date as used for resignations and invoices">
-        <CalendarDays className="h-4 w-4 text-slate-400" />
-        <span className="font-medium text-slate-700 dark:text-slate-100">{fmtDate(date.systemDate)}</span>
-        {date.simulated && <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-600 dark:text-amber-300">Simulated</span>}
-        <LiveDot simulated={date.simulated} />
+      <div className={group} title="Today's date as used for resignations and invoices">
+        <ModeBadge simulated={date.simulated} label={date.simulated ? 'Simulated' : 'Today'} />
+        <span className="px-1 font-mono text-[10px] text-slate-600 dark:text-slate-300">{fmtDate(date.systemDate)}</span>
       </div>
     )
   }
@@ -61,47 +60,43 @@ export default function SystemDateBar() {
   const setTo = (d) => d && apply(() => api.put('/api/system/date', { date: d }))
   const reset = () => apply(() => api.del('/api/system/date'))
   const runJob = async () => {
-    setBusy(true)
+    setRunning(true)
     try {
       const r = await api.post('/api/system/lifecycle/run')
       if (r.messages.length) r.messages.forEach((m) => toast.info('Status transition', m))
-      else toast.success('Daily job complete', 'No employees were due for a status change.')
+      else toast.success('Simulation job completed', 'No employees were due for a status change.')
       refresh()
-    } catch (e) { toast.error('Job failed', e.message) } finally { setBusy(false) }
+    } catch (e) { toast.error('Job failed', e.message) } finally { setRunning(false) }
   }
-  const openPicker = () => { try { input.current?.showPicker() } catch { input.current?.focus() } }
-
-  const stepBtn = 'h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:border-indigo-400 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-100 dark:hover:border-cyan-500/40 dark:hover:bg-cyan-500/[0.06]'
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      {/* date picker: the formatted date opens the native picker */}
-      <div className={`${pill} relative shrink-0 gap-2 px-2.5 sm:gap-2.5 sm:px-3 ${date.simulated ? '!border-amber-400/50' : ''}`}>
-        <CalendarDays className={`h-[18px] w-[18px] shrink-0 ${date.simulated ? 'text-amber-500' : 'text-slate-400 dark:text-slate-300'}`} />
-        <button type="button" onClick={openPicker} disabled={busy} className="flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-100"
-          title="System date (daily cron simulator): change it to evaluate Last Working Days" aria-label={`System date ${longDate(date.systemDate)}. Change`}>
-          <span className="whitespace-nowrap"><span className="xl:hidden">{fmtDate(date.systemDate)}</span><span className="hidden xl:inline">{longDate(date.systemDate)}</span></span>
-          <ChevronDown className="hidden h-4 w-4 text-slate-400 sm:block" />
+    <>
+      <div className={`${group} hidden sm:flex`}>
+        <ModeBadge simulated={date.simulated} label={date.simulated ? 'Simulated' : 'Simulation'} />
+        <input aria-label="Simulation date" type="date" value={date.systemDate} disabled={busy}
+          onChange={(e) => setTo(e.target.value)}
+          title="System date (daily cron simulator): change it to evaluate Last Working Days"
+          className="w-[124px] bg-transparent px-1 font-mono text-[10px] text-slate-700 outline-none dark:text-slate-300 dark:[color-scheme:dark]" />
+        <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-white/10" />
+        <button className={step} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 1))} title="Advance one day">+1d</button>
+        <button className={step} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 7))} title="Advance one week">+7d</button>
+        {date.simulated && (
+          <button className={`${step} flex items-center gap-1`} disabled={busy} onClick={reset} title={`Back to the real date (${date.realDate})`}>
+            <RotateCcw size={10} />Today
+          </button>
+        )}
+        <button onClick={runJob} disabled={running || busy}
+          className="ml-1 flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-sky-500 px-3 py-1.5 text-[10px] font-bold text-[#04111d] shadow-[0_0_18px_rgba(14,165,233,.18)] transition hover:brightness-110 disabled:opacity-60"
+          title="Run the daily lifecycle job now">
+          <Play size={10} fill="currentColor" />{running ? 'Running…' : 'Run job'}
         </button>
-        <input ref={input} type="date" value={date.systemDate} disabled={busy} onChange={(e) => setTo(e.target.value)}
-          className="pointer-events-none absolute inset-0 opacity-0" tabIndex={-1} aria-hidden="true" />
-        {date.simulated && <span className="hidden rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-600 dark:text-amber-300 xl:inline">Simulated</span>}
       </div>
-      <div className="hidden items-center gap-1.5 lg:flex">
-        <button className={stepBtn} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 1))} title="Advance one day">+1d</button>
-        <button className={stepBtn} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 7))} title="Advance one week">+7d</button>
+      {/* phones: badge + run job */}
+      <div className="flex items-center gap-2 sm:hidden">
+        <span className={`h-2 w-2 animate-pulse rounded-full ${date.simulated ? 'bg-amber-300' : 'bg-cyan-300'}`} />
+        <span className="whitespace-nowrap font-mono text-[10px] font-semibold">{Number(date.systemDate.slice(8))} {MONTHS_SHORT[Number(date.systemDate.slice(5, 7)) - 1]}</span>
+        <button onClick={runJob} disabled={running} className="rounded-lg bg-cyan-500 px-2.5 py-1.5 text-[10px] font-bold text-slate-950 disabled:opacity-60">{running ? 'Running…' : 'Run job'}</button>
       </div>
-      <span className="mx-1 hidden h-7 w-px bg-slate-200 dark:bg-white/10 lg:block" />
-      <button className="hidden h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50 dark:text-slate-100 dark:hover:bg-white/[0.05] sm:flex"
-        disabled={busy} onClick={runJob} title="Run the daily lifecycle job now" aria-label="Run the daily lifecycle job now">
-        <Play className="h-4 w-4 fill-cyan-500 text-cyan-500" /><span className="hidden xl:inline">Run job</span><LiveDot simulated={date.simulated} />
-      </button>
-      {date.simulated && (
-        <button className="hidden h-10 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold text-amber-600 hover:bg-amber-500/10 dark:text-amber-300 lg:flex"
-          disabled={busy} onClick={reset} title={`Back to the real date (${date.realDate})`}>
-          <RotateCcw className="h-3.5 w-3.5" /> Today
-        </button>
-      )}
-    </div>
+    </>
   )
 }

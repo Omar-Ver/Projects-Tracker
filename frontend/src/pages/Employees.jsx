@@ -17,8 +17,9 @@ export default function Employees() {
   return (
     <div>
       <PageHeader
-        title="Employees | Candidates"
-        subtitle="Unique Employee IDs, contact details, PO allocation and resignation status"
+        eyebrow="Workforce operations"
+        title={<>Employees <span className="text-slate-400 dark:text-slate-600">/</span> Candidates</>}
+        subtitle="Manage contract renewals, project assignments, and workforce status."
         actions={(can.employees || can.admin) && (
           <div className="flex flex-col items-stretch gap-2">
             {can.employees && <Link to="/add" className="btn-primary justify-center"><UserPlus className="h-4 w-4" />Add candidate</Link>}

@@ -14,31 +14,25 @@
     font-feature-settings: 'cv11', 'ss01';
   }
   /* Dark command-center backdrop: faint cyan ambient light, an engineering dot grid and a low wave of light. */
-  .dark body {
-    background-color: #060b14;
-    background-image:
-      radial-gradient(1100px 520px at 18% -8%, rgba(0, 180, 216, 0.10), transparent 60%),
-      radial-gradient(900px 480px at 100% 0%, rgba(14, 165, 233, 0.06), transparent 60%),
-      radial-gradient(1200px 380px at 50% 112%, rgba(0, 180, 216, 0.10), transparent 70%);
-    background-attachment: fixed;
-  }
+  /* Command-center backdrop (from the design): ambient cyan light + an engineering dot grid at 40%. */
+  .dark body { background-color: #060b14; }
   .dark body::before {
     content: '';
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: 0;
-    background-image: radial-gradient(rgba(148, 163, 184, 0.09) 1px, transparent 1px);
-    background-size: 22px 22px;
-    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.35));
+    opacity: 0.4;
+    background:
+      radial-gradient(ellipse at 62% -8%, rgba(14, 165, 233, 0.09), transparent 42%),
+      radial-gradient(ellipse at 95% 50%, rgba(0, 180, 216, 0.035), transparent 35%),
+      radial-gradient(rgba(148, 163, 184, 0.13) 0.65px, transparent 0.65px) 0 0 / 18px 18px;
   }
   #root { position: relative; z-index: 1; }
   :focus-visible { outline: 2px solid rgb(var(--brand-400)); outline-offset: 2px; }
   .dark ::selection { background: rgba(0, 180, 216, 0.35); }
   .dark { color-scheme: dark; }
-  .dark ::-webkit-scrollbar { width: 10px; height: 10px; }
-  .dark ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.18); border-radius: 8px; border: 2px solid #060b14; }
-  .dark ::-webkit-scrollbar-track { background: transparent; }
+  .dark * { scrollbar-width: thin; scrollbar-color: #26364c transparent; }
   input[type='date']::-webkit-calendar-picker-indicator,
   input[type='month']::-webkit-calendar-picker-indicator {
     cursor: pointer;
@@ -52,32 +46,18 @@
 @layer components {
   .card {
     @apply rounded-2xl border border-slate-200 bg-white shadow-sm
-      dark:border-[rgba(148,163,184,0.12)] dark:bg-[#0f172a]/70 dark:shadow-[0_1px_0_rgba(255,255,255,0.03)_inset,0_10px_30px_-12px_rgba(0,0,0,0.6)] dark:backdrop-blur-md;
+      dark:border-white/[0.09] dark:bg-[#0f1b30]/80 dark:shadow-[0_10px_35px_rgba(0,0,0,0.12)] dark:backdrop-blur-md;
   }
   /* KPI card: translucent surface with a thin coloured top edge (set --edge). */
-  .kpi {
-    @apply card relative overflow-hidden transition duration-200 hover:-translate-y-px dark:hover:border-[rgba(0,180,216,0.28)];
-  }
-  .kpi::before {
-    content: '';
-    position: absolute; inset: 0 0 auto 0; height: 2px;
-    background: linear-gradient(90deg, transparent, var(--edge, #00b4d8) 20%, var(--edge, #00b4d8) 80%, transparent);
-  }
-  .kpi::after {
-    content: '';
-    position: absolute; inset: 0 0 auto 0; height: 70px; pointer-events: none;
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--edge, #00b4d8) 12%, transparent), transparent);
-  }
   .chip {
-    @apply inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-600
-      dark:border-[rgba(148,163,184,0.14)] dark:bg-white/[0.04] dark:text-slate-300;
+    @apply inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-600 dark:bg-white/[0.06] dark:text-slate-400;
   }
   .input {
     @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400
       outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20
       disabled:cursor-not-allowed disabled:opacity-60
-      dark:border-[rgba(148,163,184,0.16)] dark:bg-[#0b1424]/80 dark:text-slate-100 dark:placeholder-slate-500
-      dark:focus:border-indigo-400/70 dark:focus:ring-indigo-400/15;
+      dark:rounded-xl dark:border-white/[0.1] dark:bg-[#17253a]/90 dark:text-slate-200 dark:placeholder-slate-500
+      dark:focus:border-cyan-400/50 dark:focus:ring-cyan-400/10;
   }
   .input-error {
     @apply border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-500 focus:ring-rose-500/30 dark:border-rose-500;
@@ -91,13 +71,13 @@
   }
   .btn-primary {
     @apply btn bg-indigo-600 text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500
-      dark:bg-gradient-to-b dark:from-[#14bde0] dark:to-[#0ea5e9] dark:text-[#04121c] dark:shadow-[0_0_0_1px_rgba(0,180,216,0.5),0_8px_24px_-8px_rgba(0,180,216,0.65)]
-      dark:hover:from-[#2fcbea] dark:hover:to-[#22b2ef];
+      dark:bg-gradient-to-r dark:from-[#00b4d8] dark:to-[#0ea5e9] dark:font-bold dark:text-[#03111c] dark:shadow-[0_5px_20px_rgba(14,165,233,0.15)]
+      dark:hover:brightness-110;
   }
   .btn-secondary {
     @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50
-      dark:border-[rgba(148,163,184,0.18)] dark:bg-white/[0.03] dark:text-slate-200
-      dark:hover:border-[rgba(0,180,216,0.45)] dark:hover:bg-[rgba(0,180,216,0.06)] dark:hover:text-white;
+      dark:border-white/[0.12] dark:bg-white/[0.025] dark:text-slate-300
+      dark:hover:border-cyan-300/30 dark:hover:bg-cyan-400/10 dark:hover:text-cyan-100;
   }
   .btn-danger {
     @apply btn bg-rose-600 text-white hover:bg-rose-500;

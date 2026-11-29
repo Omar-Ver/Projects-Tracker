@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
-  Search, CalendarClock, RefreshCw, UserX, FileDown, CheckCircle2, XCircle, AlertTriangle, ChevronLeft, ChevronRight,
-  FileText, BarChart3, Clock, Copy, Check, ArrowRight, X, CalendarDays,
+  Search, CalendarClock, CalendarDays, RefreshCw, UserRound, Download, CheckCircle2, XCircle, AlertTriangle, ChevronLeft, ChevronRight,
+  CircleAlert, Activity, Clock3, Copy, Check, X,
 } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, todayIso } from '../format'
-import { Empty, Field, Modal, Spinner } from './ui'
+import { Field, Modal, Spinner } from './ui'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const SHORT = MONTHS.map((m) => m.slice(0, 3))
@@ -15,6 +15,7 @@ const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`
 const monthLabel = (s) => (s ? `${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : '')
 /** "Jan 04, 2027" for the monospace date columns. */
 const monoDate = (iso) => { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return `${SHORT[Number(m) - 1]} ${d}, ${y}` }
+const cx = (...c) => c.filter(Boolean).join(' ')
 
 /** Copy text; works on plain-http office deployments too, where navigator.clipboard is unavailable. */
 async function copyText(text) {
@@ -27,11 +28,18 @@ async function copyText(text) {
   if (!ok) throw new Error('Copy is not available in this browser')
 }
 
+// design tokens (dark values from the command-center design; light values keep light mode usable)
+const groupBox = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:backdrop-blur'
+const pillSelect = 'rounded-lg bg-slate-100 px-3 py-2 text-[11px] text-slate-700 outline-none focus:ring-1 focus:ring-cyan-400 dark:bg-[#17253a] dark:text-slate-200'
+const field = 'h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white text-[11px] text-slate-800 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50 focus:ring-2 focus:ring-cyan-400/10 dark:border-white/[.1] dark:bg-[#17253a]/90 dark:text-slate-200'
+const toolBtn = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[10px] font-semibold text-slate-600 transition disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[.12] dark:bg-white/[.025] dark:text-slate-300'
+
 /** "Upcoming renewals" tab: who is due, select people, renew / not renewed in bulk, SPOC renewal list PDF. */
 export default function Renewals() {
   const { version, refresh, date } = useSystem()
   const { can } = useAuth()
   const toast = useToast()
+  const navigate = useNavigate()
 
   const thisMonth = (date?.systemDate || todayIso()).slice(0, 7)
   const [month, setMonth] = useState(null)        // yyyy-MM; null = this month
@@ -100,6 +108,10 @@ export default function Renewals() {
   const copyPo = async (po) => {
     try { await copyText(po); toast.success('PO number copied', po) } catch (e) { toast.error('Could not copy', e.message) }
   }
+  const bulk = (kind) => {
+    if (!chosen.length) { toast.info('Select at least one employee first'); return }
+    setDialog({ kind, rows: chosen })
+  }
 
   const done = (title, res) => {
     setDialog(null)
@@ -110,188 +122,181 @@ export default function Renewals() {
     else toast.error(title, `${res.succeeded} done, ${res.failed} not done`)
   }
 
-  const listLabel = late ? `overdue from before ${monthLabel(shownMonth)}` : `due in ${monthLabel(shownMonth)}`
-  const dueTitle = isPo ? 'POs ending in' : 'Contracts ending in'
-  const otherTitle = isPo ? 'Contracts ending in' : 'POs ending in'
+  const windowLabel = late ? `before ${monthLabel(shownMonth)} (overdue)` : monthLabel(shownMonth)
 
   return (
     <div className="space-y-5">
       {/* view + month */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-white/[0.03]" role="tablist" aria-label="Renewal type">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className={groupBox} role="tablist" aria-label="Renewal type">
             {[['CONTRACT', 'Contracts ending'], ['PO', 'POs ending']].map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={view === k} onClick={() => switchView(k)}
-                className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${view === k ? 'bg-white text-slate-900 shadow-sm dark:bg-cyan-500/15 dark:text-white dark:shadow-[inset_0_0_0_1px_rgba(0,180,216,0.3)]' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+              <button key={k} role="tab" aria-selected={view === k && !late} onClick={() => switchView(k)}
+                className={cx('rounded-lg border px-3 py-2 text-[11px] font-semibold transition',
+                  view === k && !late ? 'border-cyan-300/15 bg-cyan-400/10 text-cyan-700 dark:text-cyan-200' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[.04] dark:hover:text-slate-100')}>
                 {label}
               </button>
             ))}
           </div>
           {late && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-3 py-1 text-xs font-semibold text-rose-600 dark:text-rose-300">
-              Showing overdue from earlier months
-              <button onClick={() => switchView(view)} className="rounded-full p-0.5 hover:bg-rose-500/20" aria-label="Back to the month list"><X className="h-3 w-3" /></button>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-1.5 text-[10px] font-semibold text-rose-600 dark:text-rose-200">
+              <CircleAlert size={12} />Overdue from earlier months
+              <button onClick={() => switchView(view)} className="rounded-full p-0.5 hover:bg-rose-400/20" aria-label="Back to the month list"><X size={11} /></button>
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2" aria-label="Month">
-          <CalendarDays className="h-4 w-4 text-slate-400" />
-          <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">Due in</span>
-          <button className="btn-secondary h-9 w-9 p-0" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></button>
-          <select className="input h-9 w-36 py-1" value={mon} onChange={(e) => pick(year, Number(e.target.value))} aria-label="Month">
+        <div className={groupBox} aria-label="Month">
+          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft size={14} /></button>
+          <select className={pillSelect} value={mon} onChange={(e) => pick(year, Number(e.target.value))} aria-label="Month">
             {MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
           </select>
-          <select className="input h-9 w-24 py-1 font-mono" value={year} onChange={(e) => pick(Number(e.target.value), mon)} aria-label="Year">
+          <select className={pillSelect} value={year} onChange={(e) => pick(Number(e.target.value), mon)} aria-label="Year">
             {(years.includes(year) ? years : [...years, year].sort()).map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
-          <button className="btn-secondary h-9 w-9 p-0" onClick={() => step(1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></button>
-          {shownMonth !== thisMonth && <button className="btn-ghost h-9 px-2.5 text-xs" onClick={() => { setMonth(null); clear() }}>This month</button>}
+          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(1)} aria-label="Next month"><ChevronRight size={14} /></button>
+          <button onClick={() => { setMonth(null); setLate(false); clear() }} disabled={shownMonth === thisMonth && !late}
+            className="whitespace-nowrap rounded-lg border border-cyan-300/15 bg-cyan-400/10 px-3 py-2 text-[10px] font-semibold text-cyan-700 transition hover:bg-cyan-400/15 disabled:opacity-50 dark:text-cyan-200">This month</button>
         </div>
       </div>
 
       {/* KPI cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4">
-        <Kpi edge="#f59e0b" icon={CalendarClock} tone="amber" title={<>{dueTitle} {monthLabel(shownMonth)}</>}
-          value={data ? (late ? (isPo ? data.poCount : data.contractCount) : rows.length) : '—'}
-          sub={data && !late ? (rows.length ? `${rows.length - passed} still ahead · ${passed} already passed` : 'Nothing due this month') : `${isPo ? 'POs' : 'Contracts'} ending this month`}
-          action={late ? { label: 'Show this month', onClick: () => switchView(view) } : null} big={CalendarClock} />
-        <Kpi edge="#00b4d8" icon={FileText} tone="cyan" title={<>{otherTitle} {monthLabel(shownMonth)}</>}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard icon={CalendarClock} tone="amber" label={`${isPo ? 'POs' : 'Contracts'} ending in ${monthLabel(shownMonth)}`}
+          value={data ? (isPo ? data.poCount : data.contractCount) : '—'}
+          detail={data && !late && rows.length ? `${rows.length - passed} still ahead · ${passed} already passed` : 'Due this month'}
+          onClick={() => switchView(view)} />
+        <KpiCard icon={CalendarDays} tone="cyan" label={`${isPo ? 'Contracts' : 'POs'} ending in ${monthLabel(shownMonth)}`}
           value={data ? (isPo ? data.contractCount : data.poCount) : '—'}
-          action={{ label: `See the ${isPo ? 'Contracts ending' : 'POs ending'} view`, onClick: () => switchView(isPo ? 'CONTRACT' : 'PO') }} big={CalendarDays} />
-        <Kpi edge="#ef4444" icon={AlertTriangle} tone="coral" title={<>Overdue from earlier months <span className="text-xs font-normal text-slate-400">({isPo ? 'PO ended' : 'contract ended'})</span></>}
-          value={data ? data.overdueEarlier : '—'} sub="Still working, not renewed yet"
-          action={data?.overdueEarlier && !late ? { label: 'View them', onClick: () => switchView(view, true) } : null} big={Clock} />
-        <Kpi edge="#10b981" icon={BarChart3} tone="emerald" title="Active contracts"
+          detail={`See the ${isPo ? 'Contracts ending' : 'POs ending'} view`}
+          onClick={() => switchView(isPo ? 'CONTRACT' : 'PO')} />
+        <KpiCard icon={CircleAlert} tone="red" label={`Overdue from earlier months (${isPo ? 'PO ended' : 'contract ended'})`}
+          value={data ? data.overdueEarlier : '—'} detail="Still working, not renewed yet"
+          onClick={() => switchView(view, true)} />
+        <KpiCard icon={Activity} tone="emerald" label="Active contracts"
           value={data ? data.activeContracts : '—'}
-          sub={data ? `of ${data.activePeople} people still working${data.withoutDate ? ` · ${data.withoutDate} without a contract date` : ''}` : null}
-          big={CheckCircle2} />
-      </div>
+          detail={data ? `of ${data.activePeople} people still working${data.withoutDate ? ` · ${data.withoutDate} without a contract date` : ''}` : ''}
+          onClick={() => navigate('/employees?tab=employees')} />
+      </section>
 
-      <div className="card overflow-hidden">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[.09] dark:bg-[#0d182a]/85 dark:shadow-[0_18px_55px_rgba(0,0,0,.18)] dark:backdrop-blur-md">
         {/* filters */}
-        <div className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="input h-11 pl-10" placeholder="Search by name, HR code, title, team, project, PO or SPOC…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search renewals" />
+        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-white/[.08] xl:flex-row xl:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, HR code, title, team, project, PO or SPOC…"
+              className={`${field} pl-10 pr-4`} aria-label="Search renewals" />
           </div>
-          <select className="input h-11 lg:w-56" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-            <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <select className="input h-11 lg:w-56" value={spoc} onChange={(e) => setSpoc(e.target.value)} aria-label="SPOC">
-            <option value="">All SPOCs</option>{spocs.map((p) => <option key={p}>{p}</option>)}
-          </select>
+          <div className="grid grid-cols-2 gap-2 xl:flex">
+            <select value={project} onChange={(e) => setProject(e.target.value)} className={`${field} px-3 xl:w-48`} aria-label="Project">
+              <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+            </select>
+            <select value={spoc} onChange={(e) => setSpoc(e.target.value)} className={`${field} px-3 xl:w-48`} aria-label="SPOC">
+              <option value="">All SPOCs</option>{spocs.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          </div>
         </div>
 
-        {/* selection + bulk actions */}
-        <div className="flex flex-col gap-3 px-4 pb-4 md:flex-row md:items-center md:justify-between">
-          <p className="text-xs text-slate-500" aria-live="polite">
-            {chosen.length ? <><b className="text-slate-800 dark:text-slate-100">{chosen.length} selected</b> · </> : null}
-            <span className="font-mono">{shown.length}</span> of <span className="font-mono">{rows.length}</span> people {listLabel}
-            {chosen.length > 0 && <button className="ml-2 font-semibold text-cyan-600 hover:underline dark:text-cyan-400" onClick={clear}>Clear selection</button>}
-          </p>
-          <div className="flex flex-wrap gap-2">
+        {/* status + bulk actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-white/[.08]">
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500" aria-live="polite">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span className="font-mono">{shown.length}</span> records <span className="text-slate-300 dark:text-slate-700">/</span> Renewal window: {windowLabel}
+            {chosen.length > 0 && <>
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+              <span className="font-semibold text-cyan-700 dark:text-cyan-200">{chosen.length} selected</span>
+              <button className="text-slate-500 underline underline-offset-2 hover:text-slate-900 dark:hover:text-white" onClick={clear}>clear</button>
+            </>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             {can.employees && <>
-              <button className="btn-secondary h-11 px-4 dark:text-cyan-300" disabled={!chosen.length} onClick={() => setDialog({ kind: 'renew', rows: chosen })}>
-                <RefreshCw className="h-4 w-4" />Renew{chosen.length ? ` (${chosen.length})` : ''}
+              <button onClick={() => bulk('renew')} className={`${toolBtn} hover:border-emerald-400/30 hover:bg-emerald-400/10 hover:text-emerald-700 dark:hover:text-emerald-200`}>
+                <RefreshCw size={12} />Renew{chosen.length ? ` (${chosen.length})` : ''}
               </button>
-              <button className="btn-secondary h-11 px-4" disabled={!chosen.length} onClick={() => setDialog({ kind: 'end', rows: chosen })}>
-                <UserX className="h-4 w-4" />Not renewed{chosen.length ? ` (${chosen.length})` : ''}
+              <button onClick={() => bulk('end')} className={`${toolBtn} hover:border-rose-400/30 hover:bg-rose-400/10 hover:text-rose-700 dark:hover:text-rose-200`}>
+                <UserRound size={12} />Not renewed{chosen.length ? ` (${chosen.length})` : ''}
               </button>
             </>}
-            <button className="btn-primary h-11 px-4" disabled={!chosen.length && !shown.length}
-              title={chosen.length ? 'PDF of the selected people' : 'PDF of everyone shown'}
-              onClick={() => setDialog({ kind: 'pdf', rows: chosen.length ? chosen : shown })}>
-              <FileDown className="h-4 w-4" />Renewal list PDF{chosen.length ? ` (${chosen.length})` : ''}
+            <button disabled={!chosen.length && !shown.length} title={chosen.length ? 'PDF of the selected people' : 'PDF of everyone shown'}
+              onClick={() => setDialog({ kind: 'pdf', rows: chosen.length ? chosen : shown })}
+              className="inline-flex h-8 items-center gap-2 rounded-lg bg-gradient-to-r from-[#00b4d8] to-[#0ea5e9] px-3.5 text-[10px] font-bold text-[#03111c] shadow-[0_5px_20px_rgba(14,165,233,.15)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
+              <Download size={13} />Renewal list PDF{chosen.length ? ` (${chosen.length})` : ''}
             </button>
           </div>
         </div>
 
         {!isPo && data?.withoutDate > 0 && (
-          <p className="flex flex-wrap items-start gap-2 border-t border-amber-500/20 bg-amber-500/[0.07] px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <div className="flex flex-wrap items-center gap-2 border-b border-amber-400/15 bg-amber-400/[.06] px-4 py-2.5 text-[10px] text-amber-700 dark:text-amber-200">
+            <AlertTriangle size={12} className="shrink-0" />
             <span className="min-w-0 flex-1">{data.withoutDate} active {data.withoutDate === 1 ? 'person has' : 'people have'} no contract end date, so they can't appear here. Set it on the profile, or from the hire date: one year from joining, renewed yearly (joined 1 Feb 2025 → ends 31 Jan 2026). Dates already set are kept.</span>
-            {can.employees && <button className="btn-secondary shrink-0 px-2 py-1 text-xs" disabled={filling} onClick={fillDates}>{filling ? 'Setting…' : 'Set from hire dates'}</button>}
-          </p>
-        )}
-
-        {!data ? <div className="flex justify-center border-t border-slate-200 p-10 dark:border-white/[0.06]"><Spinner /></div> : shown.length === 0 ? (
-          <div className="border-t border-slate-200 dark:border-white/[0.06]">
-            <Empty icon={CalendarClock} title={late ? 'Nothing overdue' : 'No renewals due'}>
-              {late ? 'Everyone from earlier months has been handled.' : <>{isPo ? 'No POs end in ' : 'No contracts end in '}{monthLabel(shownMonth)}. Try another month.</>}
-            </Empty>
+            {can.employees && <button className={`${toolBtn} hover:border-amber-400/30`} disabled={filling} onClick={fillDates}>{filling ? 'Setting…' : 'Set from hire dates'}</button>}
           </div>
-        ) : (
-          <>
-            <table className="hidden w-full table-fixed border-t border-slate-200 xl:table dark:border-white/[0.06]">
-              <colgroup>
-                <col className="w-14" /><col className="w-[24%]" /><col className="w-[24%]" /><col className="w-[13%]" /><col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[15%]" />
-              </colgroup>
-              <thead className="border-b border-slate-200 dark:border-white/[0.06]">
-                <tr>
-                  <th className="th pl-5"><Checkbox checked={allShownSelected} indeterminate={!allShownSelected && someShownSelected} onChange={toggleAll} label="Select all shown" /></th>
-                  <th className="th">Employee</th><th className="th">Project / PO line</th><th className="th">SPOC</th>
-                  <th className="th">{isPo ? 'PO end' : 'Contract end'}</th><th className="th">Days left</th><th className="th text-center">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.05]">
-                {shown.map((r) => (
-                  <tr key={r.id} className={`transition ${selected.has(r.id) ? 'bg-cyan-50/70 dark:bg-cyan-500/[0.06]' : 'hover:bg-slate-50 dark:hover:bg-white/[0.02]'}`}>
-                    <td className="py-4 pl-5 pr-4"><Checkbox checked={selected.has(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.fullName}`} /></td>
-                    <td className="px-4 py-4"><Person r={r} /></td>
-                    <td className="px-4 py-4"><PoCell r={r} onCopy={copyPo} /></td>
-                    <td className="px-4 py-4 text-[15px] text-slate-700 dark:text-slate-100"><p className="truncate">{r.spocName || <span className="text-sm text-slate-400">Not set</span>}</p></td>
-                    <td className="px-4 py-4">
-                      <p className="font-mono text-[14px] text-slate-800 dark:text-slate-100">{monoDate(r.dueDate)}</p>
-                      <EndNote r={r} isPo={isPo} />
-                    </td>
-                    <td className="px-4 py-4"><DaysLeft d={r.daysLeft} /></td>
-                    <td className="px-4 py-4">
-                      {can.employees && (
-                        <div className="flex justify-center gap-2">
-                          <button className="h-9 rounded-lg border border-cyan-500/40 px-3.5 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-500/10 hover:shadow-[0_0_16px_-6px_rgba(0,180,216,0.8)] dark:text-white" onClick={() => setDialog({ kind: 'renew', rows: [r] })}>Renew</button>
-                          <button className="h-9 rounded-lg border border-slate-300 px-3.5 text-sm font-semibold text-slate-700 transition hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-600 dark:border-white/15 dark:text-slate-200 dark:hover:text-rose-300" onClick={() => setDialog({ kind: 'end', rows: [r] })}>End</button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {/* phones and tablets */}
-            <div className="divide-y divide-slate-100 border-t border-slate-200 xl:hidden dark:divide-white/[0.05] dark:border-white/[0.06]">
-              <label className="flex items-center gap-2.5 px-4 py-2.5 text-xs text-slate-500">
-                <Checkbox checked={allShownSelected} indeterminate={!allShownSelected && someShownSelected} onChange={toggleAll} label="Select all shown" />Select all shown
-              </label>
-              {shown.map((r) => (
-                <div key={r.id} className={`flex gap-3 p-4 ${selected.has(r.id) ? 'bg-cyan-50/70 dark:bg-cyan-500/[0.06]' : ''}`}>
-                  <div className="pt-2"><Checkbox checked={selected.has(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.fullName}`} /></div>
-                  <div className="min-w-0 flex-1 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <Person r={r} />
-                      <DaysLeft d={r.daysLeft} />
-                    </div>
-                    <PoCell r={r} onCopy={copyPo} />
-                    <div className="flex flex-wrap items-end justify-between gap-2 text-xs text-slate-500">
-                      <div>
-                        <p>SPOC <span className="text-slate-700 dark:text-slate-200">{r.spocName || 'not set'}</span></p>
-                        <p>{isPo ? 'PO ends' : 'Contract ends'} <span className="font-mono text-slate-700 dark:text-slate-200">{monoDate(r.dueDate)}</span></p>
-                        <EndNote r={r} isPo={isPo} />
-                      </div>
-                      {can.employees && (
-                        <div className="flex gap-2">
-                          <button className="h-9 rounded-lg border border-cyan-500/40 px-3 text-sm font-semibold text-cyan-700 dark:text-white" onClick={() => setDialog({ kind: 'renew', rows: [r] })}>Renew</button>
-                          <button className="h-9 rounded-lg border border-slate-300 px-3 text-sm font-semibold text-slate-700 dark:border-white/15 dark:text-slate-200" onClick={() => setDialog({ kind: 'end', rows: [r] })}>End</button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
         )}
-      </div>
+
+        {/* table (tablet and up: scrolls sideways inside the card when narrow) */}
+        <div className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[1020px] border-collapse text-left">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50 text-[9px] font-bold uppercase tracking-[.13em] text-slate-500 dark:border-white/[.08] dark:bg-white/[.018]">
+                <th className="w-10 px-4 py-3"><Checkbox checked={allShownSelected} indeterminate={!allShownSelected && someShownSelected} onChange={toggleAll} label="Select all rows" /></th>
+                <th className="px-3 py-3">Employee</th><th className="px-3 py-3">Project / PO line</th><th className="px-3 py-3">SPOC</th>
+                <th className="px-3 py-3">{isPo ? 'PO end' : 'Contract end'}</th><th className="px-3 py-3">Days left</th><th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id} className={cx('group border-b border-slate-100 transition-colors last:border-0 dark:border-white/[.065]',
+                  selected.has(r.id) ? 'bg-cyan-400/[.06]' : 'hover:bg-cyan-300/[.05] dark:hover:bg-cyan-300/[.035]')}>
+                  <td className="px-4 py-4"><Checkbox checked={selected.has(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.fullName}`} /></td>
+                  <td className="px-3 py-4"><Person r={r} /></td>
+                  <td className="px-3 py-4"><PoLine r={r} onCopy={copyPo} /></td>
+                  <td className="px-3 py-4 text-[11px] text-slate-600 dark:text-slate-300">{r.spocName || <span className="text-slate-400 dark:text-slate-600">Not set</span>}</td>
+                  <td className="px-3 py-4">
+                    <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300">{monoDate(r.dueDate)}</div>
+                    <EndNote r={r} isPo={isPo} />
+                  </td>
+                  <td className="px-3 py-4"><StatusBadge daysLeft={r.daysLeft} /></td>
+                  <td className="px-4 py-4"><RowActions show={can.employees} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} /></td>
+                </tr>
+              ))}
+              {data && shown.length === 0 && <tr><td colSpan="7" className="px-4 py-12 text-center text-[11px] text-slate-500">{rows.length ? 'No employees match the current filters.' : late ? 'Nothing overdue from earlier months.' : `No ${isPo ? 'POs' : 'contracts'} end in ${monthLabel(shownMonth)}.`}</td></tr>}
+              {!data && <tr><td colSpan="7" className="px-4 py-12"><div className="flex justify-center"><Spinner /></div></td></tr>}
+            </tbody>
+          </table>
+        </div>
+
+        {/* phones: one card per person */}
+        <div className="divide-y divide-slate-100 md:hidden dark:divide-white/[.065]">
+          {shown.length > 0 && (
+            <label className="flex items-center gap-2.5 px-4 py-3 text-[10px] text-slate-500">
+              <Checkbox checked={allShownSelected} indeterminate={!allShownSelected && someShownSelected} onChange={toggleAll} label="Select all rows" />Select all
+            </label>
+          )}
+          {shown.map((r) => (
+            <div key={r.id} className={cx('flex gap-3 p-4', selected.has(r.id) && 'bg-cyan-400/[.06]')}>
+              <div className="pt-2.5"><Checkbox checked={selected.has(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.fullName}`} /></div>
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="flex items-start justify-between gap-2"><Person r={r} /><StatusBadge daysLeft={r.daysLeft} /></div>
+                <PoLine r={r} onCopy={copyPo} alwaysShowCopy />
+                <div className="flex flex-wrap items-end justify-between gap-2 text-[10px] text-slate-500">
+                  <div>
+                    <div>SPOC <span className="text-slate-700 dark:text-slate-300">{r.spocName || 'not set'}</span></div>
+                    <div>{isPo ? 'PO ends' : 'Contract ends'} <span className="font-mono text-slate-700 dark:text-slate-300">{monoDate(r.dueDate)}</span></div>
+                    <EndNote r={r} isPo={isPo} />
+                  </div>
+                  <RowActions show={can.employees} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} />
+                </div>
+              </div>
+            </div>
+          ))}
+          {data && shown.length === 0 && <div className="px-4 py-12 text-center text-[11px] text-slate-500">{rows.length ? 'No employees match the current filters.' : `Nothing due in ${windowLabel}.`}</div>}
+          {!data && <div className="flex justify-center py-12"><Spinner /></div>}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-[9px] text-slate-500 dark:border-white/[.08] dark:text-slate-600">
+          <span>Showing {shown.length} of {rows.length} records</span>
+          <span className="font-mono">ADVANSYS ESC <span className="text-slate-300 dark:text-slate-700">/</span> WORKFORCE CONTROL</span>
+        </div>
+      </section>
 
       {dialog?.kind === 'renew' && <RenewModal rows={dialog.rows} asOf={data?.asOf} onClose={() => setDialog(null)} onDone={(r) => done('Contracts renewed', r)} />}
       {dialog?.kind === 'end' && <EndModal rows={dialog.rows} asOf={data?.asOf} onClose={() => setDialog(null)} onDone={(r) => done('Not renewed', r)} />}
@@ -302,31 +307,31 @@ export default function Renewals() {
 }
 
 const TONES = {
-  amber: 'bg-amber-500/15 text-amber-500 ring-amber-500/30',
-  cyan: 'bg-cyan-500/15 text-cyan-500 ring-cyan-500/30',
-  coral: 'bg-rose-500/15 text-rose-500 ring-rose-500/30',
-  emerald: 'bg-emerald-500/15 text-emerald-500 ring-emerald-500/30',
+  cyan: { line: 'from-cyan-400 to-blue-500', tile: 'bg-cyan-400/10 text-cyan-600 dark:text-cyan-200' },
+  amber: { line: 'from-amber-400 to-orange-500', tile: 'bg-amber-400/10 text-amber-600 dark:text-amber-200' },
+  red: { line: 'from-rose-400 to-red-500', tile: 'bg-rose-400/10 text-rose-600 dark:text-rose-200' },
+  emerald: { line: 'from-emerald-400 to-teal-500', tile: 'bg-emerald-400/10 text-emerald-600 dark:text-emerald-200' },
 }
 
-/** KPI card: coloured top edge, icon tile, monospace figure, optional "view" action and a faint illustrative icon. */
-function Kpi({ edge, icon: Icon, tone, title, value, sub, action, big: Big }) {
+/** KPI card from the design: 1px gradient top edge, icon tile on the right, "View details →" slides in on hover. */
+function KpiCard({ icon: Icon, label, value, detail, tone = 'cyan', onClick }) {
+  const t = TONES[tone]
   return (
-    <div className="kpi p-5" style={{ '--edge': edge }}>
-      <Big className="pointer-events-none absolute right-4 top-1/2 h-14 w-14 -translate-y-1/2 opacity-[0.14]" style={{ color: edge }} strokeWidth={1.4} aria-hidden="true" />
-      <div className="relative flex items-start gap-3.5">
-        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1 ${TONES[tone]}`}><Icon className="h-5 w-5" /></span>
-        <div className="min-w-0 pr-10">
-          <p className="text-[15px] font-medium leading-snug text-slate-700 dark:text-slate-100">{title}</p>
-          <p className="mt-2 font-mono text-[34px] font-bold leading-none tracking-tight text-slate-900 dark:text-white">{value}</p>
-          {sub && <p className="mt-2.5 text-[13px] text-slate-500 dark:text-slate-400">{sub}</p>}
-          {action && (
-            <button onClick={action.onClick} className="mt-2.5 inline-flex items-center gap-1.5 text-[13px] font-semibold text-cyan-600 transition hover:gap-2 dark:text-cyan-400">
-              {action.label}<ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          )}
+    <button onClick={onClick}
+      className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:shadow-[0_10px_35px_rgba(0,0,0,.12)] dark:hover:border-cyan-300/30 dark:hover:bg-[#12223a]">
+      <div className={`absolute inset-x-0 top-0 h-px bg-gradient-to-r opacity-80 ${t.line}`} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
+          <div className="mt-2 font-mono text-[27px] font-semibold leading-none tracking-tight text-slate-900 dark:text-white">{value}</div>
         </div>
+        <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${t.tile}`}><Icon size={16} /></div>
       </div>
-    </div>
+      <div className="mt-3 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+        <span className="min-w-0">{detail}</span>
+        <span className="shrink-0 translate-x-1 opacity-0 transition group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100">View details →</span>
+      </div>
+    </button>
   )
 }
 
@@ -334,46 +339,46 @@ function Checkbox({ checked, indeterminate = false, onChange, label }) {
   return (
     <input type="checkbox" checked={checked} onChange={onChange} aria-label={label}
       ref={(el) => { if (el) el.indeterminate = indeterminate }}
-      className="h-[18px] w-[18px] cursor-pointer rounded-[5px] accent-cyan-500" />
+      className="h-3.5 w-3.5 cursor-pointer accent-cyan-400" />
   )
 }
 
-const AVATAR = ['from-sky-500 to-cyan-500', 'from-violet-500 to-indigo-500', 'from-emerald-500 to-teal-500', 'from-amber-500 to-orange-500', 'from-rose-500 to-pink-500', 'from-blue-500 to-sky-600']
 const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase()
-const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR.length
 
 function Person({ r }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-sm font-bold text-white shadow-[0_0_16px_-6px_rgba(0,180,216,0.7)] ${AVATAR[hue(r.fullName || '')]}`} aria-hidden="true">
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-cyan-300/15 bg-gradient-to-br from-[#183d5b] to-[#14243a] text-[10px] font-bold text-cyan-100" aria-hidden="true">
         {initials(r.fullName || '?')}
-      </span>
+      </div>
       <div className="min-w-0">
-        <Link to={`/employees/${r.id}`} className="block truncate text-[15px] font-semibold text-slate-900 hover:text-cyan-600 dark:text-slate-100 dark:hover:text-cyan-400" title={r.fullName}>{r.fullName}</Link>
-        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="chip max-w-full truncate" title={[r.role, r.team].filter(Boolean).join(' · ')}>{r.role}{r.team ? ` · ${r.team}` : ''}</span>
-          <span className="font-mono text-[11px] text-slate-500">{r.hrCode}</span>
+        <Link to={`/employees/${r.id}`} className="block max-w-[240px] truncate text-[11px] font-semibold text-slate-800 hover:text-cyan-600 dark:text-slate-100 dark:hover:text-cyan-200" title={r.fullName}>{r.fullName}</Link>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[9px] text-slate-500">
+          <span className="truncate">{r.role}</span>
+          {r.team && <><span className="text-slate-300 dark:text-slate-700">·</span><span className="chip">{r.team}</span></>}
+          <span className="text-slate-300 dark:text-slate-700">·</span><span className="font-mono">{r.hrCode}</span>
         </div>
       </div>
     </div>
   )
 }
 
-function PoCell({ r, onCopy }) {
+/** Project, then "PO · line · PO ends …" in mono with a copy button that fades in on row hover. */
+function PoLine({ r, onCopy, alwaysShowCopy = false }) {
   const [copied, setCopied] = useState(false)
-  if (!r.poNumber) return <p className="text-sm text-slate-500">{r.projectName || '—'}<br /><span className="text-xs">Not on a PO</span></p>
+  if (!r.poNumber) return <div><div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">{r.projectName || '—'}</div><div className="mt-1 text-[9px] text-slate-500">Not on a PO</div></div>
   const copy = async () => { await onCopy(r.poNumber); setCopied(true); setTimeout(() => setCopied(false), 1500) }
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-semibold text-slate-900 dark:text-slate-100">{r.projectName || '—'}</p>
-        <p className="mt-0.5 break-words font-mono text-[12px] text-slate-500 dark:text-slate-400 xl:truncate" title={`${r.poNumber} · L${r.lineNumber}${r.lineDescription ? ` (${r.lineDescription})` : ''}${r.poEndDate ? ` · PO ends ${monoDate(r.poEndDate)}` : ''}`}>
-          {r.poNumber} · L{r.lineNumber}{r.poEndDate ? ` · PO ends ${monoDate(r.poEndDate)}` : ''}
-        </p>
+    <div className="min-w-0">
+      <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">{r.projectName || '—'}</div>
+      <div className="mt-1 flex items-center gap-1 font-mono text-[9px] text-slate-500" title={r.lineDescription ? `Line ${r.lineNumber}: ${r.lineDescription}` : undefined}>
+        <span className="whitespace-nowrap">{r.poNumber} · L{r.lineNumber}{r.poEndDate ? ` · PO ends ${monoDate(r.poEndDate)}` : ''}</span>
+        <button onClick={copy} title={`Copy PO number ${r.poNumber}`} aria-label={`Copy PO number ${r.poNumber}`}
+          className={cx('ml-1 rounded p-1 text-slate-400 transition hover:bg-cyan-400/10 hover:text-cyan-600 focus:opacity-100 dark:text-slate-600 dark:hover:text-cyan-200',
+            !alwaysShowCopy && 'opacity-0 group-hover:opacity-100')}>
+          {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+        </button>
       </div>
-      <button onClick={copy} className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-cyan-500/10 hover:text-cyan-500" title={`Copy PO number ${r.poNumber}`} aria-label={`Copy PO number ${r.poNumber}`}>
-        {copied ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
-      </button>
     </div>
   )
 }
@@ -381,13 +386,36 @@ function PoCell({ r, onCopy }) {
 /** The other date: in Contracts, flag a PO that ends first; in POs, show the contract end. */
 function EndNote({ r, isPo }) {
   if (isPo) return r.contractEndDate
-    ? <p className="mt-0.5 text-xs text-slate-500">Contract ends <span className="font-mono">{monoDate(r.contractEndDate)}</span></p>
-    : <p className="mt-0.5 text-xs text-amber-600">No contract end date</p>
-  if (r.poEndDate && r.poEndDate < r.dueDate) return <p className="mt-0.5 text-xs text-amber-600 dark:text-amber-400" title="The PO ends before the contract: extend the PO or move them">PO ends first: <span className="font-mono">{monoDate(r.poEndDate)}</span></p>
-  if (!r.poNumber) return <p className="mt-0.5 text-xs text-slate-500">Not on a PO</p>
+    ? <div className="mt-1 text-[9px] text-slate-500">Contract ends <span className="font-mono">{monoDate(r.contractEndDate)}</span></div>
+    : <div className="mt-1 text-[9px] text-amber-600 dark:text-amber-300">No contract end date</div>
+  if (r.poEndDate && r.poEndDate < r.dueDate) return <div className="mt-1 text-[9px] text-amber-600 dark:text-amber-300" title="The PO ends before the contract: extend the PO or move them">PO ends first: <span className="font-mono">{monoDate(r.poEndDate)}</span></div>
   return null
 }
 
+/** Days-left badge: red when overdue, amber within 30 days, emerald otherwise. */
+function StatusBadge({ daysLeft: d }) {
+  const late = d < 0
+  const soon = !late && d <= 30
+  const cls = late ? 'border-rose-400/20 bg-rose-400/10 text-rose-600 dark:text-rose-200'
+    : soon ? 'border-amber-400/20 bg-amber-400/10 text-amber-700 dark:text-amber-200'
+    : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-700 dark:text-emerald-200'
+  const text = late ? `${-d} ${-d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Today' : `${d} ${d === 1 ? 'day' : 'days'}`
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold ${cls}`}>
+      {late ? <CircleAlert size={11} /> : <Clock3 size={11} />}{text}
+    </span>
+  )
+}
+
+function RowActions({ show, onRenew, onEnd }) {
+  if (!show) return null
+  return (
+    <div className="flex justify-end gap-1.5">
+      <button onClick={onRenew} className="rounded-lg border border-transparent px-2.5 py-1.5 text-[10px] font-semibold text-cyan-700 transition hover:border-emerald-400/20 hover:bg-emerald-400/10 hover:text-emerald-700 dark:text-cyan-200 dark:hover:text-emerald-200">Renew</button>
+      <button onClick={onEnd} className="rounded-lg border border-transparent px-2.5 py-1.5 text-[10px] font-semibold text-slate-500 transition hover:border-rose-400/20 hover:bg-rose-400/10 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-200">End</button>
+    </div>
+  )
+}
 
 function PeopleList({ rows }) {
   return (
@@ -546,7 +574,7 @@ function PdfModal({ rows, onClose }) {
   }
   return (
     <Modal open onClose={onClose} title={`Renewal list PDF · ${rows.length} ${rows.length === 1 ? 'candidate' : 'candidates'}`}
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><FileDown className="h-4 w-4" />{busy ? 'Creating…' : 'Download PDF'}</button></>}>
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><Download size={14} />{busy ? 'Creating…' : 'Download PDF'}</button></>}>
       <div className="space-y-4 text-sm">
         <p className="text-slate-600 dark:text-slate-300">
           Columns: project, candidate name, HR code, job title, team and renewal date (when the current contract ends). Each SPOC gets their own section, headed
@@ -584,18 +612,3 @@ function ResultModal({ title, data, onClose }) {
   )
 }
 
-/** Days-left badge: coral overdue, amber within 30 days, emerald otherwise. */
-function DaysLeft({ d }) {
-  const late = d < 0
-  const soon = !late && d <= 30
-  const Icon = late ? AlertTriangle : soon ? Clock : CheckCircle2
-  const cls = late ? 'border-rose-500/30 bg-rose-500/[0.12] text-rose-600 dark:text-rose-300'
-    : soon ? 'border-amber-500/30 bg-amber-500/[0.12] text-amber-700 dark:text-amber-300'
-    : 'border-emerald-500/30 bg-emerald-500/[0.12] text-emerald-700 dark:text-emerald-300'
-  const text = late ? `${-d} ${-d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Today' : `${d} ${d === 1 ? 'day' : 'days'}`
-  return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[13px] font-semibold ${cls}`}>
-      <Icon className="h-3.5 w-3.5" />{text}
-    </span>
-  )
-}
