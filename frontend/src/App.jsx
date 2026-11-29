@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
+  Pin, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -38,47 +39,93 @@ export default function App() {
   return <Shell />
 }
 
+/** Remembered per browser; storage can be unavailable (private mode), so every access is guarded. */
+function usePinnedSidebar() {
+  const [pinned, setPinned] = useState(() => {
+    try { return localStorage.getItem('poms.sidebar.pinned') !== 'false' } catch { return true }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('poms.sidebar.pinned', String(pinned)) } catch { /* not remembered */ }
+  }, [pinned])
+  return [pinned, setPinned]
+}
+
 function Shell() {
   const { dark, toggle } = useTheme()
   const { can } = useAuth()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false)          // phone / tablet drawer
+  const [pinned, setPinned] = usePinnedSidebar()   // desktop: pinned open, or minimized to icons
+  const [peek, setPeek] = useState(false)          // desktop: minimized rail expanded while hovered
+  const peekTimer = useRef(null)
   const nav = NAV.filter((n) => !n.needs || can[n.needs])
+  const expanded = pinned || peek                   // desktop only; the drawer is always full width
+  const compact = !expanded                         // desktop rail: icons only
+
+  // Ctrl+B (Cmd+B on Mac) minimizes / pins the sidebar.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
+        e.preventDefault(); setPinned((p) => !p); setPeek(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setPinned])
+
+  const enter = () => { if (!pinned) { clearTimeout(peekTimer.current); peekTimer.current = setTimeout(() => setPeek(true), 150) } }
+  const leave = () => { clearTimeout(peekTimer.current); setPeek(false) }
+  const togglePin = () => { setPinned((p) => !p); setPeek(false) }
 
   return (
-    <div className="min-h-screen lg:pl-64">
+    <div className={`min-h-screen transition-[padding] duration-200 ${pinned ? 'lg:pl-64' : 'lg:pl-[72px]'}`}>
       {/* Sidebar: brand navy */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-indigo-950 text-slate-300 transition-transform print:hidden lg:translate-x-0 ${
+        onMouseEnter={enter}
+        onMouseLeave={leave}
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-indigo-950 text-slate-300 transition-[transform,width] duration-200 print:hidden lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        } ${expanded ? 'lg:w-64' : 'lg:w-[72px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-slate-950/50' : ''}`}
       >
-        <div className="flex h-16 items-center gap-2 border-b border-white/10 px-5">
-          <BrandMark subtitle="Workforce · POs · Invoicing" onDark />
+        <div className={`flex h-16 items-center gap-2 border-b border-white/10 ${compact ? 'px-5 lg:justify-center lg:px-0' : 'px-5'}`}>
+          <BrandMark subtitle="Workforce · POs · Invoicing" onDark compact={compact} />
           <button className="ml-auto rounded-lg p-1.5 text-slate-300 hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
             <X className="h-4 w-4" />
           </button>
+          {expanded && (
+            <button onClick={togglePin} className="ml-auto hidden rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:block"
+              title={pinned ? 'Minimize sidebar (Ctrl+B)' : 'Pin sidebar open (Ctrl+B)'} aria-label={pinned ? 'Minimize sidebar' : 'Pin sidebar open'}>
+              {pinned ? <PanelLeftClose className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            </button>
+          )}
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+        <nav className={`flex-1 space-y-1 overflow-y-auto overflow-x-hidden ${compact ? 'p-3 lg:px-3' : 'p-3'}`}>
           {nav.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
-              onClick={() => setOpen(false)}
+              onClick={() => { setOpen(false); setPeek(false) }}
+              title={compact ? label : undefined}
               className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${compact ? 'lg:justify-center lg:px-0' : ''} ${
                   isActive
-                    ? 'border-l-[3px] border-indigo-400 bg-white/10 pl-[9px] text-white'
+                    ? `border-l-[3px] border-indigo-400 bg-white/10 text-white ${compact ? 'pl-[9px] lg:border-l-0 lg:pl-0 lg:ring-1 lg:ring-indigo-400/60' : 'pl-[9px]'}`
                     : 'text-slate-300 hover:bg-white/5 hover:text-white'
                 }`
               }
             >
-              <Icon className="h-[18px] w-[18px]" />
-              {label}
+              <Icon className="h-[18px] w-[18px] shrink-0" />
+              <span className={`truncate ${compact ? 'lg:sr-only' : ''}`}>{label}</span>
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-white/10 p-4 text-xs text-slate-400">
-          <a className="underline hover:text-white" href="/swagger-ui.html" target="_blank" rel="noreferrer">API documentation</a>
+        <div className={`border-t border-white/10 text-xs text-slate-400 ${compact ? 'p-4 lg:px-0 lg:py-3' : 'p-4'}`}>
+          {/* desktop: minimize / expand */}
+          <button onClick={togglePin}
+            className={`mb-3 hidden w-full items-center gap-2 rounded-lg px-2 py-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:flex ${compact ? 'lg:mb-0 lg:justify-center' : ''}`}
+            title={pinned ? 'Minimize sidebar (Ctrl+B)' : 'Expand and pin sidebar (Ctrl+B)'}>
+            {pinned ? <><PanelLeftClose className="h-4 w-4" />Minimize</> : compact ? <PanelLeftOpen className="h-4 w-4" /> : <><Pin className="h-4 w-4" />Keep open</>}
+          </button>
+          <a className={`underline hover:text-white ${compact ? 'lg:hidden' : ''}`} href="/swagger-ui.html" target="_blank" rel="noreferrer">API documentation</a>
         </div>
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" onClick={() => setOpen(false)} />}
@@ -98,7 +145,7 @@ function Shell() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+      <main className="mx-auto max-w-screen-2xl px-4 py-6 sm:px-6 lg:py-8">
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />

@@ -66,41 +66,93 @@ function EmployeeTable() {
         </div>
       </div>
       {rows && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">{shown.length} of {rows.length} people</p>}
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
-          <thead><tr>
-            <th className="th">Employee ID</th><th className="th">Name / title</th><th className="th">Contact</th>
-            <th className="th">PO / line</th><th className="th text-right">Unit price</th><th className="th text-right">Budget</th><th className="th">Hire date</th><th className="th">Last working day</th><th className="th">Status</th>
-            {can.employees && <th className="th" />}
-          </tr></thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {shown.map((e) => (
-              <tr key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                <td className="td font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</td>
-                <td className="td"><p className="font-semibold">{e.fullName}</p><p className="text-xs text-slate-500">{e.role}{e.team ? ` · ${e.team}` : ''}</p></td>
-                <td className="td"><p>{e.email || '—'}</p><p className="text-xs text-slate-500">{e.phone}</p></td>
-                <td className="td">{e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="text-xs text-slate-500">{e.projectName}</p></> : '—'}</td>
-                <td className="td text-right tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'}</td>
-                <td className="td text-right tabular-nums">{e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</td>
-                <td className="td">{fmtDate(e.hireDate)}{e.hireDate > today && e.status === 'HIRED' && <p className="text-xs font-semibold text-sky-600">joins later</p>}</td>
-                <td className="td">{fmtDate(e.lastWorkingDay)}</td>
-                <td className="td"><StatusBadge status={e.status} /></td>
-                {can.employees && (
-                  <td className="td text-right" onClick={(ev) => ev.stopPropagation()}>
-                    {e.status !== 'RESIGNED' && (
-                      <button className="btn-secondary whitespace-nowrap px-2.5 py-1.5 text-xs" onClick={() => setMove(e)} title="Move to another PO from a chosen date">
-                        <ArrowRightLeft className="h-3.5 w-3.5" />{e.currentPoNumber ? 'Re-allocate' : 'Assign PO'}
-                      </button>
-                    )}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
-        {rows && shown.length === 0 && <Empty icon={Users} title="No employees found">Adjust the search, project or status filter.</Empty>}
-      </div>
+      {/* Desktop: fixed-width columns that wrap, so nothing scrolls sideways */}
+      <table className="hidden w-full table-fixed divide-y divide-slate-200 lg:table dark:divide-slate-800">
+        <colgroup>
+          <col className="w-[31%] xl:w-[25%]" />
+          <col className="hidden xl:table-column xl:w-[19%]" />
+          <col className="w-[19%] xl:w-[14%]" />
+          <col className="w-[17%] xl:w-[15%]" />
+          <col className="w-[16%] xl:w-[14%]" />
+          <col className="w-[17%] xl:w-[13%]" />
+        </colgroup>
+        <thead><tr>
+          <th className="th">Employee</th>
+          <th className="th hidden xl:table-cell">Contact</th>
+          <th className="th">PO / project</th>
+          <th className="th whitespace-normal text-right">Price / budget</th>
+          <th className="th whitespace-normal">Hired / LWD</th>
+          <th className="th">Status</th>
+        </tr></thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {shown.map((e) => (
+            <tr key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className="cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <td className="px-4 py-3 text-sm">
+                <p className="break-words font-semibold leading-snug">{e.fullName}</p>
+                <p className="mt-0.5 break-words text-xs text-slate-500">
+                  <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</span> · {e.role}{e.team ? ` · ${e.team}` : ''}
+                </p>
+              </td>
+              <td className="hidden px-4 py-3 text-sm xl:table-cell">
+                <p className="truncate" title={e.email || ''}>{e.email || '—'}</p>
+                <p className="truncate text-xs text-slate-500">{e.phone}</p>
+              </td>
+              <td className="px-4 py-3 text-sm">
+                {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p></> : <span className="text-slate-400">No PO</span>}
+              </td>
+              <td className="px-4 py-3 text-right text-sm tabular-nums">
+                <p>{e.billingRate ? money(e.billingRate, e.currency) : '—'}</p>
+                <p className="text-xs text-slate-500">{e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</p>
+              </td>
+              <td className="px-4 py-3 text-sm">
+                <p className="whitespace-nowrap">{fmtDate(e.hireDate)}</p>
+                {e.hireDate > today && e.status === 'HIRED'
+                  ? <p className="text-xs font-semibold text-sky-600">joins later</p>
+                  : <p className="whitespace-nowrap text-xs text-slate-500">{e.lastWorkingDay ? `LWD ${fmtDate(e.lastWorkingDay)}` : '—'}</p>}
+              </td>
+              <td className="px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={e.status} />
+                  {can.employees && e.status !== 'RESIGNED' && (
+                    <button className="btn-secondary px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}
+                      title={e.currentPoNumber ? 'Re-allocate to another PO from a chosen date' : 'Assign to a PO'} aria-label={`${e.currentPoNumber ? 'Re-allocate' : 'Assign'} ${e.fullName}`}>
+                      <ArrowRightLeft className="h-3.5 w-3.5" /><span className="hidden 2xl:inline">{e.currentPoNumber ? 'Re-allocate' : 'Assign'}</span>
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* Phones and tablets: one card per person */}
+      <ul className="divide-y divide-slate-100 lg:hidden dark:divide-slate-800">
+        {shown.map((e) => (
+          <li key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className="cursor-pointer p-4 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-semibold">{e.fullName}</p>
+                <p className="break-words text-xs text-slate-500"><span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</span> · {e.role}</p>
+              </div>
+              <StatusBadge status={e.status} />
+            </div>
+            <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+              <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : 'No PO'}</dd></div>
+              <div><dt className="text-slate-400">Project</dt><dd className="break-words">{e.projectName || '—'}</dd></div>
+              <div><dt className="text-slate-400">Unit price</dt><dd className="tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'}</dd></div>
+              <div><dt className="text-slate-400">{e.lastWorkingDay ? 'LWD' : 'Hired'}</dt><dd>{fmtDate(e.lastWorkingDay || e.hireDate)}</dd></div>
+            </dl>
+            {can.employees && e.status !== 'RESIGNED' && (
+              <button className="btn-secondary mt-3 px-2.5 py-1.5 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}>
+                <ArrowRightLeft className="h-3.5 w-3.5" />{e.currentPoNumber ? 'Re-allocate' : 'Assign PO'}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
+      {rows && shown.length === 0 && <Empty icon={Users} title="No employees found">Adjust the search, project or status filter.</Empty>}
       <ReallocateModal open={!!move} onClose={() => setMove(null)} onSaved={refresh}
         emp={move && { id: move.id, employeeId: move.employeeId, fullName: move.fullName, hireDate: move.hireDate, positionBudget: move.positionBudget }}
         current={move?.currentPoNumber ? { poNumber: move.currentPoNumber, projectName: move.projectName, lineNumber: move.currentLineNumber,
@@ -139,28 +191,36 @@ function VacancyTable() {
           </button>
         ))}
       </div>
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+      <div>
+        <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
+          <colgroup>
+            <col className="w-[28%]" /><col className="w-[24%]" /><col className="w-[14%]" /><col className="hidden w-[20%] md:table-column" /><col className="w-[14%] md:w-[14%]" />
+          </colgroup>
           <thead><tr>
-            <th className="th">#</th><th className="th">Role</th><th className="th">PO / line</th><th className="th text-right">Rate / mo</th>
-            <th className="th">Vacated by</th><th className="th">Available from</th><th className="th">Filled by</th><th className="th">Status</th><th className="th" />
+            <th className="th">Role</th><th className="th">PO / project</th><th className="th text-right">Rate / budget</th>
+            <th className="th hidden md:table-cell">Replacing / filled by</th><th className="th">Status</th>
           </tr></thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {rows?.map((v) => (
-              <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                <td className="td font-mono text-xs">#{v.id}</td>
-                <td className="td"><p className="font-semibold">{v.role}</p>{v.notes && <p className="max-w-xs whitespace-normal text-xs text-slate-500">{v.notes}</p>}</td>
-                <td className="td"><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="text-xs text-slate-500">{v.projectName} · {v.lineDescription}</p></td>
-                <td className="td text-right tabular-nums">{money(v.monthlyRate, v.currency)}{v.positionBudget != null && <p className="text-xs text-slate-500">budget {money(v.positionBudget, v.currency)}</p>}</td>
-                <td className="td">{v.vacatedByEmployeeId ? <><p className="font-mono text-xs">{v.vacatedByEmployeeId}</p><p className="text-xs text-slate-500">{v.vacatedByName}</p></> : '—'}</td>
-                <td className="td">{fmtDate(v.availableFrom)}</td>
-                <td className="td">{v.filledByEmployeeId ? <><p className="font-mono text-xs">{v.filledByEmployeeId}</p><p className="text-xs text-slate-500">{v.filledByName} · {fmtDate(v.filledAt)}</p></> : '—'}</td>
-                <td className="td"><StatusBadge status={v.status} /></td>
-                <td className="td text-right">
+              <tr key={v.id} className="align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <td className="px-4 py-3 text-sm">
+                  <p className="break-words font-semibold">{v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
+                  {v.notes && <p className="break-words text-xs text-slate-500">{v.notes}</p>}
+                </td>
+                <td className="px-4 py-3 text-sm"><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="break-words text-xs text-slate-500">{v.projectName} · {v.lineDescription}</p></td>
+                <td className="px-4 py-3 text-right text-sm tabular-nums">{money(v.monthlyRate, v.currency)}{v.positionBudget != null && <p className="text-xs text-slate-500">{money(v.positionBudget, v.currency)}</p>}</td>
+                <td className="hidden px-4 py-3 text-sm md:table-cell">
+                  {v.vacatedByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Replacing</span> {v.vacatedByName} <span className="font-mono text-slate-400">{v.vacatedByEmployeeId}</span></p>}
+                  {v.availableFrom && <p className="text-xs text-slate-500">from {fmtDate(v.availableFrom)}</p>}
+                  {v.filledByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Filled by</span> {v.filledByName} · {fmtDate(v.filledAt)}</p>}
+                  {!v.vacatedByEmployeeId && !v.availableFrom && !v.filledByEmployeeId && <span className="text-slate-400">—</span>}
+                </td>
+                <td className="px-4 py-3 text-sm">
+                  <StatusBadge status={v.status} />
                   {v.status === 'OPEN' && (can.employees || can.pos) && (
-                    <div className="flex justify-end gap-2">
-                      {can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
-                      {can.pos && <button onClick={() => cancel(v)} className="btn-secondary px-2.5 py-1.5 text-xs"><Ban className="h-3.5 w-3.5" />Cancel</button>}
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
+                      {can.pos && <button onClick={() => cancel(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
                     </div>
                   )}
                 </td>
