@@ -110,3 +110,56 @@
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
 }
+
+/* ===================================================================== brand intro + sign-in motion */
+@layer components {
+  .intro-root { transition: opacity 0.8s cubic-bezier(0.4, 0, 0.2, 1), transform 0.8s cubic-bezier(0.4, 0, 0.2, 1), filter 0.8s ease; }
+  .intro-leave { opacity: 0; transform: scale(1.04); filter: blur(6px); pointer-events: none; }
+
+  /* the logo emerges from darkness: blur, scale and light come up together */
+  .intro-logo { opacity: 0; transform: scale(0.9); filter: blur(14px) brightness(0.4);
+    animation: intro-logo-in 1.4s cubic-bezier(0.22, 1, 0.36, 1) 3s forwards; }
+  .intro-logo::before { content: ''; position: absolute; inset: -30%; border-radius: 9999px; z-index: -1;
+    background: radial-gradient(circle, rgba(0, 180, 216, 0.28), rgba(14, 165, 233, 0.08) 45%, transparent 70%);
+    animation: intro-halo 4s ease-in-out 3.2s infinite; }
+  /* feather the square image into the night so only the mark and its own light remain */
+  .intro-logo-img, .intro-sweep, .logo-feather {
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 48%, transparent 71%);
+            mask-image: radial-gradient(circle at 50% 50%, #000 48%, transparent 71%); }
+  .intro-sweep { position: absolute; inset: 0; overflow: hidden; pointer-events: none; mix-blend-mode: screen; }
+  .intro-sweep::after { content: ''; position: absolute; top: -20%; bottom: -20%; width: 38%; left: -60%;
+    transform: skewX(-18deg);
+    background: linear-gradient(90deg, transparent, rgba(165, 243, 252, 0.08) 30%, rgba(224, 252, 255, 0.55) 50%, rgba(165, 243, 252, 0.08) 70%, transparent);
+    animation: intro-sweep 1.3s cubic-bezier(0.45, 0, 0.2, 1) 4.15s forwards; }
+  .intro-letter { display: inline-block; opacity: 0; transform: translateY(8px); filter: blur(6px);
+    animation: intro-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .intro-rule { transform: scaleX(0); opacity: 0; animation: intro-rule 1s cubic-bezier(0.22, 1, 0.36, 1) 4.2s forwards; }
+  .intro-tagline { opacity: 0; transform: translateY(6px); animation: intro-rise 1s cubic-bezier(0.22, 1, 0.36, 1) 4.35s forwards; }
+  .intro-motto { opacity: 0; animation: intro-fade 1.2s ease 4.85s forwards; }
+
+  /* sign-in: layered entrance after the intro (or straight away) */
+  .login-stage .login-bg { animation: intro-fade 1.4s ease both; }
+  .login-stage .login-card { animation: login-card-in 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both; }
+  .login-stage .login-item { animation: login-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .login-halo { animation: intro-halo 5s ease-in-out infinite; }
+
+  /* flowing light streaks behind the sign-in card */
+  .streak { stroke-dasharray: 0.16 0.84; animation: streak-flow 9s linear infinite; }
+  .streak-slow { animation-duration: 14s; }
+}
+
+@keyframes intro-logo-in { to { opacity: 1; transform: scale(1); filter: blur(0) brightness(1); } }
+@keyframes intro-halo { 0%, 100% { opacity: 0.75; transform: scale(1); } 50% { opacity: 1; transform: scale(1.05); } }
+@keyframes intro-sweep { to { left: 125%; } }
+@keyframes intro-rise { to { opacity: 1; transform: none; filter: none; } }
+@keyframes intro-rule { to { opacity: 1; transform: scaleX(1); } }
+@keyframes intro-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes login-rise { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes login-card-in { from { opacity: 0; transform: translateY(14px) scale(0.965); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes streak-flow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: -1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-logo, .intro-letter, .intro-rule, .intro-tagline, .intro-motto, .login-stage .login-card, .login-stage .login-item, .login-stage .login-bg {
+    animation-duration: 0.2s !important; animation-delay: 0s !important; }
+  .streak, .login-halo, .intro-logo::before, .intro-sweep::after { animation: none !important; }
+}
