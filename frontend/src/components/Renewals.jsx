@@ -1,25 +1,29 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Search, CalendarClock, RefreshCw, UserX, FileDown, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react'
+import { Search, CalendarClock, RefreshCw, UserX, FileDown, CheckCircle2, XCircle, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate } from '../format'
+import { fmtDate, todayIso } from '../format'
 import { Empty, Field, Modal, Spinner } from './ui'
 
-const WINDOWS = [
-  { days: 30, label: '30 days' },
-  { days: 60, label: '60 days' },
-  { days: 90, label: '90 days' },
-  { days: 180, label: '6 months' },
-  { days: 3660, label: 'All' },
-]
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const ym = (y, m) => `${y}-${String(m).padStart(2, '0')}`
+const monthLabel = (s) => (s ? `${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : '')
 
 /** "Upcoming renewals" tab: who is due, select people, renew / not renewed in bulk, SPOC renewal list PDF. */
 export default function Renewals() {
-  const { version, refresh } = useSystem()
+  const { version, refresh, date } = useSystem()
   const { can } = useAuth()
   const toast = useToast()
-  const [days, setDays] = useState(60)
+
+  const thisMonth = (date?.today || todayIso()).slice(0, 7)
+  const [month, setMonth] = useState(null)        // yyyy-MM; null = this month
+  const shownMonth = month || thisMonth
+  const year = Number(shownMonth.slice(0, 4)), mon = Number(shownMonth.slice(5, 7))
+  const step = (n) => { const d = new Date(Date.UTC(year, mon - 1 + n, 1)); setMonth(ym(d.getUTCFullYear(), d.getUTCMonth() + 1)); setSelected(new Set()) }
+  const pick = (y, m) => { setMonth(ym(y, m)); setSelected(new Set()) }
+  const thisYear = Number(thisMonth.slice(0, 4))
+  const years = Array.from({ length: 7 }, (_, i) => thisYear - 2 + i)
   const [view, setView] = useState('CONTRACT')   // CONTRACT = contracts ending, PO = POs ending
   const [filling, setFilling] = useState(false)
   const [data, setData] = useState(null)
@@ -32,8 +36,8 @@ export default function Renewals() {
 
   useEffect(() => {
     setData(null)
-    api.get('/api/employees/renewals' + qs({ days, type: view })).then(setData).catch(() => setData({ rows: [], withoutDate: 0 }))
-  }, [days, view, version])
+    api.get('/api/employees/renewals' + qs({ month: shownMonth, type: view })).then(setData).catch(() => setData({ rows: [], withoutDate: 0 }))
+  }, [shownMonth, view, version])
   const isPo = view === 'PO'
 
   const fillDates = async () => {
@@ -71,7 +75,7 @@ export default function Renewals() {
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   const overdue = rows.filter((r) => r.daysLeft < 0).length
-  const within30 = rows.filter((r) => r.daysLeft >= 0 && r.daysLeft <= 30).length
+  const upcoming = rows.length - overdue
 
   const done = (title, res) => {
     setDialog(null)
@@ -94,13 +98,29 @@ export default function Renewals() {
           ))}
         </div>
         <p className="text-xs text-slate-500">{isPo
-          ? 'People whose PO ends in this period: extend the PO, move them to another PO, or end their contract.'
-          : 'Contracts ending in this period, by contract end date (one year from joining, renewed yearly).'}</p>
+          ? 'People whose PO ends in the chosen month: extend the PO, move them to another PO, or end their contract.'
+          : 'Contracts ending in the chosen month, by contract end date (one year from joining, renewed yearly).'}</p>
+      </div>
+      <div className="card flex flex-wrap items-center gap-2 p-3">
+        <CalendarClock className="h-4 w-4 text-slate-400" />
+        <span className="text-sm font-semibold">Due in</span>
+        <button className="btn-ghost px-2 py-1" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></button>
+        <select className="input w-36 py-1.5" value={mon} onChange={(e) => pick(year, Number(e.target.value))} aria-label="Month">
+          {MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
+        </select>
+        <select className="input w-24 py-1.5" value={year} onChange={(e) => pick(Number(e.target.value), mon)} aria-label="Year">
+          {(years.includes(year) ? years : [...years, year].sort()).map((y) => <option key={y} value={y}>{y}</option>)}
+        </select>
+        <button className="btn-ghost px-2 py-1" onClick={() => step(1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></button>
+        {shownMonth !== thisMonth && <button className="btn-secondary px-2.5 py-1 text-xs" onClick={() => { setMonth(null); setSelected(new Set()) }}>This month</button>}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label={isPo ? 'Overdue (PO already ended)' : 'Overdue (contract already ended)'} value={overdue} tone={overdue ? 'text-rose-600' : ''} />
-        <Stat label="Due in the next 30 days" value={within30} tone={within30 ? 'text-amber-600' : ''} />
-        <Stat label="Due in the selected window" value={rows.length} />
+        <Stat label={`Due in ${monthLabel(shownMonth)}`} value={rows.length} tone={rows.length ? 'text-amber-600' : ''}
+          sub={rows.length ? `${upcoming} still ahead · ${overdue} already passed` : null} />
+        <Stat label={`${isPo ? 'Contracts' : 'POs'} ending in ${monthLabel(shownMonth)}`} value={isPo ? (data?.contractCount ?? 0) : (data?.poCount ?? 0)}
+          sub={`See the ${isPo ? 'Contracts ending' : 'POs ending'} view`} />
+        <Stat label={isPo ? 'Overdue from earlier months (PO ended)' : 'Overdue from earlier months (contract ended)'} value={data?.overdueEarlier ?? 0}
+          tone={data?.overdueEarlier ? 'text-rose-600' : ''} sub="Still working, not renewed yet" />
       </div>
 
       <div className="card overflow-hidden">
@@ -115,21 +135,13 @@ export default function Renewals() {
           <select className="input xl:w-44" value={spoc} onChange={(e) => setSpoc(e.target.value)} aria-label="SPOC">
             <option value="">All SPOCs</option>{spocs.map((p) => <option key={p}>{p}</option>)}
           </select>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Due within">
-            {WINDOWS.map((w) => (
-              <button key={w.days} onClick={() => setDays(w.days)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${days === w.days ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
-                {w.label}
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* selection bar */}
         <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-2.5 text-sm dark:border-slate-800 md:flex-row md:items-center md:justify-between">
           <p className="text-xs text-slate-500">
             {chosen.length ? <><b className="text-slate-800 dark:text-slate-100">{chosen.length} selected</b> · </> : null}
-            {shown.length} of {rows.length} people due {days >= 3660 ? '(any date)' : `within ${WINDOWS.find((w) => w.days === days)?.label}`}, overdue included
+            {shown.length} of {rows.length} people due in {monthLabel(shownMonth)}
             {chosen.length > 0 && <button className="ml-2 text-indigo-600 hover:underline" onClick={() => setSelected(new Set())}>Clear selection</button>}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -158,7 +170,7 @@ export default function Renewals() {
         )}
 
         {!data ? <div className="flex justify-center p-10"><Spinner /></div> : shown.length === 0 ? (
-          <Empty icon={CalendarClock} title="No renewals due">{isPo ? 'No POs end in this window.' : 'No contracts end in this window.'} Try a longer period.</Empty>
+          <Empty icon={CalendarClock} title="No renewals due">{isPo ? 'No POs end in ' : 'No contracts end in '}{monthLabel(shownMonth)}. Try another month.</Empty>
         ) : (
           <>
             <table className="hidden w-full table-fixed divide-y divide-slate-200 xl:table dark:divide-slate-800">
@@ -241,11 +253,12 @@ export default function Renewals() {
   )
 }
 
-function Stat({ label, value, tone = '' }) {
+function Stat({ label, value, tone = '', sub }) {
   return (
     <div className="card p-4">
       <p className="text-xs font-medium text-slate-500">{label}</p>
       <p className={`mt-1 text-2xl font-bold tabular-nums ${tone}`}>{value}</p>
+      {sub && <p className="mt-0.5 text-xs text-slate-500">{sub}</p>}
     </div>
   )
 }

@@ -15,9 +15,9 @@ public final class RenewalDtos {
                              LocalDate poEndDate, LocalDate contractEndDate, LocalDate dueDate, String dueSource, long daysLeft,
                              String spocName, String spocEmail) {}
 
-    /** rows: due within the window (overdue included). withoutDate: active people with no contract end date. Counts: both views. */
-    public record RenewalList(LocalDate asOf, int days, String type, List<RenewalRow> rows, int withoutDate,
-                              int contractCount, int poCount) {}
+    /** rows: due in the month (yyyy-MM). withoutDate: active people with no contract end date. Counts: both views for that month. */
+    public record RenewalList(LocalDate asOf, String month, String type, List<RenewalRow> rows, int withoutDate,
+                              int contractCount, int poCount, int overdueEarlier) {}
 
     public record FillResult(int filled) {}
 

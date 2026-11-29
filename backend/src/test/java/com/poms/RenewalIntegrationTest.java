@@ -69,6 +69,17 @@ class RenewalIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
+    private static String month(LocalDate d) { return java.time.YearMonth.from(d).toString(); }
+
+    /** Every row of one view across many months (the list shows one month at a time). */
+    private List<JsonNode> allRows(String type) throws Exception {
+        List<JsonNode> out = new ArrayList<>();
+        LocalDate today = clock.today();
+        for (int i = -12; i <= 48; i++)
+            for (JsonNode r : fetch("/api/employees/renewals?type=" + type + "&month=" + month(today.plusMonths(i))).get("rows")) out.add(r);
+        return out;
+    }
+
     private JsonNode rowFor(JsonNode list, long id) {
         for (JsonNode r : list.get("rows")) if (r.get("id").asLong() == id) return r;
         return null;
@@ -78,10 +89,10 @@ class RenewalIntegrationTest {
     void renewTerminateAndPdf() throws Exception {
         LocalDate today = clock.today();
         // POs view: people whose PO ends, listed by the PO end date
-        JsonNode all = fetch("/api/employees/renewals?days=3660&type=PO");
-        assertThat(all.get("type").asText()).isEqualTo("PO");
+        assertThat(fetch("/api/employees/renewals?type=PO").get("type").asText()).isEqualTo("PO");
+        assertThat(fetch("/api/employees/renewals").get("month").asText()).isEqualTo(month(today));
         List<JsonNode> onPo = new ArrayList<>();
-        for (JsonNode r : all.get("rows")) {
+        for (JsonNode r : allRows("PO")) {
             assertThat(r.get("dueSource").asText()).isEqualTo("PO_END");
             assertThat(r.get("dueDate").asText()).isEqualTo(r.get("poEndDate").asText());
             onPo.add(r);
@@ -94,19 +105,26 @@ class RenewalIntegrationTest {
         pre.setContractEndDate(today.plusDays(200));
         employees.save(pre);
         send("/api/employees/renewals/fill-contract-dates", Map.of());
-        assertThat(fetch("/api/employees/renewals?days=3660").get("withoutDate").asInt()).isZero();
+        assertThat(fetch("/api/employees/renewals").get("withoutDate").asInt()).isZero();
         assertThat(employees.findById(c).orElseThrow().getContractEndDate()).isEqualTo(today.plusDays(200));
         Employee eb0 = employees.findById(b).orElseThrow();
         assertThat(eb0.getContractEndDate()).isEqualTo(com.poms.service.EmployeeService.defaultContractEnd(eb0.getHireDate(), today));
         // Contracts view lists by contract end date only
-        for (JsonNode r : fetch("/api/employees/renewals?days=3660").get("rows"))
+        for (JsonNode r : allRows("CONTRACT"))
             assertThat(r.get("dueDate").asText()).isEqualTo(r.get("contractEndDate").asText());
+        // a contract that ended before the chosen month is counted as overdue, not listed in it
+        pre.setContractEndDate(today.minusDays(40));
+        employees.save(pre);
+        JsonNode thisMonth = fetch("/api/employees/renewals?month=" + month(today));
+        assertThat(thisMonth.get("overdueEarlier").asInt()).isGreaterThanOrEqualTo(1);
+        assertThat(rowFor(thisMonth, c)).isNull();
+        assertThat(rowFor(fetch("/api/employees/renewals?month=" + month(today.minusDays(40))), c)).isNotNull();
 
         // A: contract ends in 10 days -> in the 30-day list, from the contract date
         Employee ea = employees.findById(a).orElseThrow();
         ea.setContractEndDate(today.plusDays(10));
         employees.save(ea);
-        JsonNode soon = rowFor(fetch("/api/employees/renewals?days=30"), a);
+        JsonNode soon = rowFor(fetch("/api/employees/renewals?month=" + month(today.plusDays(10))), a);
         assertThat(soon).isNotNull();
         assertThat(soon.get("dueSource").asText()).isEqualTo("CONTRACT");
         assertThat(soon.get("daysLeft").asLong()).isEqualTo(10);
@@ -115,7 +133,7 @@ class RenewalIntegrationTest {
         JsonNode renewed = send("/api/employees/renewals/renew", Map.of("employeeIds", List.of(a), "months", 12));
         assertThat(renewed.get("succeeded").asInt()).isEqualTo(1);
         assertThat(employees.findById(a).orElseThrow().getContractEndDate()).isEqualTo(today.plusDays(10).plusMonths(12));
-        assertThat(rowFor(fetch("/api/employees/renewals?days=30"), a)).isNull();
+        assertThat(rowFor(fetch("/api/employees/renewals?month=" + month(today.plusDays(10))), a)).isNull();
 
         // B not renewed, position kept -> open vacancy; C not renewed, position closed -> no vacancy
         LocalDate lwd = today.plusDays(5);
@@ -135,7 +153,7 @@ class RenewalIntegrationTest {
         assertThat(eb.getLastWorkingDay()).isEqualTo(lwd);
         assertThat(eb.getResignationReason()).isNotBlank();
         // people leaving are no longer up for renewal, and renewing them is refused per row
-        assertThat(rowFor(fetch("/api/employees/renewals?days=3660"), b)).isNull();
+        assertThat(allRows("CONTRACT").stream().noneMatch(r -> r.get("id").asLong() == b)).isTrue();
         JsonNode refused = send("/api/employees/renewals/renew", Map.of("employeeIds", List.of(b, a), "newEndDate", today.plusYears(3).toString()));
         assertThat(refused.get("succeeded").asInt()).isEqualTo(1);
         assertThat(refused.get("failed").asInt()).isEqualTo(1);

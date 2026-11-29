@@ -23,9 +23,10 @@ public class RenewalController {
     public RenewalController(RenewalService service) { this.service = service; }
 
     @GetMapping
-    @Operation(summary = "Contracts (type=CONTRACT) or POs (type=PO) ending within the next N days, overdue included")
-    public RenewalList list(@RequestParam(defaultValue = "60") int days, @RequestParam(defaultValue = "CONTRACT") String type) {
-        return service.list(days, type);
+    @Operation(summary = "Contracts (type=CONTRACT) or POs (type=PO) ending in a month (month=yyyy-MM, default this month)")
+    public RenewalList list(@RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM") java.time.YearMonth month,
+                            @RequestParam(defaultValue = "CONTRACT") String type) {
+        return service.list(month, type);
     }
 
     @PostMapping("/fill-contract-dates")
