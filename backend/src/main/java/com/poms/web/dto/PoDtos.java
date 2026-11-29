@@ -22,7 +22,7 @@ public final class PoDtos {
             @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
             @NotBlank(message = "Description is required") String description,
             @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
-            @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
+            @NotNull(message = "Headcount is required") @DecimalMin(value = "0", inclusive = false, message = "Headcount must be more than 0") BigDecimal headcount,
             /* ignored: the budget is always monthlyRate x headcount x PO months */
             @PositiveOrZero BigDecimal allocatedAmount) {}
 
@@ -59,7 +59,7 @@ public final class PoDtos {
             @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
             @NotBlank(message = "Description is required") String description,
             @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
-            @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
+            @NotNull(message = "Headcount is required") @DecimalMin(value = "0", inclusive = false, message = "Headcount must be more than 0") BigDecimal headcount,
             /* ignored: the budget is always line rate x headcount x PO months */
             @PositiveOrZero BigDecimal allocatedAmount,
             boolean applyRateToCurrent,
@@ -76,7 +76,7 @@ public final class PoDtos {
 
     public record StatusRequest(@NotBlank String status) {}
 
-    public record LineItemDto(Long id, String lineNumber, String description, BigDecimal monthlyRate, int headcount,
+    public record LineItemDto(Long id, String lineNumber, String description, BigDecimal monthlyRate, BigDecimal headcount,
                               BigDecimal allocatedAmount, long activeCount, long openVacancies, long availableSlots) {}
 
     public record PurchaseOrderDto(Long id, String poNumber, Long projectId, String projectName, LocalDate startDate,

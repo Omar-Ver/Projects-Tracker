@@ -64,3 +64,18 @@ export function compactNumber(v) {
 export function plainAmount(v) {
   return new Intl.NumberFormat(defaults.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v ?? 0))
 }
+
+/** Headcount can be fractional (PO Qty ÷ months): show up to 2 decimals, no trailing zeros (2.333333 -> "2.33", 3 -> "3"). */
+export function fmtHc(v) {
+  return String(Math.round(Number(v ?? 0) * 100) / 100)
+}
+
+/** Billable units = headcount × months (= PO Qty), rounded to 3 decimals like the server. */
+export function lineUnits(headcount, months) {
+  return Math.round(Number(headcount || 0) * months * 1000) / 1000
+}
+
+/** Line budget = rate × headcount × PO months (same rounding as the server). */
+export function lineBudgetOf(rate, headcount, months) {
+  return Number(rate || 0) * lineUnits(headcount, months)
+}

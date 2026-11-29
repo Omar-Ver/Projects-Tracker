@@ -18,13 +18,13 @@ public class PoLineItem {
     private String description;
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal monthlyRate;
-    @Column(nullable = false)
-    private int headcount;
+    @Column(nullable = false, precision = 12, scale = 6)
+    private BigDecimal headcount;
     @Column(nullable = false, precision = 16, scale = 2)
     private BigDecimal allocatedAmount;
 
     protected PoLineItem() {}
-    public PoLineItem(String lineNumber, String description, BigDecimal monthlyRate, int headcount, BigDecimal allocatedAmount) {
+    public PoLineItem(String lineNumber, String description, BigDecimal monthlyRate, BigDecimal headcount, BigDecimal allocatedAmount) {
         this.lineNumber = lineNumber; this.description = description; this.monthlyRate = monthlyRate;
         this.headcount = headcount; this.allocatedAmount = allocatedAmount;
     }
@@ -38,8 +38,8 @@ public class PoLineItem {
     public void setDescription(String description) { this.description = description; }
     public BigDecimal getMonthlyRate() { return monthlyRate; }
     public void setMonthlyRate(BigDecimal monthlyRate) { this.monthlyRate = monthlyRate; }
-    public int getHeadcount() { return headcount; }
-    public void setHeadcount(int headcount) { this.headcount = headcount; }
+    public BigDecimal getHeadcount() { return headcount; }
+    public void setHeadcount(BigDecimal headcount) { this.headcount = headcount; }
     public BigDecimal getAllocatedAmount() { return allocatedAmount; }
     public void setAllocatedAmount(BigDecimal allocatedAmount) { this.allocatedAmount = allocatedAmount; }
 }

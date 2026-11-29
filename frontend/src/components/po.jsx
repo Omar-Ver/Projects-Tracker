@@ -2,10 +2,10 @@
 // and edit projects, POs and line items. Used by the Dashboard and the Purchase Orders page.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
-import { money, fmtDate, defaultCurrency, plainAmount } from '../format'
+import { money, fmtDate, defaultCurrency, plainAmount, fmtHc, lineUnits, lineBudgetOf } from '../format'
 import { ConfirmDialog, Field, IconButton, Modal, ProgressBar, StatusBadge, Toggle } from './ui'
 import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
@@ -22,6 +22,30 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const [openLines, setOpenLines] = useState(() => new Set()) // lines showing "Who used this line"
   const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const [sort, setSort] = useState({ key: 'line', dir: 'asc' }) // line | rate | util | remaining
+  const sortBy = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: key === 'line' ? 'asc' : 'desc' }))
+  const sortedLines = useMemo(() => {
+    const val = {
+      line: (li) => li.lineNumber,
+      rate: (li) => Number(li.monthlyRate),
+      util: (li) => Number(li.metrics.utilizationPct),
+      remaining: (li) => Number(li.metrics.remaining),
+    }[sort.key]
+    const cmp = sort.key === 'line'
+      ? (a, b) => String(val(a)).localeCompare(String(val(b)), undefined, { numeric: true })
+      : (a, b) => val(a) - val(b)
+    return [...po.lineItems].sort((a, b) => (sort.dir === 'asc' ? cmp(a, b) : cmp(b, a)))
+  }, [po.lineItems, sort])
+  const SortTh = ({ k, children, sub, className = '' }) => (
+    <th className={`th whitespace-normal ${className}`} aria-sort={sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" onClick={() => sortBy(k)} title="Sort lines"
+        className={`inline-flex items-center gap-1 uppercase hover:text-slate-900 dark:hover:text-slate-100 ${sort.key === k ? 'text-indigo-600 dark:text-indigo-400' : ''}`}>
+        {children}
+        {sort.key === k ? (sort.dir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+      </button>
+      {sub && <span className="block font-normal normal-case">{sub}</span>}
+    </th>
+  )
   const expanded = open || expandAll
   const m = po.metrics
   const closed = po.status === 'CLOSED'
@@ -92,14 +116,14 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
               <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[17%]" /><col className="w-[15%]" /><col />
             </colgroup>
             <thead className="bg-slate-50 dark:bg-slate-800/40"><tr>
-              <th className="th whitespace-normal">Line item</th>
-              <th className="th whitespace-normal text-right">Rate / mo <span className="font-normal normal-case">({po.currency})</span></th>
-              <th className="th whitespace-normal">Utilization</th>
-              <th className="th whitespace-normal text-right">Remaining</th>
+              <SortTh k="line">Line item</SortTh>
+              <SortTh k="rate" className="text-right" sub={`(${po.currency})`}>Rate / mo</SortTh>
+              <SortTh k="util">Utilization</SortTh>
+              <SortTh k="remaining" className="text-right">Remaining</SortTh>
               <th className="th whitespace-normal">Assigned / vacancies</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {po.lineItems.map((li) => (
+              {sortedLines.map((li) => (
                 <Fragment key={li.lineItemId}>
                 <tr className="group align-top">
                   <td className="px-4 py-3 text-sm">
@@ -107,7 +131,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                     <p className="text-xs leading-snug text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300" title={li.description}>{li.description}</p>
                     <div className="mt-1 flex items-center gap-2">
                       <p className="flex-1 text-xs text-slate-500">
-                        <span className="tabular-nums">{li.headcount - li.availableSlots}/{li.headcount}</span> slots used
+                        <span className="tabular-nums">{Math.ceil(Number(li.headcount)) - li.availableSlots}/{fmtHc(li.headcount)}</span> slots used
                         {li.availableSlots > 0 && <span className="text-emerald-600 dark:text-emerald-400"> · {li.availableSlots} free</span>}
                       </p>
                       {can.pos && (() => {
@@ -278,7 +302,7 @@ function LineRates({ li }) {
     <>
       <p>{plainAmount(li.monthlyRate)}</p>
       <p className="text-[11px] text-slate-500" title="Line subtotal per month = line rate × headcount (independent of what each person is billed)">
-        subtotal {plainAmount(Number(li.monthlyRate) * li.headcount)}/mo{li.headcount > 1 ? ` (${li.headcount} ×)` : ''}
+        subtotal {plainAmount(Number(li.monthlyRate) * Number(li.headcount))}/mo{Number(li.headcount) !== 1 ? ` (${fmtHc(li.headcount)} ×)` : ''}
       </p>
       {varies && (
         <div className="mt-1 text-[11px] leading-snug text-amber-700 dark:text-amber-400" title="People on this line are billed at different rates">
@@ -464,18 +488,28 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
         <Field label="Line number" required error={errors.lineNumber}><input className={`input ${errors.lineNumber ? 'input-error' : ''}`} value={f.lineNumber} onChange={set('lineNumber')} /></Field>
         <Field label="Role / description" required error={errors.description}><input className="input" value={f.description} onChange={set('description')} /></Field>
         <Field label={`Monthly rate (${po.currency})`} required error={errors.monthlyRate}><input type="number" min="0" className="input" value={f.monthlyRate} onChange={set('monthlyRate')} /></Field>
-        <Field label="Headcount (slots)" required error={errors.headcount} hint={editing ? `${taken} slot(s) currently taken` : ''}>
-          <input type="number" min={Math.max(1, taken)} className={`input ${errors.headcount ? 'input-error' : ''}`} value={f.headcount} onChange={set('headcount')} />
+        <Field label={`PO Qty (units over ${poMonthsOf(po)} months)`} hint="Optional: fills the headcount as Qty ÷ PO months">
+          <input type="number" min="0" step="any" className="input" placeholder="e.g. 21"
+            value={f.qty ?? lineUnits(f.headcount, poMonthsOf(po))}
+            onChange={(e) => {
+              const q = e.target.value
+              setF({ ...f, qty: q, headcount: q === '' ? '' : String(Number((Number(q) / poMonthsOf(po)).toFixed(6))) })
+            }} />
+        </Field>
+        <Field label="Headcount (decimals allowed)" required error={errors.headcount}
+          hint={`${Math.ceil(Number(f.headcount || 0))} people slot(s)${editing ? ` · ${taken} currently taken` : ''}`}>
+          <input type="number" min="0" step="any" className={`input ${errors.headcount ? 'input-error' : ''}`} value={f.headcount}
+            onChange={(e) => setF({ ...f, headcount: e.target.value, qty: undefined })} />
         </Field>
         <div className="rounded-xl bg-slate-50 p-3 text-sm sm:col-span-2 dark:bg-slate-800/50">
           <p className="label">Line subtotal (calculated)</p>
           <p className="tabular-nums">
             <b>{plainAmount(Number(f.monthlyRate || 0) * Number(f.headcount || 0))}</b>/mo
-            <span className="text-slate-500"> = {plainAmount(Number(f.monthlyRate || 0))} × {Number(f.headcount || 0)} headcount</span>
+            <span className="text-slate-500"> = {plainAmount(Number(f.monthlyRate || 0))} × {fmtHc(f.headcount)} headcount</span>
           </p>
           <p className="tabular-nums">
-            <b>{plainAmount(Number(f.monthlyRate || 0) * Number(f.headcount || 0) * poMonthsOf(po))}</b> {po.currency} budget
-            <span className="text-slate-500"> = × {poMonthsOf(po)} PO months</span>
+            <b>{plainAmount(lineBudgetOf(f.monthlyRate, f.headcount, poMonthsOf(po)))}</b> {po.currency} budget
+            <span className="text-slate-500"> = rate × {lineUnits(f.headcount, poMonthsOf(po))} units ({fmtHc(f.headcount)} × {poMonthsOf(po)} PO months)</span>
           </p>
           <p className="mt-1 text-xs text-slate-500">Set by the line rate and headcount. People on the line may be billed less; that doesn't change the subtotal.</p>
         </div>
@@ -513,7 +547,7 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
   }, [form.startDate, form.endDate])
 
   const setLine = (i, k, v) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)))
-  const total = lines.reduce((s, l) => s + Number(l.monthlyRate || 0) * Number(l.headcount || 0) * months, 0)
+  const total = lines.reduce((s, l) => s + lineBudgetOf(l.monthlyRate, l.headcount, months), 0)
 
   const submit = async () => {
     setSaving(true)
@@ -567,18 +601,22 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
           {lines.map((l, i) => (
             <div key={i} className="grid grid-cols-12 gap-2">
               <input className="input col-span-2" placeholder="Line #" value={l.lineNumber} onChange={(e) => setLine(i, 'lineNumber', e.target.value)} />
-              <input className="input col-span-4" placeholder="Role / description" value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} />
+              <input className="input col-span-3" placeholder="Role / description" value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} />
               <input className="input col-span-2" type="number" min="0" placeholder="Rate/mo" value={l.monthlyRate} onChange={(e) => setLine(i, 'monthlyRate', e.target.value)} />
-              <input className="input col-span-1" type="number" min="1" title="Headcount" value={l.headcount} onChange={(e) => setLine(i, 'headcount', e.target.value)} />
+              <input className="input col-span-1 px-2" type="number" min="0" step="any" placeholder="Qty" title={months ? `PO Qty (units): headcount = Qty ÷ ${months} months` : 'PO Qty (set the PO dates first)'}
+                disabled={!months} value={l.qty ?? (months ? lineUnits(l.headcount, months) : '')}
+                onChange={(e) => { const q = e.target.value; setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: q, headcount: q === '' ? '' : String(Number((Number(q) / months).toFixed(6))) } : x))) }} />
+              <input className="input col-span-1 px-2" type="number" min="0" step="any" title="Headcount (decimals allowed)" value={l.headcount}
+                onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, headcount: e.target.value, qty: undefined } : x)))} />
               <div className="col-span-2 flex flex-col justify-center text-right text-xs tabular-nums text-slate-500" title="Rate × headcount × PO months">
-                <span className="font-semibold text-slate-700 dark:text-slate-200">{plainAmount(Number(l.monthlyRate || 0) * Number(l.headcount || 0) * months)}</span>
+                <span className="font-semibold text-slate-700 dark:text-slate-200">{plainAmount(lineBudgetOf(l.monthlyRate, l.headcount, months))}</span>
                 <span>budget</span>
               </div>
               <button className="btn-ghost col-span-1 px-0" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Remove line"><Trash2 className="h-4 w-4" /></button>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-xs text-slate-500">Each line's budget is its monthly rate × headcount × PO months; the PO value is the sum of the lines.</p>
+        <p className="mt-2 text-xs text-slate-500">Each line's budget is its monthly rate × headcount × PO months; the PO value is the sum of the lines. Enter the PO Qty (units) to set headcount = Qty ÷ PO months (decimals allowed).</p>
       </div>
     </Modal>
   )

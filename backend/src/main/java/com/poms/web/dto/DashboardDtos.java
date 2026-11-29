@@ -30,7 +30,7 @@ public final class DashboardDtos {
                            LocalDate from, LocalDate to, BigDecimal monthlyRate, BigDecimal utilized, BigDecimal forecast,
                            double shareOfUtilizedPct) {}
 
-    public record LineRow(Long lineItemId, String lineNumber, String description, BigDecimal monthlyRate, int headcount,
+    public record LineRow(Long lineItemId, String lineNumber, String description, BigDecimal monthlyRate, BigDecimal headcount,
                           long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies,
                           List<LineUser> users) {}
 

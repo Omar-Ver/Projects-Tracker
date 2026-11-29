@@ -183,6 +183,25 @@ class LineRateIntegrationTest {
     }
 
     @Test
+    void fractionalHeadcountFromPoQty() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        // 9-month PO; PO line Qty 21 units at 52,452.70 -> headcount 21 / 9 = 2.333333, budget = PO line subtotal 1,101,506.70
+        JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-QTY-1", "projectId", projectId,
+                "startDate", "2026-09-01", "endDate", "2027-05-31",
+                "lineItems", List.of(Map.of("lineNumber", "2", "description", "BE_ESHOP_JR", "monthlyRate", 52452.70, "headcount", 2.333333))), 201);
+        JsonNode line = po.get("lineItems").get(0);
+        assertThat(line.get("headcount").decimalValue()).isEqualByComparingTo("2.333333");
+        assertThat(line.get("allocatedAmount").decimalValue()).isEqualByComparingTo("1101506.70");
+        assertThat(line.get("availableSlots").asLong()).isEqualTo(3);   // 2.33 people -> 3 slots
+        // editing to another decimal recalculates the budget
+        send(put("/api/purchase-orders/" + po.get("id").asLong() + "/line-items/" + line.get("id").asLong()),
+                Map.of("lineNumber", "2", "description", "BE_ESHOP_JR", "monthlyRate", 52452.70, "headcount", 0.5), 200);
+        JsonNode after = fetch("/api/purchase-orders/" + po.get("id").asLong()).get("lineItems").get(0);
+        assertThat(after.get("allocatedAmount").decimalValue()).isEqualByComparingTo("236037.15");   // 52,452.70 x 4.5 units
+        assertThat(after.get("availableSlots").asLong()).isEqualTo(1);
+    }
+
+    @Test
     void newPoDefaultsToEgp() throws Exception {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode created = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-EGP-1", "projectId", projectId,

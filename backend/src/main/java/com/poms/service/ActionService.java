@@ -33,7 +33,7 @@ public class ActionService {
      * reason: LINE_CANT_COVER_NEXT_MONTH (red) or LINE_RUNNING_OUT (next month covered, the month after isn't).
      */
     public record LineAlert(String reason, Long poId, String poNumber, String projectName, String spocName, Long lineItemId,
-                            String lineNumber, String description, String currency, BigDecimal lineRate, int headcount,
+                            String lineNumber, String description, String currency, BigDecimal lineRate, BigDecimal headcount,
                             BigDecimal budget, BigDecimal billedThroughThisMonth, BigDecimal leftAfterThisMonth,
                             String nextMonth, BigDecimal nextMonthNeed, BigDecimal shortfall, BigDecimal monthlyBilling,
                             double monthsCovered, List<String> people) {}

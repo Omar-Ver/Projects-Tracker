@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money, plainAmount } from '../format'
+import { fmtDate, money, plainAmount, fmtHc } from '../format'
 import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
 
@@ -193,7 +193,7 @@ function LineAlerts({ lines, onClose }) {
                     <span className="break-all text-xs text-slate-500">{l.description}</span>
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    {l.projectName}{l.spocName ? ` · SPOC ${l.spocName}` : ''} · line rate {plainAmount(l.lineRate)} × {l.headcount}
+                    {l.projectName}{l.spocName ? ` · SPOC ${l.spocName}` : ''} · line rate {plainAmount(l.lineRate)} × {fmtHc(l.headcount)}
                   </p>
                   <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
                     <div><dt className="text-slate-400">Line budget</dt><dd className="font-medium tabular-nums">{plainAmount(l.budget)}</dd></div>

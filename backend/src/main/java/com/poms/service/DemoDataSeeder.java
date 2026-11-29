@@ -125,7 +125,7 @@ public class DemoDataSeeder implements CommandLineRunner {
 
     private PoLineItem line(PurchaseOrder po, String no, String desc, int rate, int headcount) {
         long months = java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(po.getStartDate()), YearMonth.from(po.getEndDate())) + 1;
-        PoLineItem li = new PoLineItem(no, desc, BigDecimal.valueOf(rate), headcount, BigDecimal.valueOf((long) rate * headcount * months));
+        PoLineItem li = new PoLineItem(no, desc, BigDecimal.valueOf(rate), BigDecimal.valueOf(headcount), BigDecimal.valueOf((long) rate * headcount * months));
         po.addLineItem(li);
         return li;
     }

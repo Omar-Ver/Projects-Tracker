@@ -405,7 +405,7 @@ public class ExcelImportService {
                 LinePlan l = e.getValue();
                 if (!l.po().equals(p.poNumber())) continue;
                 BigDecimal allocated = l.rate().multiply(BigDecimal.valueOf(l.headcount() * months)).setScale(2, RoundingMode.HALF_UP);
-                PoLineItem li = new PoLineItem(trim(l.lineNo(), 20), l.description(), l.rate(), l.headcount(), allocated);
+                PoLineItem li = new PoLineItem(trim(l.lineNo(), 20), l.description(), l.rate(), BigDecimal.valueOf(l.headcount()), allocated);
                 po.addLineItem(li);
                 lineByKey.put(e.getKey(), li);
             }

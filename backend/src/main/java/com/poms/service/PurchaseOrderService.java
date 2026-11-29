@@ -68,7 +68,7 @@ public class PurchaseOrderService {
 
     public static long available(PoLineItem li, Map<Long, SlotUsage> usage) {
         SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
-        return Math.max(0, li.getHeadcount() - u.occupied());
+        return Math.max(0, slots(li.getHeadcount()) - u.occupied());
     }
 
     // ------------------------------------------------------------------ projects
@@ -237,19 +237,19 @@ public class PurchaseOrderService {
         if (po.getLineItems().stream().anyMatch(l -> !l.getId().equals(lineId) && l.getLineNumber().equalsIgnoreCase(number)))
             throw ApiException.conflict("Duplicate line number.", Map.of("lineNumber", "Line " + number + " already exists on this PO."));
         SlotUsage u = slotUsage().getOrDefault(lineId, new SlotUsage(0, 0, 0));
-        if (req.headcount() < u.occupied())
+        if (slots(req.headcount()) < u.occupied())
             throw ApiException.rule("Headcount too low.", Map.of("headcount",
                     u.occupied() + " slot(s) are taken (employees and open vacancies), so headcount can't go below that."));
         List<String> changes = new ArrayList<>();
         boolean rateChanged = li.getMonthlyRate().compareTo(req.monthlyRate()) != 0;
         if (rateChanged) changes.add("rate " + li.getMonthlyRate() + " → " + req.monthlyRate());
-        if (li.getHeadcount() != req.headcount()) changes.add("headcount " + li.getHeadcount() + " → " + req.headcount());
+        if (li.getHeadcount().compareTo(req.headcount()) != 0) changes.add("headcount " + hc(li.getHeadcount()) + " → " + hc(req.headcount()));
         BigDecimal budget = lineBudget(req.monthlyRate(), req.headcount(), poMonths(po));
         if (li.getAllocatedAmount().compareTo(budget) != 0) changes.add("budget " + li.getAllocatedAmount() + " → " + budget + " (rate × headcount × " + poMonths(po) + " months)");
         li.setLineNumber(number);
         li.setDescription(req.description().trim());
         li.setMonthlyRate(req.monthlyRate());
-        li.setHeadcount(req.headcount());
+        li.setHeadcount(req.headcount().setScale(6, java.math.RoundingMode.HALF_UP));
         li.setAllocatedAmount(budget);
         if (rateChanged && req.applyRateToCurrent()) {
             List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
@@ -417,8 +417,23 @@ public class PurchaseOrderService {
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
     /** Line budget (its share of the PO value / subtotal) = line monthly rate x headcount x PO months. */
-    static BigDecimal lineBudget(BigDecimal rate, int headcount, long months) {
-        return rate.multiply(BigDecimal.valueOf((long) headcount * months)).setScale(2, java.math.RoundingMode.HALF_UP);
+    static BigDecimal lineBudget(BigDecimal rate, BigDecimal headcount, long months) {
+        return rate.multiply(units(headcount, months)).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    /** Billable units on a line = headcount x months (= the PO Qty). Rounded to 3 decimals so a headcount typed as
+     *  Qty / months (e.g. 21 / 9 = 2.333333) gives back exactly the PO Qty (21) and the PO line subtotal. */
+    static BigDecimal units(BigDecimal headcount, long months) {
+        return headcount.multiply(BigDecimal.valueOf(months)).setScale(3, java.math.RoundingMode.HALF_UP);
+    }
+
+    /** People slots on a line: a fractional headcount still needs a whole person (2.33 -> 3 slots). */
+    public static long slots(BigDecimal headcount) {
+        return headcount.setScale(0, java.math.RoundingMode.CEILING).longValueExact();
+    }
+
+    static String hc(BigDecimal headcount) {
+        return headcount.setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     static long poMonths(PurchaseOrder po) {
@@ -427,7 +442,7 @@ public class PurchaseOrderService {
 
     private static PoLineItem newLine(LineItemRequest li, long months) {
         BigDecimal allocated = lineBudget(li.monthlyRate(), li.headcount(), months);
-        return new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount(), allocated);
+        return new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount().setScale(6, java.math.RoundingMode.HALF_UP), allocated);
     }
 
     /** Projects (other than the PO's own) whose people or vacancies are on each PO: poId -> (projectId -> name). */
