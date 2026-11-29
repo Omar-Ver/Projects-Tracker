@@ -166,11 +166,24 @@ function VacancyTable() {
   const { can } = useAuth()
   const toast = useToast()
   const [status, setStatus] = useState('OPEN')
+  const [q, setQ] = useState('')
+  const [project, setProject] = useState('')
+  const dq = useDebounced(q, 200)
   const [rows, setRows] = useState(null)
 
   useEffect(() => {
     api.get('/api/vacancies' + qs({ status })).then(setRows).catch(() => setRows([]))
   }, [status, version])
+
+  const projects = useMemo(() => [...new Set((rows || []).map((v) => v.projectName).filter(Boolean))].sort(), [rows])
+  // Same idea as the employee search: role, recruiting notes, PO, line, project, who it replaces or who filled it, #id
+  const shown = useMemo(() => {
+    const needle = dq.trim().toLowerCase()
+    return (rows || []).filter((v) => (!project || v.projectName === project) && (!needle || [
+      v.role, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
+      v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, `#${v.id}`, String(v.id),
+    ].some((x) => x && String(x).toLowerCase().includes(needle))))
+  }, [rows, dq, project])
 
   const cancel = async (v) => {
     if (!window.confirm(`Cancel vacancy #${v.id} on ${v.poNumber} line ${v.lineNumber}? The slot will be released.`)) return
@@ -183,31 +196,41 @@ function VacancyTable() {
 
   return (
     <div className="card overflow-hidden">
-      <div className="flex gap-1.5 border-b border-slate-200 p-4 dark:border-slate-800">
-        {['OPEN', 'FILLED', 'CANCELLED', ''].map((s) => (
-          <button key={s || 'all'} onClick={() => setStatus(s)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
-            {s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
-          </button>
-        ))}
+      <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input className="input pl-9" placeholder="Search by role, PO, line, project, notes, or who it replaces…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vacancies" />
+        </div>
+        <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+          <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+        </select>
+        <div className="flex gap-1.5">
+          {['OPEN', 'FILLED', 'CANCELLED', ''].map((s) => (
+            <button key={s || 'all'} onClick={() => setStatus(s)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
+              {s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
+            </button>
+          ))}
+        </div>
       </div>
+      {rows && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">{shown.length} of {rows.length} vacancies</p>}
       <div>
         <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
           <colgroup>
-            <col className="w-[28%]" /><col className="w-[24%]" /><col className="w-[14%]" /><col className="hidden w-[20%] md:table-column" /><col className="w-[14%] md:w-[14%]" />
+            <col className="w-[30%] md:w-[26%]" /><col className="w-[28%] md:w-[24%]" /><col className="w-[20%] md:w-[16%]" /><col className="hidden md:table-column md:w-[18%]" /><col className="w-[22%] md:w-[16%]" />
           </colgroup>
           <thead><tr>
-            <th className="th">Role</th><th className="th">PO / project</th><th className="th text-right">Rate / budget</th>
-            <th className="th hidden md:table-cell">Replacing / filled by</th><th className="th">Status</th>
+            <th className="th whitespace-normal">Role</th><th className="th whitespace-normal">PO / project</th><th className="th whitespace-normal text-right">Rate / budget</th>
+            <th className="th hidden whitespace-normal md:table-cell">Replacing / filled by</th><th className="th whitespace-normal">Status</th>
           </tr></thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {rows?.map((v) => (
+            {shown.map((v) => (
               <tr key={v.id} className="align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
                 <td className="px-4 py-3 text-sm">
                   <p className="break-words font-semibold">{v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
                   {v.notes && <p className="break-words text-xs text-slate-500">{v.notes}</p>}
                 </td>
-                <td className="px-4 py-3 text-sm"><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="break-words text-xs text-slate-500">{v.projectName} · {v.lineDescription}</p></td>
+                <td className="px-4 py-3 text-sm"><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.projectName} · {v.lineDescription}</p></td>
                 <td className="px-4 py-3 text-right text-sm tabular-nums">{money(v.monthlyRate, v.currency)}{v.positionBudget != null && <p className="text-xs text-slate-500">{money(v.positionBudget, v.currency)}</p>}</td>
                 <td className="hidden px-4 py-3 text-sm md:table-cell">
                   {v.vacatedByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Replacing</span> {v.vacatedByName} <span className="font-mono text-slate-400">{v.vacatedByEmployeeId}</span></p>}
@@ -229,7 +252,7 @@ function VacancyTable() {
           </tbody>
         </table>
         {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
-        {rows && rows.length === 0 && <Empty icon={Briefcase} title="No vacancies">Vacancies are created when a departing employee needs a replacement.</Empty>}
+        {rows && shown.length === 0 && <Empty icon={Briefcase} title={rows.length ? "No matching vacancies" : "No vacancies"}>{rows.length ? "Change the search, project or status filter." : "Vacancies are created when a departing employee needs a replacement."}</Empty>}
       </div>
     </div>
   )
