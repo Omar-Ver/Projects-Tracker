@@ -23,7 +23,7 @@ public final class PoDtos {
             @NotBlank(message = "Description is required") String description,
             @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
             @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
-            /* optional: defaults to monthlyRate x headcount x PO duration in months */
+            /* ignored: the budget is always monthlyRate x headcount x PO months */
             @PositiveOrZero BigDecimal allocatedAmount) {}
 
     public record PurchaseOrderRequest(
@@ -60,7 +60,8 @@ public final class PoDtos {
             @NotBlank(message = "Description is required") String description,
             @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
             @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
-            @NotNull(message = "Budget is required") @PositiveOrZero BigDecimal allocatedAmount,
+            /* ignored: the budget is always line rate x headcount x PO months */
+            @PositiveOrZero BigDecimal allocatedAmount,
             boolean applyRateToCurrent,
             /* with applyRateToCurrent: the date the new rate starts for current people (empty = correct their whole period) */
             java.time.LocalDate applyRateFrom) {}

@@ -306,14 +306,15 @@ public class ExcelImportService {
             List<Row> list = e.getValue();
             if (list.isEmpty()) continue;
             Row first = list.get(0);
-            BigDecimal rate = mostFrequentNumber(list.stream().map(r -> r.price).filter(Objects::nonNull).toList());
+            // the line item price = the highest unit price on the line (some people may be billed less)
+            BigDecimal rate = list.stream().map(r -> r.price).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
             if (rate == null) {
                 rate = BigDecimal.ZERO;
                 warnings.add(new ImportWarning(first.n, "PO " + first.po + " line " + first.lineNo + " has no unit price - set to 0."));
             }
             if (list.stream().map(r -> r.price).filter(Objects::nonNull).distinct().count() > 1)
-                warnings.add(new ImportWarning(first.n, "PO " + first.po + " line " + first.lineNo + " has different unit prices - line rate "
-                        + rate.toPlainString() + "; each person keeps their own price."));
+                warnings.add(new ImportWarning(first.n, "PO " + first.po + " line " + first.lineNo + " has different unit prices - line rate (and budget) use the highest, "
+                        + rate.toPlainString() + "; each person is billed at their own price."));
             String desc = list.stream().map(r -> r.lineItem).filter(Objects::nonNull).findFirst()
                     .orElse(Objects.requireNonNullElse(first.title, "Line " + first.lineNo));
             // match "Replacing" to a leaver on the same line

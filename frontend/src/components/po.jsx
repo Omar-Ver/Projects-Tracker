@@ -277,6 +277,9 @@ function LineRates({ li }) {
   return (
     <>
       <p>{plainAmount(li.monthlyRate)}</p>
+      <p className="text-[11px] text-slate-500" title="Line subtotal per month = line rate × headcount (independent of what each person is billed)">
+        subtotal {plainAmount(Number(li.monthlyRate) * li.headcount)}/mo{li.headcount > 1 ? ` (${li.headcount} ×)` : ''}
+      </p>
       {varies && (
         <div className="mt-1 text-[11px] leading-snug text-amber-700 dark:text-amber-400" title="People on this line are billed at different rates">
           {groups.map(([rate, n]) => <p key={rate} className="whitespace-nowrap">{n} × {plainAmount(rate)}</p>)}
@@ -464,10 +467,18 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
         <Field label="Headcount (slots)" required error={errors.headcount} hint={editing ? `${taken} slot(s) currently taken` : ''}>
           <input type="number" min={Math.max(1, taken)} className={`input ${errors.headcount ? 'input-error' : ''}`} value={f.headcount} onChange={set('headcount')} />
         </Field>
-        <Field label={`Budget (${po.currency})`} required={editing} error={errors.allocatedAmount} className="sm:col-span-2"
-          hint={editing ? 'Total amount allocated to this line.' : 'Leave empty to use rate × headcount × PO months.'}>
-          <input type="number" min="0" className="input" value={f.allocatedAmount ?? ''} onChange={set('allocatedAmount')} />
-        </Field>
+        <div className="rounded-xl bg-slate-50 p-3 text-sm sm:col-span-2 dark:bg-slate-800/50">
+          <p className="label">Line subtotal (calculated)</p>
+          <p className="tabular-nums">
+            <b>{plainAmount(Number(f.monthlyRate || 0) * Number(f.headcount || 0))}</b>/mo
+            <span className="text-slate-500"> = {plainAmount(Number(f.monthlyRate || 0))} × {Number(f.headcount || 0)} headcount</span>
+          </p>
+          <p className="tabular-nums">
+            <b>{plainAmount(Number(f.monthlyRate || 0) * Number(f.headcount || 0) * poMonthsOf(po))}</b> {po.currency} budget
+            <span className="text-slate-500"> = × {poMonthsOf(po)} PO months</span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500">Set by the line rate and headcount. People on the line may be billed less; that doesn't change the subtotal.</p>
+        </div>
       </div>
       {rateChanged && (
         <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
@@ -502,7 +513,7 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
   }, [form.startDate, form.endDate])
 
   const setLine = (i, k, v) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)))
-  const total = lines.reduce((s, l) => s + (Number(l.allocatedAmount) || Number(l.monthlyRate || 0) * Number(l.headcount || 0) * months), 0)
+  const total = lines.reduce((s, l) => s + Number(l.monthlyRate || 0) * Number(l.headcount || 0) * months, 0)
 
   const submit = async () => {
     setSaving(true)
@@ -559,12 +570,15 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
               <input className="input col-span-4" placeholder="Role / description" value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} />
               <input className="input col-span-2" type="number" min="0" placeholder="Rate/mo" value={l.monthlyRate} onChange={(e) => setLine(i, 'monthlyRate', e.target.value)} />
               <input className="input col-span-1" type="number" min="1" title="Headcount" value={l.headcount} onChange={(e) => setLine(i, 'headcount', e.target.value)} />
-              <input className="input col-span-2" type="number" min="0" placeholder={`Budget (auto ${money(Number(l.monthlyRate || 0) * Number(l.headcount || 0) * months, form.currency, true)})`} value={l.allocatedAmount} onChange={(e) => setLine(i, 'allocatedAmount', e.target.value)} />
+              <div className="col-span-2 flex flex-col justify-center text-right text-xs tabular-nums text-slate-500" title="Rate × headcount × PO months">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">{plainAmount(Number(l.monthlyRate || 0) * Number(l.headcount || 0) * months)}</span>
+                <span>budget</span>
+              </div>
               <button className="btn-ghost col-span-1 px-0" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label="Remove line"><Trash2 className="h-4 w-4" /></button>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-xs text-slate-500">Leave budget empty to default to rate × headcount × PO months.</p>
+        <p className="mt-2 text-xs text-slate-500">Each line's budget is its monthly rate × headcount × PO months; the PO value is the sum of the lines.</p>
       </div>
     </Modal>
   )
@@ -595,4 +609,12 @@ function SpocFields({ name, email, errors, onChange }) {
       </Field>
     </>
   )
+}
+
+/** Number of calendar months a PO spans (first to last month, inclusive) - the budget multiplier. */
+export function poMonthsOf(po) {
+  if (!po?.startDate || !po?.endDate) return 1
+  const [sy, sm] = po.startDate.split('-').map(Number)
+  const [ey, em] = po.endDate.split('-').map(Number)
+  return Math.max(1, (ey - sy) * 12 + (em - sm) + 1)
 }

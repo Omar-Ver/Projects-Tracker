@@ -194,6 +194,13 @@ public class PurchaseOrderService {
         po.setProject(project);
         po.setStartDate(req.startDate());
         po.setEndDate(req.endDate());
+        long months = poMonths(po);
+        boolean budgetsChanged = false;
+        for (PoLineItem li : po.getLineItems()) {
+            BigDecimal b = lineBudget(li.getMonthlyRate(), li.getHeadcount(), months);
+            if (li.getAllocatedAmount().compareTo(b) != 0) { li.setAllocatedAmount(b); budgetsChanged = true; }
+        }
+        if (budgetsChanged) changes.add("line budgets recalculated for " + months + " months");
         po.setCurrency(currency);
         orders.flush();
         audit.record("PO_UPDATED", "PurchaseOrder", id, number, changes.isEmpty() ? "no changes" : String.join("; ", changes));
@@ -237,12 +244,13 @@ public class PurchaseOrderService {
         boolean rateChanged = li.getMonthlyRate().compareTo(req.monthlyRate()) != 0;
         if (rateChanged) changes.add("rate " + li.getMonthlyRate() + " → " + req.monthlyRate());
         if (li.getHeadcount() != req.headcount()) changes.add("headcount " + li.getHeadcount() + " → " + req.headcount());
-        if (li.getAllocatedAmount().compareTo(req.allocatedAmount()) != 0) changes.add("budget " + li.getAllocatedAmount() + " → " + req.allocatedAmount());
+        BigDecimal budget = lineBudget(req.monthlyRate(), req.headcount(), poMonths(po));
+        if (li.getAllocatedAmount().compareTo(budget) != 0) changes.add("budget " + li.getAllocatedAmount() + " → " + budget + " (rate × headcount × " + poMonths(po) + " months)");
         li.setLineNumber(number);
         li.setDescription(req.description().trim());
         li.setMonthlyRate(req.monthlyRate());
         li.setHeadcount(req.headcount());
-        li.setAllocatedAmount(req.allocatedAmount());
+        li.setAllocatedAmount(budget);
         if (rateChanged && req.applyRateToCurrent()) {
             List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
             current.forEach(a -> changeRate(a, req.monthlyRate(), req.applyRateFrom()));
@@ -408,9 +416,17 @@ public class PurchaseOrderService {
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
+    /** Line budget (its share of the PO value / subtotal) = line monthly rate x headcount x PO months. */
+    static BigDecimal lineBudget(BigDecimal rate, int headcount, long months) {
+        return rate.multiply(BigDecimal.valueOf((long) headcount * months)).setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    static long poMonths(PurchaseOrder po) {
+        return Math.max(1, ChronoUnit.MONTHS.between(po.getStartDate().withDayOfMonth(1), po.getEndDate().withDayOfMonth(1)) + 1);
+    }
+
     private static PoLineItem newLine(LineItemRequest li, long months) {
-        BigDecimal allocated = li.allocatedAmount() != null ? li.allocatedAmount()
-                : li.monthlyRate().multiply(BigDecimal.valueOf((long) li.headcount() * months));
+        BigDecimal allocated = lineBudget(li.monthlyRate(), li.headcount(), months);
         return new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount(), allocated);
     }
 

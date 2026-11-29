@@ -127,6 +127,27 @@ class LineRateIntegrationTest {
     }
 
     @Test
+    void lineBudgetIsRateTimesHeadcountTimesMonths() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-BUDGET-1", "projectId", projectId,
+                "startDate", "2026-01-01", "endDate", "2026-07-31",
+                "lineItems", List.of(Map.of("lineNumber", "2", "description", "SharePoint dev", "monthlyRate", 95880.43, "headcount", 3,
+                        "allocatedAmount", 1))), 201);   // a typed budget is ignored
+        JsonNode line = po.get("lineItems").get(0);
+        assertThat(line.get("allocatedAmount").decimalValue()).isEqualByComparingTo("2013489.03");   // 95,880.43 x 3 x 7
+        // the line price is really 100,050: budget follows the rate, whatever was in the request
+        JsonNode edited = send(put("/api/purchase-orders/" + po.get("id").asLong() + "/line-items/" + line.get("id").asLong()),
+                Map.of("lineNumber", "2", "description", "SharePoint dev", "monthlyRate", 100050, "headcount", 3,
+                        "allocatedAmount", 2013489.03, "applyRateToCurrent", false), 200);
+        assertThat(edited.get("lineItems").get(0).get("allocatedAmount").decimalValue()).isEqualByComparingTo("2101050.00"); // 100,050 x 3 x 7
+        assertThat(edited.get("totalValue").decimalValue()).isEqualByComparingTo("2101050.00");
+        // PO dates change -> budgets follow the new number of months
+        JsonNode longer = send(put("/api/purchase-orders/" + po.get("id").asLong()), Map.of("poNumber", "PO-BUDGET-1", "projectId", projectId,
+                "startDate", "2026-01-01", "endDate", "2026-12-31", "currency", "EGP"), 200);
+        assertThat(longer.get("totalValue").decimalValue()).isEqualByComparingTo("3601800.00");   // 100,050 x 3 x 12
+    }
+
+    @Test
     void newPoDefaultsToEgp() throws Exception {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode created = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-EGP-1", "projectId", projectId,
