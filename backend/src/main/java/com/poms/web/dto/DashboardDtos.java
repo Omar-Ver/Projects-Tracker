@@ -32,7 +32,7 @@ public final class DashboardDtos {
 
     public record LineRow(Long lineItemId, String lineNumber, String description, BigDecimal monthlyRate, BigDecimal headcount,
                           long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies,
-                          List<LineUser> users) {}
+                          List<LineUser> users, BigDecimal positionBudget) {}
 
     public record PoRow(Long poId, String poNumber, Long projectId, String projectName, String status, String currency,
                         LocalDate startDate, LocalDate endDate, Metrics metrics, List<LineRow> lineItems, String spocName) {}

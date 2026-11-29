@@ -158,6 +158,7 @@ public class EmployeeService {
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
         if (e.getPositionBudget() == null && vacancy != null) e.setPositionBudget(vacancy.getPositionBudget());
+        if (e.getPositionBudget() == null) e.setPositionBudget(lineItem.getPositionBudget());   // default from the line
         e.setStatus(EmployeeStatus.HIRED);
         employees.saveAndFlush(e);
 

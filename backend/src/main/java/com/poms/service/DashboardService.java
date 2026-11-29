@@ -148,7 +148,7 @@ public class DashboardService {
         BigDecimal committed = utilized.add(forecast);
         Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, vs.size());
         return new LineRow(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
-                PurchaseOrderService.available(li, usage), m, chips, vacancyChips, users);
+                PurchaseOrderService.available(li, usage), m, chips, vacancyChips, users, li.getPositionBudget());
     }
 
     // ------------------------------------------------------------------ filtering

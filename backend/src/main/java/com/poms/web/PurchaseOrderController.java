@@ -2,6 +2,7 @@ package com.poms.web;
 
 import com.poms.service.DashboardService;
 import com.poms.service.PurchaseOrderService;
+import com.poms.service.PoFileParserService;
 import com.poms.web.dto.DashboardDtos.DashboardFilter;
 import com.poms.web.dto.DashboardDtos.DashboardResponse;
 import com.poms.web.dto.PoDtos.*;
@@ -20,9 +21,10 @@ public class PurchaseOrderController {
 
     private final PurchaseOrderService service;
     private final DashboardService dashboard;
+    private final PoFileParserService parser;
 
-    public PurchaseOrderController(PurchaseOrderService service, DashboardService dashboard) {
-        this.service = service; this.dashboard = dashboard;
+    public PurchaseOrderController(PurchaseOrderService service, DashboardService dashboard, PoFileParserService parser) {
+        this.service = service; this.dashboard = dashboard; this.parser = parser;
     }
 
     @GetMapping("/dashboard")
@@ -79,6 +81,19 @@ public class PurchaseOrderController {
     @Operation(summary = "Change one person's monthly rate on a line (whole period, or from a date)")
     public PurchaseOrderDto assignmentRate(@PathVariable Long id, @PathVariable Long assignmentId, @Valid @RequestBody AssignmentRateRequest req) {
         return service.changeAssignmentRate(id, assignmentId, req);
+    }
+
+    @PutMapping("/purchase-orders/{id}/line-items/{lineId}/position-budget")
+    @Operation(summary = "Set a line's position budget")
+    public PurchaseOrderDto linePositionBudget(@PathVariable Long id, @PathVariable Long lineId, @Valid @RequestBody PositionBudgetRequest req) {
+        return service.setLinePositionBudget(id, lineId, req.positionBudget());
+    }
+
+    @PostMapping(value = "/purchase-orders/parse-file", consumes = "multipart/form-data")
+    @Operation(summary = "Read a PO file (Ariba .htm/.pdf, Excel/CSV) into New PO form fields; nothing is saved")
+    public PoFileParserService.ParsedPo parseFile(@RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+                                                  @RequestParam(value = "instructions", required = false) String instructions) {
+        return parser.parse(file, instructions);
     }
 
     @PutMapping("/purchase-orders/{id}/assignments/{assignmentId}/start-date")

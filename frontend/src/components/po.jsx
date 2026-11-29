@@ -2,7 +2,7 @@
 // and edit projects, POs and line items. Used by the Dashboard and the Purchase Orders page.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, FileUp, AlertTriangle } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { money, fmtDate, defaultCurrency, plainAmount, fmtHc, lineUnits, lineBudgetOf } from '../format'
@@ -20,6 +20,9 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [confirm, setConfirm] = useState(null) // {kind:'po'} | {kind:'line', line} | {kind:'status'}
   const [busy, setBusy] = useState(false)
   const [actionsOpen, setActionsOpen] = useState(false)
+  const [budgetLine, setBudgetLine] = useState(null) // line id whose position budget is being set
+  const [budgetAll, setBudgetAll] = useState(false)
+  const needBudget = po.lineItems.filter((li) => li.positionBudget == null)
   const [openLines, setOpenLines] = useState(() => new Set()) // lines showing "Who used this line"
   const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [sort, setSort] = useState({ key: 'line', dir: 'asc' }) // line | rate | util | remaining
@@ -82,6 +85,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
             <p className="font-semibold">{po.poNumber} <StatusBadge status={po.status} className="ml-1" /></p>
             <p className="text-xs text-slate-500">{po.projectName} · {fmtDate(po.startDate)} → {fmtDate(po.endDate)}</p>
             {po.spocName && <p className="text-xs text-slate-500">SPOC: <span className="font-medium text-slate-700 dark:text-slate-200">{po.spocName}</span></p>}
+            {needBudget.length > 0 && <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3 w-3" />{needBudget.length === po.lineItems.length && needBudget.length > 1 ? 'All' : needBudget.length} line{needBudget.length === 1 ? '' : 's'} need{needBudget.length === 1 ? 's' : ''} a position budget</p>}
           </div>
         </div>
         <div className="ml-auto grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-5">
@@ -98,6 +102,9 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           {can.pos && <>
             <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" />Edit PO</button>
             <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setLineModal({})}><Plus className="h-3.5 w-3.5" />Add line</button>
+            <button className={`px-2.5 py-1.5 text-xs ${needBudget.length ? 'btn-secondary text-amber-700 dark:text-amber-300' : 'btn-secondary'}`} onClick={() => setBudgetAll(true)}>
+              {needBudget.length ? <AlertTriangle className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}Position budgets{needBudget.length ? ` (${needBudget.length} missing)` : ''}
+            </button>
             <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setConfirm({ kind: 'status' })}>
               {closed ? <><Unlock className="h-3.5 w-3.5" />Reopen PO</> : <><Lock className="h-3.5 w-3.5" />Close PO</>}
             </button>
@@ -145,6 +152,22 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         )
                       })()}
                     </div>
+                    {li.positionBudget == null ? (
+                      can.pos ? (
+                        <button type="button" onClick={() => setBudgetLine(li.lineItemId)}
+                          className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-500/30 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300"
+                          title="This line requires a position budget. Click to add it.">
+                          <AlertTriangle className="h-3 w-3" />Position budget needed · Add
+                        </button>
+                      ) : (
+                        <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3 w-3" />Position budget needed</p>
+                      )
+                    ) : (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Position budget <span className="font-medium tabular-nums text-slate-700 dark:text-slate-200">{plainAmount(li.positionBudget)}</span>
+                        {can.pos && <button type="button" className="ml-1 text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setBudgetLine(li.lineItemId)}>change</button>}
+                      </p>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-right text-sm tabular-nums"><LineRates li={li} /></td>
                   <td className="px-4 py-3 text-sm">
@@ -233,6 +256,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
               : <p>Nobody is on this PO, so nothing else is needed.</p>}
           </>)}
       </ConfirmDialog>
+      {budgetLine && <PositionBudgetsModal po={po} onlyLineId={budgetLine} onClose={() => setBudgetLine(null)} onSaved={onChanged} />}
+      {budgetAll && <PositionBudgetsModal po={po} onClose={() => setBudgetAll(false)} onSaved={onChanged} />}
       {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} poId={po.poId} poNumber={po.poNumber} />}
     </div>
   )
@@ -517,8 +542,8 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
     if (!open) return
     const next = String((Math.max(0, ...po.lineItems.map((l) => Number(l.lineNumber) || 0)) + 10))
     setF(editing
-      ? { lineNumber: line.lineNumber, description: line.description, monthlyRate: line.monthlyRate, headcount: line.headcount, allocatedAmount: line.allocatedAmount, applyRateToCurrent: false }
-      : { lineNumber: next, description: '', monthlyRate: '', headcount: 1, allocatedAmount: '' })
+      ? { lineNumber: line.lineNumber, description: line.description, monthlyRate: line.monthlyRate, headcount: line.headcount, allocatedAmount: line.allocatedAmount, applyRateToCurrent: false, positionBudget: line.positionBudget ?? '' }
+      : { lineNumber: next, description: '', monthlyRate: '', headcount: 1, allocatedAmount: '', positionBudget: '' })
     setErrors({})
   }, [open]) // eslint-disable-line
   if (!open || !f) return null
@@ -530,6 +555,7 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
     const body = {
       lineNumber: f.lineNumber, description: f.description, monthlyRate: Number(f.monthlyRate), headcount: Number(f.headcount),
       allocatedAmount: f.allocatedAmount === '' ? null : Number(f.allocatedAmount),
+      positionBudget: f.positionBudget === '' || f.positionBudget == null ? null : Number(f.positionBudget),
     }
     try {
       if (editing) await api.put(`/api/purchase-orders/${po.id}/line-items/${line.id}`, { ...body, applyRateToCurrent: !!f.applyRateToCurrent, applyRateFrom: f.applyRateToCurrent && f.applyRateFrom ? f.applyRateFrom : null })
@@ -557,6 +583,11 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
           hint={`${Math.ceil(Number(f.headcount || 0))} people slot(s)${editing ? ` · ${taken} currently taken` : ''}`}>
           <input type="number" min="0" step="any" className={`input ${errors.headcount ? 'input-error' : ''}`} value={f.headcount}
             onChange={(e) => setF({ ...f, headcount: e.target.value, qty: undefined })} />
+        </Field>
+        <Field label={`Position budget per position (${po.currency})`} error={errors.positionBudget}
+          hint="What we pay for each position on this line after our margin. New hires on the line get it by default.">
+          <input type="number" min="0" step="0.01" className={`input ${errors.positionBudget ? 'input-error' : ''}`} placeholder="Not set yet"
+            value={f.positionBudget ?? ''} onChange={set('positionBudget')} />
         </Field>
         <div className="rounded-xl bg-slate-50 p-3 text-sm sm:col-span-2 dark:bg-slate-800/50">
           <p className="label">Line subtotal (calculated)</p>
@@ -606,10 +637,50 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
   const setLine = (i, k, v) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)))
   const total = lines.reduce((s, l) => s + lineBudgetOf(l.monthlyRate, l.headcount, months), 0)
 
+  // ---- read a PO file (Ariba .htm/.pdf, Excel/CSV) into the form
+  const [importOpen, setImportOpen] = useState(false)
+  const [file, setFile] = useState(null)
+  const [instructions, setInstructions] = useState('')
+  const [parsing, setParsing] = useState(false)
+  const [parsed, setParsed] = useState(null)
+  const [created, setCreated] = useState(null) // the new PO, for the position-budget step
+  // lines read from a Qty follow the PO period: headcount = Qty ÷ PO months
+  useEffect(() => {
+    if (!months) return
+    setLines((ls) => ls.map((l) => (l.qtyDriven && l.qty !== undefined && l.qty !== '' ? { ...l, headcount: String(Number((Number(l.qty) / months).toFixed(6))) } : l)))
+  }, [months])
+  const readFile = async () => {
+    if (!file) return
+    setParsing(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      if (instructions.trim()) fd.append('instructions', instructions)
+      const r = await api.form('/api/purchase-orders/parse-file', fd)
+      const wanted = (r.projectName || '').toLowerCase()
+      const project = wanted ? projects.find((p) => p.name.toLowerCase() === wanted) || projects.find((p) => p.name.toLowerCase().includes(wanted)) : null
+      setForm((f) => ({
+        ...f,
+        poNumber: r.poNumber ?? f.poNumber, currency: r.currency ?? f.currency,
+        startDate: r.startDate ?? f.startDate, endDate: r.endDate ?? f.endDate,
+        spocName: r.spocName ?? f.spocName, spocEmail: r.spocEmail ?? f.spocEmail,
+        projectId: project ? String(project.id) : f.projectId,
+      }))
+      if (r.lines.length) setLines(r.lines.map((l) => ({
+        lineNumber: l.lineNumber, description: l.description || l.partNumber || '', monthlyRate: l.unitPrice == null ? '' : String(l.unitPrice),
+        headcount: l.headcount == null ? '' : String(l.headcount), allocatedAmount: '',
+        qty: l.qty == null ? undefined : String(l.qty),
+        qtyDriven: l.qty != null && (l.headcount == null || (r.months && Math.abs(Number(l.headcount) - Number(l.qty) / r.months) < 1e-5)),
+      })))
+      setParsed({ ...r, projectMatched: project?.name })
+      toast.success('File read', `${r.lines.length} line(s) found. Check the fields, then create the PO.`)
+    } catch (e) { toast.error('Could not read the file', errorText(e)) } finally { setParsing(false) }
+  }
+
   const submit = async () => {
     setSaving(true)
     try {
-      await api.post('/api/purchase-orders', {
+      const r = await api.post('/api/purchase-orders', {
         ...form,
         projectId: form.projectId ? Number(form.projectId) : null,
         lineItems: lines.map((l) => ({
@@ -620,11 +691,17 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
       toast.success('Purchase order created', `${form.poNumber.toUpperCase()} with ${lines.length} line item(s)`)
       setForm({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: 'EGP', spocName: '', spocEmail: '' })
       setLines([{ ...blankLine(), lineNumber: '10' }]); setErrors({})
-      onCreated(); onClose()
+      setParsed(null); setFile(null); setInstructions(''); setImportOpen(false)
+      onCreated()
+      setCreated(r) // next: position budget per line
     } catch (e) {
       setErrors(e.fieldErrors || {})
       toast.error('Could not create PO', Object.values(e.fieldErrors || {})[0] || e.message)
     } finally { setSaving(false) }
+  }
+
+  if (open && created) {
+    return <PositionBudgetsModal po={created} justCreated onClose={() => { setCreated(null); onClose() }} onSaved={onCreated} />
   }
 
   return (
@@ -634,6 +711,50 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         <button className="btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={saving} onClick={submit}>Create PO</button>
       </>}>
+      <div className="mb-5 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 p-3 dark:border-indigo-500/40 dark:bg-indigo-500/5">
+        <button type="button" className="flex w-full items-center gap-2 text-left text-sm font-semibold text-indigo-700 dark:text-indigo-300" onClick={() => setImportOpen((o) => !o)} aria-expanded={importOpen}>
+          {importOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          <FileUp className="h-4 w-4" />Fill from a PO file
+          <span className="font-normal text-slate-500">Ariba PO (.htm / .pdf) or Excel / CSV line list</span>
+        </button>
+        {importOpen && (
+          <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="PO file" required>
+                <input type="file" className="input py-1.5 text-sm" accept=".htm,.html,.pdf,.xlsx,.xls,.csv,.txt"
+                  onChange={(e) => { setFile(e.target.files?.[0] || null); setParsed(null) }} />
+              </Field>
+              <Field label="Instructions (optional)" hint="One per line. Leave empty to read the file as it is.">
+                <textarea rows={3} className="input font-mono text-xs" value={instructions} onChange={(e) => setInstructions(e.target.value)}
+                  placeholder={'months 9\nstart 2026-04-01\nskip line 5\nproject E-Shop'} />
+              </Field>
+            </div>
+            <details className="text-xs text-slate-600 dark:text-slate-400">
+              <summary className="cursor-pointer font-medium">What instructions can I use?</summary>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                <li><code>months 9</code>: PO period length. Headcount = Qty ÷ months.</li>
+                <li><code>start 2026-04-01</code>, <code>end 2026-12-31</code>: PO dates (also <code>1 Apr 2026</code> or <code>01/04/2026</code>).</li>
+                <li><code>po 1600492771</code>, <code>currency EGP</code>, <code>project E-Shop</code>, <code>spoc Mostafa Hassan</code>, <code>spoc email name@company.com</code></li>
+                <li><code>skip line 5</code>, <code>skip lines 5,7-9</code>, <code>only lines 1-10</code></li>
+                <li><code>description = part</code> (use the Part # / code) or <code>description = description</code> (the line's description text, default)</li>
+                <li><code>headcount = qty</code>: the Qty already is the headcount (don't divide by months).</li>
+              </ul>
+              <p className="mt-1">The file is read on this server; nothing is sent anywhere else. Nothing is saved until you click Create PO.</p>
+            </details>
+            <div className="flex items-center gap-2">
+              <button type="button" className="btn-primary px-3 py-1.5 text-sm" disabled={!file || parsing} onClick={readFile}>{parsing ? 'Reading…' : 'Read file'}</button>
+              {parsed && <span className="text-xs text-emerald-700 dark:text-emerald-400">Read {parsed.fileName} ({parsed.format}): {parsed.lines.length} line(s){parsed.total != null ? `, PO total ${plainAmount(parsed.total)} ${parsed.currency || ''}` : ''}</span>}
+            </div>
+            {parsed && (parsed.applied.length > 0 || parsed.warnings.length > 0 || parsed.projectName) && (
+              <div className="space-y-1 text-xs">
+                {parsed.applied.length > 0 && <p className="text-slate-600 dark:text-slate-400"><b>Instructions applied:</b> {parsed.applied.join(' · ')}</p>}
+                {parsed.projectName && !parsed.projectMatched && <p className="text-amber-700 dark:text-amber-300">No project named "{parsed.projectName}". Pick the project below.</p>}
+                {parsed.warnings.map((w, i) => <p key={i} className="text-amber-700 dark:text-amber-300">⚠ {w}</p>)}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="PO number" required error={errors.poNumber}><input className={`input ${errors.poNumber ? 'input-error' : ''}`} placeholder="PO-2027-001" value={form.poNumber} onChange={(e) => setForm({ ...form, poNumber: e.target.value })} /></Field>
         <Field label="Project" required error={errors.projectId}>
@@ -662,9 +783,9 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
               <input className="input col-span-2" type="number" min="0" placeholder="Rate/mo" value={l.monthlyRate} onChange={(e) => setLine(i, 'monthlyRate', e.target.value)} />
               <input className="input col-span-1 px-2" type="number" min="0" step="any" placeholder="Qty" title={months ? `PO Qty (units): headcount = Qty ÷ ${months} months` : 'PO Qty (set the PO dates first)'}
                 disabled={!months} value={l.qty ?? (months ? lineUnits(l.headcount, months) : '')}
-                onChange={(e) => { const q = e.target.value; setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: q, headcount: q === '' ? '' : String(Number((Number(q) / months).toFixed(6))) } : x))) }} />
+                onChange={(e) => { const q = e.target.value; setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: q, qtyDriven: true, headcount: q === '' ? '' : String(Number((Number(q) / months).toFixed(6))) } : x))) }} />
               <input className="input col-span-1 px-2" type="number" min="0" step="any" title="Headcount (decimals allowed)" value={l.headcount}
-                onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, headcount: e.target.value, qty: undefined } : x)))} />
+                onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, headcount: e.target.value, qty: undefined, qtyDriven: false } : x)))} />
               <div className="col-span-2 flex flex-col justify-center text-right text-xs tabular-nums text-slate-500" title="Rate × headcount × PO months">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">{plainAmount(lineBudgetOf(l.monthlyRate, l.headcount, months))}</span>
                 <span>budget</span>
@@ -717,4 +838,64 @@ export function poMonthsOf(po) {
 /** What is left on a line item right now: line budget − amount billed (utilized) so far. */
 function lineLeft(li) {
   return Number(li.metrics.remaining)
+}
+
+/**
+ * Set the position budget of a PO's lines (after a PO is created, or from a line's "needs a position budget" alert).
+ * po: { id | poId, poNumber, currency, lineItems: [{ id | lineItemId, lineNumber, description, monthlyRate, positionBudget }] }
+ */
+export function PositionBudgetsModal({ po, onlyLineId, justCreated, onClose, onSaved }) {
+  const toast = useToast()
+  const poId = po.poId ?? po.id
+  const lines = [...po.lineItems]
+    .map((l) => ({ ...l, lid: l.lineItemId ?? l.id }))
+    .filter((l) => !onlyLineId || l.lid === onlyLineId)
+    .sort((a, b) => String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
+  const [values, setValues] = useState(() => Object.fromEntries(lines.map((l) => [l.lid, l.positionBudget ?? ''])))
+  const [saving, setSaving] = useState(false)
+  const changed = lines.filter((l) => values[l.lid] !== '' && Number(values[l.lid]) >= 0 && Number(values[l.lid]) !== Number(l.positionBudget ?? NaN))
+  const missing = lines.filter((l) => values[l.lid] === '' || values[l.lid] == null).length
+  const save = async () => {
+    setSaving(true)
+    let done = 0
+    try {
+      for (const l of changed) {
+        await api.put(`/api/purchase-orders/${poId}/line-items/${l.lid}/position-budget`, { positionBudget: Number(values[l.lid]) })
+        done++
+      }
+      toast.success('Position budgets saved', `${done} line(s) on ${po.poNumber}`)
+      onSaved?.(); onClose()
+    } catch (e) {
+      toast.error('Could not save all position budgets', `${done} saved. ${errorText(e)}`)
+      if (done) onSaved?.()
+    } finally { setSaving(false) }
+  }
+  const single = !!onlyLineId
+  return (
+    <Modal open onClose={onClose} title={single ? `Position budget · ${po.poNumber} line ${lines[0]?.lineNumber}` : `Position budgets · ${po.poNumber}`} width={single ? 'max-w-lg' : 'max-w-2xl'}
+      footer={<>
+        {!single && <span className="mr-auto self-center text-xs text-slate-500">{missing ? `${missing} line(s) still without a position budget` : 'All lines have a position budget'}</span>}
+        <button className="btn-secondary" onClick={onClose}>{single ? 'Cancel' : 'Set later'}</button>
+        <button className="btn-primary" disabled={saving || changed.length === 0} onClick={save}>Save{changed.length > 1 ? ` (${changed.length})` : ''}</button>
+      </>}>
+      <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
+        {single ? 'What we pay for each position on this line after our margin.' : <>{justCreated ? <>PO <b>{po.poNumber}</b> was created. </> : null}Set what we pay for each position per line after our margin.</>}
+        {' '}New hires on a line get its position budget by default. Lines without one show a <span className="font-semibold text-amber-700 dark:text-amber-400">Position budget needed</span> alert on the PO until it's set.
+      </p>
+      <div className="max-h-[55vh] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+        {lines.map((l, i) => (
+          <div key={l.lid} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Line {l.lineNumber}</p>
+              <p className="break-words text-xs text-slate-500">{l.description} · rate {plainAmount(l.monthlyRate)}/mo</p>
+            </div>
+            <input type="number" min="0" step="0.01" className="input w-40" placeholder="Position budget" autoFocus={i === 0}
+              aria-label={`Position budget for line ${l.lineNumber}`}
+              value={values[l.lid]} onChange={(e) => setValues((v) => ({ ...v, [l.lid]: e.target.value }))} />
+            <span className="w-10 text-xs text-slate-500">{po.currency}</span>
+          </div>
+        ))}
+      </div>
+    </Modal>
+  )
 }

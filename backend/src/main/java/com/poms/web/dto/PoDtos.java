@@ -24,7 +24,9 @@ public final class PoDtos {
             @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
             @NotNull(message = "Headcount is required") @DecimalMin(value = "0", inclusive = false, message = "Headcount must be more than 0") BigDecimal headcount,
             /* ignored: the budget is always monthlyRate x headcount x PO months */
-            @PositiveOrZero BigDecimal allocatedAmount) {}
+            @PositiveOrZero BigDecimal allocatedAmount,
+            /* optional: position budget per position on this line (empty = to be set) */
+            @PositiveOrZero BigDecimal positionBudget) {}
 
     public record PurchaseOrderRequest(
             @NotBlank(message = "PO number is required") @Size(max = 50) String poNumber,
@@ -64,7 +66,9 @@ public final class PoDtos {
             @PositiveOrZero BigDecimal allocatedAmount,
             boolean applyRateToCurrent,
             /* with applyRateToCurrent: the date the new rate starts for current people (empty = correct their whole period) */
-            java.time.LocalDate applyRateFrom) {}
+            java.time.LocalDate applyRateFrom,
+            /* position budget per position on this line (empty clears it) */
+            @PositiveOrZero BigDecimal positionBudget) {}
 
     /** Change one person's monthly rate on a line. effectiveFrom empty (or their start date) = correct the whole period;
      *  a later date splits the allocation: old rate until the day before, new rate from that date. */
@@ -72,6 +76,8 @@ public final class PoDtos {
                                         java.time.LocalDate effectiveFrom) {}
 
     /** Move the date a person started on a line (billing on this line follows it; issued invoices never change). */
+    public record PositionBudgetRequest(@NotNull(message = "Position budget is required") @PositiveOrZero BigDecimal positionBudget) {}
+
     public record AssignmentStartRequest(@NotNull(message = "Start date is required") LocalDate startDate) {}
 
     /** Change an open vacancy's monthly rate (what the replacement will be billed). */
@@ -80,7 +86,7 @@ public final class PoDtos {
     public record StatusRequest(@NotBlank String status) {}
 
     public record LineItemDto(Long id, String lineNumber, String description, BigDecimal monthlyRate, BigDecimal headcount,
-                              BigDecimal allocatedAmount, long activeCount, long openVacancies, long availableSlots) {}
+                              BigDecimal allocatedAmount, long activeCount, long openVacancies, long availableSlots, BigDecimal positionBudget) {}
 
     public record PurchaseOrderDto(Long id, String poNumber, Long projectId, String projectName, LocalDate startDate,
                                    LocalDate endDate, String currency, String status, BigDecimal totalValue,

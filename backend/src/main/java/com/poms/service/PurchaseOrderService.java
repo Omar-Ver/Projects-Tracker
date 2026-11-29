@@ -251,6 +251,9 @@ public class PurchaseOrderService {
         li.setMonthlyRate(req.monthlyRate());
         li.setHeadcount(req.headcount().setScale(6, java.math.RoundingMode.HALF_UP));
         li.setAllocatedAmount(budget);
+        if (!java.util.Objects.equals(li.getPositionBudget() == null ? null : li.getPositionBudget().stripTrailingZeros(), req.positionBudget() == null ? null : req.positionBudget().stripTrailingZeros()))
+            changes.add("position budget " + (li.getPositionBudget() == null ? "not set" : li.getPositionBudget()) + " → " + (req.positionBudget() == null ? "not set" : req.positionBudget()));
+        li.setPositionBudget(req.positionBudget());
         if (rateChanged && req.applyRateToCurrent()) {
             List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
             current.forEach(a -> changeRate(a, req.monthlyRate(), req.applyRateFrom()));
@@ -281,6 +284,20 @@ public class PurchaseOrderService {
         String where = po.getPoNumber() + " / line " + a.getLineItem().getLineNumber();
         audit.record("RATE_CHANGED", "PurchaseOrder", poId, where, e.getEmployeeId() + " " + e.getFullName() + ": " + old + " → " + req.monthlyRate() + " " + how);
         audit.record("RATE_CHANGED", "Employee", e.getId(), e.getEmployeeId(), where + ": " + old + " → " + req.monthlyRate() + " " + how);
+        return toDto(po, slotUsage());
+    }
+
+    /** Set the position budget of one line (the amount per position on the line, after our margin). */
+    @Transactional
+    public PurchaseOrderDto setLinePositionBudget(Long poId, Long lineId, BigDecimal budget) {
+        PurchaseOrder po = find(poId);
+        PoLineItem li = po.getLineItems().stream().filter(l -> l.getId().equals(lineId)).findFirst()
+                .orElseThrow(() -> ApiException.notFound("Line item " + lineId + " not found on PO " + po.getPoNumber() + "."));
+        BigDecimal old = li.getPositionBudget();
+        li.setPositionBudget(budget);
+        orders.flush();
+        audit.record("PO_LINE_UPDATED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + li.getLineNumber(),
+                "position budget " + (old == null ? "not set" : old) + " → " + budget);
         return toDto(po, slotUsage());
     }
 
@@ -489,7 +506,9 @@ public class PurchaseOrderService {
 
     private static PoLineItem newLine(LineItemRequest li, long months) {
         BigDecimal allocated = lineBudget(li.monthlyRate(), li.headcount(), months);
-        return new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount().setScale(6, java.math.RoundingMode.HALF_UP), allocated);
+        PoLineItem out = new PoLineItem(li.lineNumber().trim(), li.description().trim(), li.monthlyRate(), li.headcount().setScale(6, java.math.RoundingMode.HALF_UP), allocated);
+        out.setPositionBudget(li.positionBudget());
+        return out;
     }
 
     /** Projects (other than the PO's own) whose people or vacancies are on each PO: poId -> (projectId -> name). */
@@ -517,7 +536,7 @@ public class PurchaseOrderService {
         List<LineItemDto> lines = po.getLineItems().stream().map(li -> {
             SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
             return new LineItemDto(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
-                    li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage));
+                    li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage), li.getPositionBudget());
         }).toList();
         return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
                 po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines,

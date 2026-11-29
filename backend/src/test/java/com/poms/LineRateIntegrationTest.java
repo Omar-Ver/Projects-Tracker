@@ -230,6 +230,25 @@ class LineRateIntegrationTest {
     }
 
     @Test
+    void linePositionBudgetIsSetAndInheritedByNewHires() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-PB-1", "projectId", projectId,
+                "startDate", "2026-01-01", "endDate", "2026-12-31",
+                "lineItems", List.of(Map.of("lineNumber", "1", "description", "Dev", "monthlyRate", 30000, "headcount", 2, "positionBudget", 20000),
+                        Map.of("lineNumber", "2", "description", "QA", "monthlyRate", 20000, "headcount", 1))), 201);
+        long poId = po.get("id").asLong();
+        assertThat(po.get("lineItems").get(0).get("positionBudget").decimalValue()).isEqualByComparingTo("20000");
+        assertThat(po.get("lineItems").get(1).get("positionBudget").isNull()).isTrue();     // flagged "position budget needed"
+        long line2 = po.get("lineItems").get(1).get("id").asLong();
+        send(put("/api/purchase-orders/" + poId + "/line-items/" + line2 + "/position-budget"), Map.of("positionBudget", 15000), 200);
+        JsonNode row = fetch("/api/dashboard?poNumber=PO-PB-1").get("purchaseOrders").get(0).get("lineItems");
+        for (JsonNode li : row) assertThat(li.get("positionBudget").isNull()).isFalse();
+        JsonNode emp = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Budget Heir", "email", "budget.heir@example.test",
+                "phone", "+201000000301", "role", "QA", "hireDate", "2026-02-01", "lineItemId", line2), 201);
+        assertThat(fetch("/api/employees/" + emp.get("id").asLong()).get("positionBudget").decimalValue()).isEqualByComparingTo("15000");
+    }
+
+    @Test
     void newPoDefaultsToEgp() throws Exception {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode created = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-EGP-1", "projectId", projectId,
