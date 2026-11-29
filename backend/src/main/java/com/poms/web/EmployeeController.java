@@ -71,6 +71,10 @@ public class EmployeeController {
         return service.setLastWorkingDay(id, req);
     }
 
+    @PutMapping("/employees/{id}/confirm-employee-id")
+    @Operation(summary = "Keep the current (system-made) Employee ID as the real one")
+    public EmployeeDetail confirmEmployeeId(@PathVariable Long id) { return service.confirmEmployeeId(id); }
+
     @PostMapping("/employees/{id}/transfer")
     @Operation(summary = "Move an employee to another PO line item (previous one goes to PO history)")
     public EmployeeDetail transfer(@PathVariable Long id, @Valid @RequestBody TransferRequest req) {

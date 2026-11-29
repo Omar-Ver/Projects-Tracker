@@ -44,6 +44,9 @@ public class Employee {
     private LocalDate lastWorkingDay;
     /** When the current employment contract ends (null = not tracked; renewals fall back to the PO end date). */
     private LocalDate contractEndDate;
+    /** The Employee ID was made up by the system (auto-generated / import placeholder) and still needs the real HR code. */
+    @Column(nullable = false)
+    private boolean systemEmployeeId;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EmployeeStatus status = EmployeeStatus.HIRED;
     @Column(precision = 14, scale = 2)
@@ -107,6 +110,12 @@ public class Employee {
     public void setExperienceYears(Integer experienceYears) { this.experienceYears = experienceYears; }
     public Boolean getReplacementRequested() { return replacementRequested; }
     public void setReplacementRequested(Boolean v) { this.replacementRequested = v; }
+    public boolean isSystemEmployeeId() { return systemEmployeeId; }
+    public void setSystemEmployeeId(boolean v) { this.systemEmployeeId = v; }
+    /** Hired but the hire date is still ahead. */
+    public boolean isWaitingToJoin(LocalDate today) { return status == EmployeeStatus.HIRED && hireDate != null && hireDate.isAfter(today); }
+    /** Status shown to users: HIRED people whose hire date is ahead are WAITING_TO_JOIN. */
+    public String displayStatus(LocalDate today) { return isWaitingToJoin(today) ? "WAITING_TO_JOIN" : status.name(); }
     public LocalDate getContractEndDate() { return contractEndDate; }
     public void setContractEndDate(LocalDate v) { this.contractEndDate = v; }
     public Instant getCreatedAt() { return createdAt; }

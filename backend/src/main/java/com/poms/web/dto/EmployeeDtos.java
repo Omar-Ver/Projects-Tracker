@@ -80,7 +80,7 @@ public final class EmployeeDtos {
                                   String currentPoNumber, String currentLineNumber, String projectName,
                                   BigDecimal billingRate, String currency,
                                   String shortName, String team, BigDecimal positionBudget, BigDecimal monthlySalary,
-                                  Long currentLineItemId, LocalDate contractEndDate) {}
+                                  Long currentLineItemId, LocalDate contractEndDate, boolean systemEmployeeId) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
@@ -99,7 +99,7 @@ public final class EmployeeDtos {
                                  List<VacancyDto> vacanciesCreated,
                                  String shortName, String team, String recruiter, String noticePeriod,
                                  BigDecimal positionBudget, String resignationReason, LocalDate resignedOn, String notes,
-                                 LocalDate contractEndDate) {}
+                                 LocalDate contractEndDate, boolean systemEmployeeId) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 }

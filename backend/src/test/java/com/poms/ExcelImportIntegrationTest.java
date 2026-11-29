@@ -156,7 +156,9 @@ class ExcelImportIntegrationTest {
         assertThat(employee("5003").get("status").asText()).isEqualTo("RESIGNING");
         assertThat(employee("5004").get("status").asText()).isEqualTo("RESIGNED");
         JsonNode newcomer = employee("NEW-R6");
-        assertThat(newcomer.get("status").asText()).isEqualTo("HIRED");
+        assertThat(newcomer.get("status").asText()).isEqualTo("WAITING_TO_JOIN");   // hire date still ahead
+        assertThat(newcomer.get("systemEmployeeId").asBoolean()).isTrue();          // placeholder NEW-… code
+        assertThat(employee("5003").get("systemEmployeeId").asBoolean()).isFalse(); // real HR code from the sheet
         assertThat(newcomer.get("currentAssignment").get("projectName").asText()).isEqualTo("Alpha 2");
         assertThat(newcomer.get("currentAssignment").get("poNumber").asText()).isEqualTo("9000001");
         assertThat(fetch("/api/projects").toString()).contains("\"name\":\"Alpha 2\"");

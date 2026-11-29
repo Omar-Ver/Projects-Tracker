@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Mail, Phone, CalendarDays, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2,
-  Users, StickyNote, Clock,
+  Users, StickyNote, Clock, IdCard,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
@@ -26,6 +26,12 @@ export default function EmployeeProfile() {
   const [askReplacement, setAskReplacement] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
+  const [focusId, setFocusId] = useState(false)
+  const [params, setParams] = useSearchParams()
+  // "Set Employee ID" from the notifications panel opens the editor on the ID field
+  useEffect(() => {
+    if (params.get('setId') && emp) { setFocusId(true); setEditOpen(true); setParams({}, { replace: true }) }
+  }, [params, emp]) // eslint-disable-line react-hooks/exhaustive-deps
   const [transferOpen, setTransferOpen] = useState(false)
 
   useEffect(() => {
@@ -40,7 +46,14 @@ export default function EmployeeProfile() {
   const resigned = emp.status === 'RESIGNED'
   const cur = emp.currentAssignment
   const today = date?.systemDate
-  const joinsLater = today && emp.hireDate > today
+  const joinsLater = emp.status === 'WAITING_TO_JOIN'
+  const keepId = async () => {
+    try {
+      await api.put(`/api/employees/${emp.id}/confirm-employee-id`)
+      toast.success('Employee ID kept', `${emp.employeeId} is now ${emp.fullName}'s Employee ID.`)
+      refresh()
+    } catch (e) { toast.error('Could not save', errorText(e)) }
+  }
   // A re-allocation dated in the future: the new PO is "current" but the previous one is still running.
   const prev = emp.poHistory[0]
   const pendingMove = cur && today && cur.startDate > today && prev && prev.endReason === 'TRANSFERRED' && prev.endDate >= today ? prev : null
@@ -105,6 +118,22 @@ export default function EmployeeProfile() {
           </div>
         )}
       </div>
+
+      {emp.systemEmployeeId && !resigned && (joinsLater ? (
+        <div className="mb-6 flex items-start gap-3 rounded-xl border border-sky-300/60 bg-sky-50 p-4 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
+          <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>Waiting to join on <b>{fmtDate(emp.hireDate)}</b>. <span className="font-mono">{emp.employeeId}</span> is a temporary Employee ID made by the system; you'll be reminded to add their HR code once they join.</p>
+        </div>
+      ) : (
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <IdCard className="h-5 w-5 shrink-0" />
+          <p className="min-w-0 flex-1">Joined on <b>{fmtDate(emp.hireDate)}</b> with a temporary Employee ID (<span className="font-mono">{emp.employeeId}</span>). Replace it with the HR code they were given.</p>
+          {can.employees && <div className="flex gap-2">
+            <button className="btn-primary" onClick={() => { setFocusId(true); setEditOpen(true) }}>Set Employee ID</button>
+            <button className="btn-secondary" onClick={keepId} title="This ID is the real one">Keep this ID</button>
+          </div>}
+        </div>
+      ))}
 
       {resigned && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-slate-300 bg-slate-100 p-4 text-sm dark:border-slate-700 dark:bg-slate-800/60">
@@ -264,7 +293,7 @@ export default function EmployeeProfile() {
         <p>If they filled a vacancy, that vacancy is re-opened.</p>
         <p className="text-xs">For someone who is leaving, set a <b>last working day</b> instead. Employees who appear on an issued invoice can’t be deleted.</p>
       </ConfirmDialog>
-      <EditModal open={editOpen} onClose={() => setEditOpen(false)} emp={emp} onSaved={refresh} />
+      <EditModal open={editOpen} onClose={() => { setEditOpen(false); setFocusId(false) }} emp={emp} onSaved={refresh} focusId={focusId} />
       <ReallocateModal open={transferOpen} onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />
     </div>
   )
@@ -279,7 +308,7 @@ function Info({ label, value, icon: Icon, strong }) {
   )
 }
 
-function EditModal({ open, onClose, emp, onSaved }) {
+function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   const toast = useToast()
   const [f, setF] = useState(null)
   const [errors, setErrors] = useState({})
@@ -314,7 +343,7 @@ function EditModal({ open, onClose, emp, onSaved }) {
     <Modal open={open} onClose={onClose} title={`Edit ${emp.employeeId}`} width="max-w-3xl"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save}>Save changes</button></>}>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} /></Field>
+        <Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} autoFocus={focusId} onFocus={(e) => focusId && e.target.select()} /></Field>
         <Field label="Full name" required error={errors.fullName} className="sm:col-span-2"><input className="input" value={f.fullName} onChange={set('fullName')} /></Field>
         <Field label="Short name"><input className="input" value={f.shortName} onChange={set('shortName')} /></Field>
         <Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field>

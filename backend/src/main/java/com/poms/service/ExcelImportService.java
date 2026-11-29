@@ -419,6 +419,7 @@ public class ExcelImportService {
         for (Row r : rows) {
             if (!codeOf.containsKey(r)) continue;
             Employee e = new Employee(codeOf.get(r));
+            e.setSystemEmployeeId(r.hr == null);   // placeholder NEW-… code: the real HR code is needed once they join
             e.setFullName(trim(r.name(), 150));
             e.setShortName(r.full != null ? trim(r.shortName, 100) : null);
             e.setEmail(r.email == null ? null : trim(r.email, 255));

@@ -38,17 +38,36 @@ public class ActionService {
                             String nextMonth, BigDecimal nextMonthNeed, BigDecimal shortfall, BigDecimal monthlyBilling,
                             double monthsCovered, List<String> people) {}
 
+    /** Someone who has joined (hire date reached) but still has a system-made Employee ID. */
+    public record NewIdItem(Long employeePk, String employeeId, String name, String role, LocalDate hireDate,
+                            String projectName, String poNumber) {}
+
     public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
-                                int linesShort, int linesLow, List<LineAlert> lines) {}
+                                int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds) {}
 
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final ClockService clock;
     private final com.poms.repository.PurchaseOrderRepository orders;
+    private final com.poms.repository.EmployeeRepository employees;
 
     public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
-                         com.poms.repository.PurchaseOrderRepository orders) {
-        this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders;
+                         com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees) {
+        this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders; this.employees = employees;
+    }
+
+    /** Joined people (hire date reached, still working) whose Employee ID was made up by the system. */
+    private List<NewIdItem> newIds(LocalDate today) {
+        java.util.Map<Long, PoAssignment> current = new java.util.HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) if (a.isActive()) current.putIfAbsent(a.getEmployee().getId(), a);
+        return employees.findAll().stream()
+                .filter(e -> e.isSystemEmployeeId() && e.getStatus() != EmployeeStatus.RESIGNED && !e.getHireDate().isAfter(today))
+                .sorted(Comparator.comparing(Employee::getHireDate).thenComparing(Employee::getFullName))
+                .map(e -> {
+                    PoAssignment a = current.get(e.getId());
+                    return new NewIdItem(e.getId(), e.getEmployeeId(), e.getFullName(), e.getRole(), e.getHireDate(),
+                            a == null ? null : a.effectiveProject().getName(), a == null ? null : a.getLineItem().getPurchaseOrder().getPoNumber());
+                }).toList();
     }
 
     /**
@@ -137,7 +156,8 @@ public class ActionService {
                 (int) items.stream().filter(i -> i.reason().equals("PO_EXPIRED")).count(),
                 (int) items.stream().filter(i -> i.reason().equals("PO_ENDING_SOON")).count(), items,
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_CANT_COVER_NEXT_MONTH")).count(),
-                (int) lines.stream().filter(l -> l.reason().equals("LINE_RUNNING_OUT")).count(), lines);
+                (int) lines.stream().filter(l -> l.reason().equals("LINE_RUNNING_OUT")).count(), lines,
+                poId == null ? newIds(today) : List.of());
     }
 
     private static String reason(PurchaseOrder po, LocalDate today) {

@@ -51,9 +51,10 @@ public class EmployeeService {
                         (a, b) -> a.getStartDate().isAfter(b.getStartDate()) ? a : b));
         String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         String phoneNeedle = Normalizer.phone(needle);
+        LocalDate today = clock.today();
         return employees.findAll().stream()
-                .filter(e -> status == null || status.isBlank() || e.getStatus().name().equalsIgnoreCase(status))
-                .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId()))))
+                .filter(e -> status == null || status.isBlank() || e.displayStatus(today).equalsIgnoreCase(status))
+                .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId())), today))
                 .filter(s -> needle.isEmpty() || contains(s.employeeId(), needle) || contains(s.fullName(), needle)
                         || contains(s.email(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
                         || contains(s.projectName(), needle)
@@ -154,6 +155,7 @@ public class EmployeeService {
                     "Starts after PO " + po.getPoNumber() + " ends (" + po.getEndDate() + ")."));
 
         Employee e = new Employee(code);
+        e.setSystemEmployeeId(Normalizer.isBlank(req.employeeId()) && req.autoGenerateId());   // auto-generated: real HR code needed later
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
@@ -224,7 +226,7 @@ public class EmployeeService {
             throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
 
         LocalDate oldHire = e.getHireDate();
-        if (codeChanged) e.setEmployeeId(newCode);
+        if (codeChanged) { e.setEmployeeId(newCode); e.setSystemEmployeeId(false); }
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
@@ -327,6 +329,17 @@ public class EmployeeService {
                     "vacancy #" + created.getId() + " to replace " + e.getEmployeeId() + ", available from " + created.getAvailableFrom());
         }
         return new LifecycleChange(detail(e), DtoMapper.vacancy(created), messages);
+    }
+
+    /** Keep the current Employee ID as the real one (stops the "set their Employee ID" reminder). */
+    @Transactional
+    public EmployeeDetail confirmEmployeeId(Long id) {
+        Employee e = find(id);
+        if (e.isSystemEmployeeId()) {
+            e.setSystemEmployeeId(false);
+            audit.record("EMPLOYEE_ID_CONFIRMED", "Employee", id, e.getEmployeeId(), e.getFullName() + ": kept " + e.getEmployeeId() + " as the Employee ID");
+        }
+        return detail(e);
     }
 
     // ================================================================== contract renewals
@@ -483,7 +496,7 @@ public class EmployeeService {
         List<PoAssignment> list = assignments.findByEmployeeIdOrderByStartDateDesc(e.getId());
         List<VacantPosition> created = vacancies.findAllWithDetails().stream()
                 .filter(v -> v.getVacatedBy() != null && v.getVacatedBy().getId().equals(e.getId())).toList();
-        return DtoMapper.detail(e, list, created);
+        return DtoMapper.detail(e, list, created, clock.today());
     }
 
     private static void apply(Employee e, String name, String email, String phone, String role, LocalDate hire,

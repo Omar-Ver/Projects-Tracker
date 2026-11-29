@@ -68,10 +68,10 @@ function EmployeeTable() {
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
         </select>
         <div className="flex gap-1.5">
-          {['', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
+          {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
-              {s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
+              {s === 'WAITING_TO_JOIN' ? 'Waiting to join' : s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
             </button>
           ))}
         </div>
@@ -117,8 +117,8 @@ function EmployeeTable() {
               </td>
               <td className="px-4 py-3 text-sm">
                 <p className="whitespace-nowrap">{fmtDate(e.hireDate)}</p>
-                {e.hireDate > today && e.status === 'HIRED'
-                  ? <p className="text-xs font-semibold text-sky-600">joins later</p>
+                {e.status === 'WAITING_TO_JOIN'
+                  ? <p className="text-xs font-semibold text-sky-600">joins {fmtDate(e.hireDate)}</p>
                   : <p className="whitespace-nowrap text-xs text-slate-500">{e.lastWorkingDay ? `LWD ${fmtDate(e.lastWorkingDay)}` : '—'}</p>}
               </td>
               <td className="px-4 py-3 text-sm">

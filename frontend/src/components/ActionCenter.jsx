@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink } from 'lucide-react'
+import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money, plainAmount, fmtHc } from '../format'
@@ -34,11 +34,11 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
   const urgent = data ? data.closed + data.expired + (data.linesShort || 0) : 0
-  const total = data ? data.items.length + (data.lines?.length || 0) : 0
+  const total = data ? data.items.length + (data.lines?.length || 0) + (data.newIds?.length || 0) : 0
   return (
     <>
       <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
-        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out` : 'Nothing needs action'}>
+        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID` : 'Nothing needs action'}>
         <Bell size={16} />
         {total > 0 && (
           <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[8px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : 'bg-amber-500'}`}>
@@ -67,6 +67,15 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
 
   const items = data?.items || []
   const lines = data?.lines || []
+  const newIds = data?.newIds || []
+  const keepId = async (n) => {
+    setBusy(true)
+    try {
+      await api.put(`/api/employees/${n.employeePk}/confirm-employee-id`)
+      toast.success('Employee ID kept', `${n.employeeId} · ${n.name}`)
+      refresh()
+    } catch (e) { toast.error('Could not save', errorText(e)) } finally { setBusy(false) }
+  }
   const key = (i) => (i.kind === 'VACANCY' ? `v${i.vacancyId}` : `e${i.employeePk}`)
 
   const setLastDay = async (i) => {
@@ -92,7 +101,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
       <Modal open={open && !moving} onClose={onClose} width="max-w-4xl"
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Action needed'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
@@ -100,6 +109,32 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
           </div>
         ) : (
           <div className="space-y-6">
+          {newIds.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-sm font-semibold"><IdCard className="h-4 w-4 text-amber-500" />Joined: add their Employee ID ({newIds.length})</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                These people have joined but still have the temporary ID the system gave them. <b>Set Employee ID</b> to enter the HR code
+                they were given, or <b>Keep this ID</b> if it is already the real one.
+              </p>
+              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {newIds.map((n) => (
+                  <li key={n.employeePk} className="flex flex-wrap items-center gap-3 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-2 text-sm">
+                        <Link to={`/employees/${n.employeePk}`} onClick={onClose} className="font-semibold hover:underline">{n.name}</Link>
+                        <span className="rounded bg-amber-100 px-1.5 font-mono text-xs text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">{n.employeeId}</span>
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">Joined {fmtDate(n.hireDate)} · {n.role}{n.projectName ? ` · ${n.projectName}` : ''}{n.poNumber ? ` · PO ${n.poNumber}` : ''}</p>
+                    </div>
+                    {can.employees && <div className="flex shrink-0 gap-2">
+                      <Link to={`/employees/${n.employeePk}?setId=1`} onClick={onClose} className="btn-primary px-3 py-1.5 text-xs">Set Employee ID</Link>
+                      <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busy} onClick={() => keepId(n)}>Keep this ID</button>
+                    </div>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {lines.length > 0 && <LineAlerts lines={lines} onClose={onClose} />}
           {items.length > 0 && (
           <div className="space-y-3">

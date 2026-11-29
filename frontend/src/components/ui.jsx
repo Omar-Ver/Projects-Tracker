@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Loader2, AlertTriangle, ChevronDown, Check, Search } from 'lucide-react'
 
+const STATUS_LABEL = { WAITING_TO_JOIN: 'Waiting to join' }
 const STATUS = {
+  WAITING_TO_JOIN: 'bg-sky-100 text-sky-700 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30',
   HIRED: 'bg-emerald-100 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/30',
   RESIGNING: 'bg-amber-100 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/30',
   RESIGNED: 'bg-slate-200 text-slate-700 ring-slate-500/20 dark:bg-slate-700/40 dark:text-slate-300 dark:ring-slate-500/30',
@@ -15,7 +17,7 @@ const STATUS = {
 }
 
 export function StatusBadge({ status, className = '' }) {
-  const label = status ? status.charAt(0) + status.slice(1).toLowerCase() : '—'
+  const label = STATUS_LABEL[status] || (status ? status.charAt(0) + status.slice(1).toLowerCase() : '—')
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS[status] || STATUS.CLOSED} ${className}`}>
       {label}
