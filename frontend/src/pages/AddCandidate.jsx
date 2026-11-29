@@ -33,6 +33,8 @@ export default function AddCandidate() {
   const [project, setProject] = useState('')
   const [poNumber, setPoNumber] = useState('')
   const [showPoStart, setShowPoStart] = useState(false)
+  const [vacProject, setVacProject] = useState('')
+  const [vacTitle, setVacTitle] = useState('')
   const [lineItemId, setLineItemId] = useState('')
   const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
   const [poStartDate, setPoStartDate] = useState('')
@@ -74,8 +76,29 @@ export default function AddCandidate() {
     const pos = [...new Set(lineOptions.filter((o) => o.projectName === p).map((o) => o.poNumber))]
     setPoNumber(pos.length === 1 ? pos[0] : '')      // one PO for this project: pick it
   }
-  // vacancies: one simple list, "Project – Title – PO number – Line"
-  const vacancyList = [...vacancyOptions].sort((a, b) => a.projectName.localeCompare(b.projectName) || (a.title || '').localeCompare(b.title || '') || a.poNumber.localeCompare(b.poNumber))
+  // vacancies: Project → Opening (job title) → PO number & line (picked automatically when there is only one)
+  const titleOf = (o) => o.title || o.description
+  const vacProjects = [...new Set(vacancyOptions.map((o) => o.projectName))].sort((a, b) => a.localeCompare(b))
+  const vacTitles = [...new Set(vacancyOptions.filter((o) => o.projectName === vacProject).map(titleOf))].sort((a, b) => a.localeCompare(b))
+  const vacMatches = vacancyOptions.filter((o) => o.projectName === vacProject && titleOf(o) === vacTitle)
+    .sort((a, b) => a.poNumber.localeCompare(b.poNumber) || String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
+  const countIn = (title) => vacancyOptions.filter((o) => o.projectName === vacProject && titleOf(o) === title).length
+  const pickVacProject = (p) => {
+    setVacProject(p)
+    const titles = [...new Set(vacancyOptions.filter((o) => o.projectName === p).map(titleOf))]
+    pickVacTitle(titles.length === 1 ? titles[0] : '', p)
+  }
+  const pickVacTitle = (t, p = vacProject) => {
+    setVacTitle(t)
+    const m = vacancyOptions.filter((o) => o.projectName === p && titleOf(o) === t)
+    setVacancyId(t && m.length === 1 ? String(m[0].vacancyId) : '')
+  }
+  // a vacancy chosen elsewhere (e.g. "Hire" from the vacancies list) fills in its project and opening
+  useEffect(() => {
+    if (!vacancyId || vacProject) return
+    const v = vacancyOptions.find((o) => String(o.vacancyId) === String(vacancyId))
+    if (v) { setVacProject(v.projectName); setVacTitle(titleOf(v)) }
+  }, [vacancyId, options]) // eslint-disable-line react-hooks/exhaustive-deps
   const selected = allocMode === 'vacancy'
     ? vacancyOptions.find((o) => String(o.vacancyId) === String(vacancyId))
     : lineOptions.find((o) => String(o.lineItemId) === String(lineItemId))
@@ -302,14 +325,29 @@ export default function AddCandidate() {
                 </Field>
               </div>
             ) : (
-              <Field label="Vacant position" required className="mt-3">
-                <select className="input" value={vacancyId} onChange={(e) => setVacancyId(e.target.value)}>
-                  <option value="">Select an open vacancy…</option>
-                  {vacancyList.map((o) => (
-                    <option key={o.vacancyId} value={o.vacancyId}>{o.projectName} – {o.title || o.description} – {o.poNumber} – Line {o.lineNumber}</option>
-                  ))}
-                </select>
-              </Field>
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label="Project" required>
+                  <select className="input" value={vacProject} onChange={(e) => pickVacProject(e.target.value)}>
+                    <option value="">Select project…</option>
+                    {vacProjects.map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </Field>
+                <Field label="Opening" required hint={vacProject ? `${vacTitles.length} opening${vacTitles.length === 1 ? '' : 's'} in this project` : undefined}>
+                  <select className="input" value={vacTitle} disabled={!vacProject} onChange={(e) => pickVacTitle(e.target.value)}>
+                    <option value="">{vacProject ? 'Select opening…' : 'Pick a project first'}</option>
+                    {vacTitles.map((t) => { const n = countIn(t); return <option key={t} value={t}>{t}{n > 1 ? ` (${n})` : ''}</option> })}
+                  </select>
+                </Field>
+                <Field label="PO number & line" required>
+                  <select className="input" value={vacancyId} disabled={!vacTitle} onChange={(e) => setVacancyId(e.target.value)}>
+                    <option value="">{vacTitle ? 'Select PO line…' : 'Pick an opening first'}</option>
+                    {vacMatches.map((o) => {
+                      const twin = vacMatches.filter((x) => x.poNumber === o.poNumber && x.lineNumber === o.lineNumber).length > 1
+                      return <option key={o.vacancyId} value={o.vacancyId}>{o.poNumber} · Line {o.lineNumber}{twin ? ` · #${o.vacancyId}${o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}` : ''}</option>
+                    })}
+                  </select>
+                </Field>
+              </div>
             )}
             {selected && (
               <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
