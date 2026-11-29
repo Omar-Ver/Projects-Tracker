@@ -185,48 +185,63 @@ export default function Dashboard() {
       {/* Projects */}
       <section className="mt-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">By project</h2>
-        <div className="card overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+        <div className="card overflow-hidden">
+          {/* Fixed-width columns that wrap: no sideways scrolling. Amounts in one currency show it once, in the header. */}
+          <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
+            <colgroup>
+              <col className="w-[26%]" /><col className="w-[17%]" /><col className="w-[21%]" /><col className="w-[19%]" /><col className="w-[17%]" />
+            </colgroup>
             <thead><tr>
-              <th className="th">Project</th><th className="th">POs</th><th className="th text-right">PO value</th>
-              <th className="th text-right">Utilized</th><th className="th text-right">Committed</th><th className="th text-right">Remaining</th>
-              <th className="th w-40">Utilization</th><th className="th text-center">Active</th><th className="th text-center">Resigning</th><th className="th text-center">Vacant</th>
-              {can.projects && <th className="th" />}
+              <th className="th whitespace-normal">Project</th>
+              <th className="th whitespace-normal text-right">PO value{totalCur && <span className="font-normal normal-case"> ({totalCur})</span>}</th>
+              <th className="th whitespace-normal">Utilized</th>
+              <th className="th whitespace-normal text-right">Committed / remaining</th>
+              <th className="th whitespace-normal">People</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {data?.projects.map((p) => {
                 const full = options.projects.find((x) => x.id === p.projectId)
+                const cur = projectCur(p.projectId)
+                const amt = (v) => (cur && cur === totalCur ? plainAmount(v) : money(v, cur))
                 return (
-                  <tr key={p.projectId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="td"><p className="font-semibold">{p.projectName}</p><p className="text-xs text-slate-500">{p.clientName}</p></td>
-                    <td className="td">{p.poCount}</td>
-                    <td className="td text-right tabular-nums">{money(p.metrics.totalValue, projectCur(p.projectId))}</td>
-                    <td className="td text-right tabular-nums">{money(p.metrics.utilized, projectCur(p.projectId))}</td>
-                    <td className="td text-right tabular-nums">{money(p.metrics.committed, projectCur(p.projectId))}</td>
-                    <td className={`td text-right tabular-nums font-semibold ${Number(p.metrics.remaining) < 0 ? 'text-rose-600' : ''}`}>{money(p.metrics.remaining, projectCur(p.projectId))}</td>
-                    <td className="td"><ProgressBar value={p.metrics.utilizationPct} /><span className="text-xs text-slate-500">{p.metrics.utilizationPct}%</span></td>
-                    <td className="td text-center">{p.metrics.activeEmployees}</td>
-                    <td className="td text-center">{p.metrics.resigningEmployees}</td>
-                    <td className="td text-center">{p.metrics.openVacancies}</td>
-                    {can.projects && (
-                      <td className="td">
-                        <div className="flex justify-end gap-0.5">
-                          <IconButton icon={Pencil} label="Edit project" onClick={() => full && setEditProject(full)} />
-                          {can.del.projects && <IconButton icon={Trash2} label="Delete project" danger onClick={() => full && setDeleteProject(full)} />}
+                  <tr key={p.projectId} className="group align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-3 text-sm">
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words font-semibold">{p.projectName}</p>
+                          <p className="break-words text-xs text-slate-500">{p.clientName}{p.clientName ? ' · ' : ''}{p.poCount} PO{p.poCount === 1 ? '' : 's'}</p>
                         </div>
-                      </td>
-                    )}
+                        {can.projects && (
+                          <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
+                            <IconButton icon={Pencil} label="Edit project" onClick={() => full && setEditProject(full)} />
+                            {can.del.projects && <IconButton icon={Trash2} label="Delete project" danger onClick={() => full && setDeleteProject(full)} />}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right text-sm tabular-nums">{amt(p.metrics.totalValue)}</td>
+                    <td className="px-4 py-3 text-sm">
+                      <ProgressBar value={p.metrics.utilizationPct} />
+                      <p className="mt-1 text-xs tabular-nums text-slate-500">{amt(p.metrics.utilized)} · {p.metrics.utilizationPct}%</p>
+                    </td>
+                    <td className="px-4 py-3 text-right text-sm tabular-nums">
+                      <p>{amt(p.metrics.committed)}</p>
+                      <p className={`text-xs font-semibold ${Number(p.metrics.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>{amt(p.metrics.remaining)} left</p>
+                    </td>
+                    <td className="px-4 py-3 text-sm"><People m={p.metrics} /></td>
                   </tr>
                 )
               })}
               {data && data.projects.length > 0 && (
-                <tr className="bg-slate-50 font-semibold dark:bg-slate-800/40">
-                  <td className="td">Overall total</td><td className="td">{data.totals.poCount}</td>
-                  <td className="td text-right tabular-nums">{money(m.totalValue, totalCur)}</td><td className="td text-right tabular-nums">{money(m.utilized, totalCur)}</td>
-                  <td className="td text-right tabular-nums">{money(m.committed, totalCur)}</td><td className="td text-right tabular-nums">{money(m.remaining, totalCur)}</td>
-                  <td className="td"><ProgressBar value={m.utilizationPct} /><span className="text-xs text-slate-500">{m.utilizationPct}%</span></td>
-                  <td className="td text-center">{m.activeEmployees}</td><td className="td text-center">{m.resigningEmployees}</td><td className="td text-center">{m.openVacancies}</td>
-                  {can.projects && <td className="td" />}
+                <tr className="bg-slate-50 align-top font-semibold dark:bg-slate-800/40">
+                  <td className="px-4 py-3 text-sm">Overall total<p className="text-xs font-normal text-slate-500">{data.totals.poCount} POs</p></td>
+                  <td className="px-4 py-3 text-right text-sm tabular-nums">{totalCur ? plainAmount(m.totalValue) : money(m.totalValue)}</td>
+                  <td className="px-4 py-3 text-sm"><ProgressBar value={m.utilizationPct} /><p className="mt-1 text-xs font-normal tabular-nums text-slate-500">{totalCur ? plainAmount(m.utilized) : money(m.utilized)} · {m.utilizationPct}%</p></td>
+                  <td className="px-4 py-3 text-right text-sm tabular-nums">
+                    <p>{totalCur ? plainAmount(m.committed) : money(m.committed)}</p>
+                    <p className={`text-xs ${Number(m.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>{totalCur ? plainAmount(m.remaining) : money(m.remaining)} left</p>
+                  </td>
+                  <td className="px-4 py-3 text-sm font-normal"><People m={m} /></td>
                 </tr>
               )}
             </tbody>
@@ -266,3 +281,14 @@ export default function Dashboard() {
   )
 }
 
+
+/** Compact headcount: active · resigning · vacant, with colour only where it matters. */
+function People({ m }) {
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+      <span><b className="text-sm tabular-nums text-slate-900 dark:text-white">{m.activeEmployees}</b> active</span>
+      {m.resigningEmployees > 0 && <span className="text-amber-700 dark:text-amber-400"><b className="text-sm tabular-nums">{m.resigningEmployees}</b> resigning</span>}
+      {m.openVacancies > 0 && <span className="text-sky-700 dark:text-sky-400"><b className="text-sm tabular-nums">{m.openVacancies}</b> vacant</span>}
+    </div>
+  )
+}

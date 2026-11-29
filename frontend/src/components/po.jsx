@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
-import { money, fmtDate, defaultCurrency } from '../format'
+import { money, fmtDate, defaultCurrency, plainAmount } from '../format'
 import { ConfirmDialog, Field, IconButton, Modal, StatusBadge, Toggle } from './ui'
 import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
@@ -79,29 +79,49 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
         {historyOpen && <HistoryTimeline type="PurchaseOrder" id={po.poId} />}
       </Modal>
       {expanded && (
-        <div className="overflow-x-auto border-t border-slate-200 dark:border-slate-800">
-          <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800">
+        <div className="border-t border-slate-200 dark:border-slate-800">
+          {/* Fixed-width wrapping columns (no sideways scroll); amounts in {po.currency}, shown once in the headers */}
+          <table className="w-full table-fixed divide-y divide-slate-100 dark:divide-slate-800">
+            <colgroup>
+              <col className="w-[30%]" /><col className="w-[12%]" /><col className="w-[16%]" /><col className="w-[13%]" /><col />
+            </colgroup>
             <thead className="bg-slate-50 dark:bg-slate-800/40"><tr>
-              <th className="th">Line</th><th className="th">Description</th><th className="th text-right">Rate / mo</th>
-              <th className="th text-center">Slots</th><th className="th text-right">Allocated</th><th className="th text-right">Utilized</th>
-              <th className="th text-right">Remaining</th><th className="th">Assigned / vacancies</th>
-              {can.pos && <th className="th" />}
+              <th className="th whitespace-normal">Line item</th>
+              <th className="th whitespace-normal text-right">Rate / mo <span className="font-normal normal-case">({po.currency})</span></th>
+              <th className="th whitespace-normal text-right">Allocated / utilized</th>
+              <th className="th whitespace-normal text-right">Remaining</th>
+              <th className="th whitespace-normal">Assigned / vacancies</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {po.lineItems.map((li) => (
-                <tr key={li.lineItemId} className="align-top">
-                  <td className="td font-semibold">{li.lineNumber}</td>
-                  <td className="td">{li.description}</td>
-                  <td className="td text-right tabular-nums">{money(li.monthlyRate, po.currency)}</td>
-                  <td className="td text-center">
-                    <span className="tabular-nums">{li.headcount - li.availableSlots}/{li.headcount}</span>
-                    {li.availableSlots > 0 && <p className="text-xs text-emerald-600 dark:text-emerald-400">{li.availableSlots} free</p>}
+                <tr key={li.lineItemId} className="group align-top">
+                  <td className="px-4 py-3 text-sm">
+                    <p className="font-semibold">Line {li.lineNumber}</p>
+                    <p className="text-xs leading-snug text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300" title={li.description}>{li.description}</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <p className="flex-1 text-xs text-slate-500">
+                        <span className="tabular-nums">{li.headcount - li.availableSlots}/{li.headcount}</span> slots used
+                        {li.availableSlots > 0 && <span className="text-emerald-600 dark:text-emerald-400"> · {li.availableSlots} free</span>}
+                      </p>
+                      {can.pos && (() => {
+                        const full = fullPo?.lineItems.find((x) => x.id === li.lineItemId)
+                        return (
+                          <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
+                            <IconButton icon={Pencil} label="Edit line item" disabled={!full} onClick={() => setLineModal({ line: full })} />
+                            {can.del.pos && <IconButton icon={Trash2} label="Delete line item" danger disabled={!full} onClick={() => setConfirm({ kind: 'line', line: full })} />}
+                          </div>
+                        )
+                      })()}
+                    </div>
                   </td>
-                  <td className="td text-right tabular-nums">{money(li.metrics.totalValue, po.currency)}</td>
-                  <td className="td text-right tabular-nums">{money(li.metrics.utilized, po.currency)}</td>
-                  <td className={`td text-right tabular-nums ${Number(li.metrics.remaining) < 0 ? 'text-rose-600' : ''}`}>{money(li.metrics.remaining, po.currency)}</td>
-                  <td className="td whitespace-normal">
-                    <div className="flex max-w-md flex-wrap gap-1.5">
+                  <td className="px-4 py-3 text-right text-sm tabular-nums">{plainAmount(li.monthlyRate)}</td>
+                  <td className="px-4 py-3 text-right text-sm tabular-nums">
+                    <p>{plainAmount(li.metrics.totalValue)}</p>
+                    <p className="text-xs text-slate-500">{plainAmount(li.metrics.utilized)} used</p>
+                  </td>
+                  <td className={`px-4 py-3 text-right text-sm font-medium tabular-nums ${Number(li.metrics.remaining) < 0 ? 'text-rose-600' : ''}`}>{plainAmount(li.metrics.remaining)}</td>
+                  <td className="px-4 py-3 text-sm">
+                    <div className="flex flex-wrap gap-1.5">
                       {li.employees.map((e) => (
                         <Link key={e.id} to={`/employees/${e.id}`}
                           className={`rounded-lg px-2 py-0.5 text-xs font-medium ring-1 ring-inset hover:opacity-80 ${
@@ -122,19 +142,6 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}
                     </div>
                   </td>
-                  {can.pos && (
-                    <td className="td">
-                      {(() => {
-                        const full = fullPo?.lineItems.find((x) => x.id === li.lineItemId)
-                        return (
-                          <div className="flex justify-end gap-0.5">
-                            <IconButton icon={Pencil} label="Edit line item" disabled={!full} onClick={() => setLineModal({ line: full })} />
-                            {can.del.pos && <IconButton icon={Trash2} label="Delete line item" danger disabled={!full} onClick={() => setConfirm({ kind: 'line', line: full })} />}
-                          </div>
-                        )
-                      })()}
-                    </td>
-                  )}
                 </tr>
               ))}
             </tbody>
