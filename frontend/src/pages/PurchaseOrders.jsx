@@ -14,16 +14,18 @@ export default function PurchaseOrders() {
   const [params] = useSearchParams()
   const [q, setQ] = useState(params.get('po') || '')
   const [project, setProject] = useState('')
+  const [spoc, setSpoc] = useState(params.get('spoc') || '')
   const [status, setStatus] = useState('ALL')
   const dq = useDebounced(q, 250)
   const [data, setData] = useState(null)
   const [projects, setProjects] = useState([])
   const [fullPos, setFullPos] = useState([])
   const [creating, setCreating] = useState(false)
+  const spocs = useMemo(() => [...new Set(fullPos.map((p) => p.spocName).filter(Boolean))].sort(), [fullPos])
 
   useEffect(() => {
-    api.get('/api/dashboard' + qs({ q: dq, project })).then(setData).catch((e) => toast.error('Could not load POs', e.message))
-  }, [dq, project, version]) // eslint-disable-line
+    api.get('/api/dashboard' + qs({ q: dq, project, spoc })).then(setData).catch((e) => toast.error('Could not load POs', e.message))
+  }, [dq, project, spoc, version]) // eslint-disable-line
   useEffect(() => {
     Promise.all([api.get('/api/projects'), api.get('/api/purchase-orders')]).then(([p, o]) => { setProjects(p); setFullPos(o) }).catch(() => {})
   }, [version])
@@ -45,10 +47,15 @@ export default function PurchaseOrders() {
           <option value="">All projects</option>
           {projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
         </select>
+        <select className="input md:w-52" value={spoc} onChange={(e) => setSpoc(e.target.value)} aria-label="Project SPOC">
+          <option value="">All SPOCs</option>
+          {spocs.map((s) => <option key={s} value={s}>{s}</option>)}
+          <option value="none">No SPOC yet</option>
+        </select>
         <Tabs active={status} onChange={setStatus} tabs={[
           { key: 'ALL', label: 'All', count: count('ALL') }, { key: 'ACTIVE', label: 'Active', count: count('ACTIVE') }, { key: 'CLOSED', label: 'Closed', count: count('CLOSED') },
         ]} />
-        {(q || project) && <button className="btn-secondary px-2.5" onClick={() => { setQ(''); setProject('') }} title="Clear filters"><FilterX className="h-4 w-4" /></button>}
+        {(q || project || spoc) && <button className="btn-secondary px-2.5" onClick={() => { setQ(''); setProject(''); setSpoc('') }} title="Clear filters"><FilterX className="h-4 w-4" /></button>}
       </div>
 
       {data && list.length > 0 && (

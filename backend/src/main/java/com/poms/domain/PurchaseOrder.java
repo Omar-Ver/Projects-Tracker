@@ -25,6 +25,11 @@ public class PurchaseOrder {
     private String currency = "USD";
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private PoStatus status = PoStatus.ACTIVE;
+    /** Single point of contact for this PO (optional). */
+    @Column(length = 150)
+    private String spocName;
+    @Column(length = 200)
+    private String spocEmail;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -60,4 +65,8 @@ public class PurchaseOrder {
     public void setStatus(PoStatus status) { this.status = status; }
     public Instant getCreatedAt() { return createdAt; }
     public List<PoLineItem> getLineItems() { return lineItems; }
+    public String getSpocName() { return spocName; }
+    public void setSpocName(String v) { this.spocName = v; }
+    public String getSpocEmail() { return spocEmail; }
+    public void setSpocEmail(String v) { this.spocEmail = v; }
 }

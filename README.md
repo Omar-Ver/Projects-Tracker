@@ -184,6 +184,20 @@ PO numbers, projects and status are multi-select (any selected value matches). T
 on the current month (pick another month if needed) and is recalculated for the filters. **Save filter** stores
 the current filters under a name (per user); pick it again from **Saved filters**.
 
+### One-time rewards
+
+On an employee profile, **One-time rewards → Add reward** asks for the amount, the invoice month, the PO number
+and the PO line item it is billed against (plus an optional reference number and note). The reward is added once,
+as its own line, to that month's invoice (preview, issued invoice, PDF, Excel, CSV) and to the dashboard revenue.
+It can be removed until an issued invoice contains it. The **Rewards** page lists every reward; a row opens
+the person's profile and history.
+
+### Project SPOC
+
+Each PO can have a SPOC (client single point of contact), set on New PO / Edit PO, or for many POs at once on
+the **Project SPOC** page (tick a whole project, e.g. all CBU POs). Filter by SPOC on the dashboard (multi-select)
+and on the Purchase Orders page.
+
 ### Re-allocating an employee
 
 **Re-allocate** (employee list or profile) opens a pop-up: 1) same or different project, 2) PO number,

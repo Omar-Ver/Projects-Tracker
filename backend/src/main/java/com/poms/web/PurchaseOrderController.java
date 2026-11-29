@@ -33,8 +33,9 @@ public class PurchaseOrderController {
                                        @RequestParam(required = false) String lineItem,
                                        @RequestParam(required = false) String employeeId,
                                        @RequestParam(required = false) String status,
-                                       @RequestParam(required = false) String month) {
-        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, month));
+                                       @RequestParam(required = false) String month,
+                                       @RequestParam(required = false) String spoc) {
+        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, month, spoc));
     }
 
     @GetMapping("/projects")
@@ -93,6 +94,10 @@ public class PurchaseOrderController {
     public PurchaseOrderDto addLine(@PathVariable Long id, @Valid @RequestBody LineItemRequest req) {
         return service.addLineItem(id, req);
     }
+
+    @PutMapping("/purchase-orders/spoc")
+    @Operation(summary = "Set or clear the SPOC on several POs at once")
+    public List<PurchaseOrderDto> assignSpoc(@Valid @RequestBody SpocAssignRequest req) { return service.assignSpoc(req); }
 
     @PatchMapping("/purchase-orders/{id}/status")
     public PurchaseOrderDto status(@PathVariable Long id, @Valid @RequestBody StatusRequest req) {

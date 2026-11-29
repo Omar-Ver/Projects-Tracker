@@ -10,9 +10,9 @@ public final class DashboardDtos {
 
     /** poNumber, project and status accept several values separated by commas (any of them matches). month = YYYY-MM for the revenue card. */
     public record DashboardFilter(String q, String poNumber, String project, String lineItem,
-                                  String employeeId, String status, String month) {
+                                  String employeeId, String status, String month, String spoc) {
         public boolean isEmpty() {
-            return blank(q) && blank(poNumber) && blank(project) && blank(lineItem) && blank(employeeId) && blank(status);
+            return blank(q) && blank(poNumber) && blank(project) && blank(lineItem) && blank(employeeId) && blank(status) && blank(spoc);
         }
         private static boolean blank(String s) { return s == null || s.isBlank(); }
     }
@@ -29,14 +29,15 @@ public final class DashboardDtos {
                           long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies) {}
 
     public record PoRow(Long poId, String poNumber, Long projectId, String projectName, String status, String currency,
-                        LocalDate startDate, LocalDate endDate, Metrics metrics, List<LineRow> lineItems) {}
+                        LocalDate startDate, LocalDate endDate, Metrics metrics, List<LineRow> lineItems, String spocName) {}
 
     public record ProjectRow(Long projectId, String projectName, String clientName, int poCount, Metrics metrics) {}
 
     public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics) {}
 
     /** Billed amount (pro-rata, like the invoice) for one month on the filtered lines. */
-    public record Revenue(int year, int month, BigDecimal amount, String currency, int lines, long employees, long proRated) {}
+    public record Revenue(int year, int month, BigDecimal amount, String currency, int lines, long employees, long proRated,
+                          long rewards, BigDecimal rewardAmount) {}
 
     public record DashboardResponse(LocalDate systemDate, boolean filtered, Totals totals,
                                     List<ProjectRow> projects, List<PoRow> purchaseOrders, Revenue revenue) {}

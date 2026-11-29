@@ -212,16 +212,20 @@ function InvoiceDocument({ p, title, issuedAt }) {
               </tr></thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {p.lines.map((l, i) => (
-                  <tr key={i} className={l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}>
+                  <tr key={i} className={l.kind === 'REWARD' ? 'bg-emerald-50/60 dark:bg-emerald-500/5' : l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}>
                     <td className="td font-semibold">{l.poNumber}</td>
                     <td className="td">{l.lineNumber}{l.lineDescription && <span className="text-slate-500"> · {l.lineDescription}</span>}</td>
                     <td className="td font-mono text-xs">{l.employeeId}</td>
                     <td className="td">
                       {l.employeeName}
-                      {l.note && <p className="text-xs text-amber-700 dark:text-amber-400">{l.note}</p>}
+                      {l.note && <p className={`text-xs ${l.kind === 'REWARD' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{l.note}</p>}
                     </td>
-                    <td className="td">{fmtDate(l.periodFrom)} – {fmtDate(l.periodTo)}</td>
-                    <td className="td text-center tabular-nums">{l.activeDays} / {l.totalDays}{l.proRated && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">PRO-RATA</span>}</td>
+                    <td className="td">
+                      {l.kind === 'REWARD'
+                        ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">One-time reward</span>
+                        : <>{fmtDate(l.periodFrom)} – {fmtDate(l.periodTo)}</>}
+                    </td>
+                    <td className="td text-center tabular-nums">{l.kind === 'REWARD' ? '—' : <>{l.activeDays} / {l.totalDays}</>}{l.proRated && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">PRO-RATA</span>}</td>
                     <td className="td text-right tabular-nums">{money(l.monthlyRate, l.currency)}</td>
                     <td className="td text-right font-semibold tabular-nums">{money(l.amount, l.currency)}</td>
                   </tr>

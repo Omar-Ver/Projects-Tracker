@@ -23,6 +23,10 @@ public class InvoiceLine {
     @Column(nullable = false) private int totalDays;
     @Column(nullable = false, precision = 14, scale = 2) private BigDecimal monthlyRate;
     @Column(nullable = false, precision = 16, scale = 2) private BigDecimal amount;
+    /** SERVICE (monthly, pro-rata) or REWARD (one-time). */
+    @Column(name = "line_type", nullable = false, length = 20) private String lineType = "SERVICE";
+    private Long rewardId;
+    @Column(length = 500) private String note;
 
     protected InvoiceLine() {}
     public InvoiceLine(String poNumber, String lineNumber, String lineDescription, String employeeCode, String employeeName,
@@ -47,4 +51,10 @@ public class InvoiceLine {
     public int getTotalDays() { return totalDays; }
     public BigDecimal getMonthlyRate() { return monthlyRate; }
     public BigDecimal getAmount() { return amount; }
+    public String getLineType() { return lineType; }
+    public Long getRewardId() { return rewardId; }
+    public String getNote() { return note; }
+    public InvoiceLine withMeta(String lineType, Long rewardId, String note) {
+        this.lineType = lineType == null ? "SERVICE" : lineType; this.rewardId = rewardId; this.note = note; return this;
+    }
 }

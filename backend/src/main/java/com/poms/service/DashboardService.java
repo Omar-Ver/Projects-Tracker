@@ -78,7 +78,7 @@ public class DashboardService {
             }
             poRows.add(new PoRow(po.getId(), po.getPoNumber(), shown.getId(), shown.getName(),
                     po.getStatus().name(), po.getCurrency(), po.getStartDate(), po.getEndDate(),
-                    sum(lines.stream().map(LineRow::metrics).toList()), lines));
+                    sum(lines.stream().map(LineRow::metrics).toList()), lines, po.getSpocName()));
         }
 
         Map<Long, List<PoRow>> byProject = poRows.stream()
@@ -137,6 +137,9 @@ public class DashboardService {
 
     private static boolean matches(DashboardFilter f, PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs) {
         List<BooleanSupplier> checks = new ArrayList<>();
+        // SPOC: any of the comma-separated names; "none" = POs without a SPOC
+        if (has(f.spoc())) checks.add(() -> tokens(f.spoc()).stream().anyMatch(t -> t.equalsIgnoreCase("none")
+                ? po.getSpocName() == null : t.equalsIgnoreCase(Objects.requireNonNullElse(po.getSpocName(), ""))));
         if (has(f.poNumber())) checks.add(() -> tokens(f.poNumber()).stream().anyMatch(t -> like(po.getPoNumber(), t)));
         if (has(f.project())) checks.add(() -> projectMatch(po.getProject(), f.project())
                 || as.stream().anyMatch(a -> a.getProject() != null && projectMatch(a.getProject(), f.project()))
@@ -145,7 +148,7 @@ public class DashboardService {
         if (has(f.employeeId())) checks.add(() ->as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.employeeId())));
         if (has(f.status())) checks.add(() -> tokens(f.status()).stream().anyMatch(t -> statusMatch(t.toUpperCase(Locale.ROOT), as, vs)));
         if (has(f.q())) checks.add(() ->like(po.getPoNumber(), f.q()) || like(po.getProject().getName(), f.q())
-                || like(po.getProject().getClientName(), f.q()) || like(li.getLineNumber(), f.q()) || like(li.getDescription(), f.q())
+                || like(po.getSpocName(), f.q()) || like(po.getProject().getClientName(), f.q()) || like(li.getLineNumber(), f.q()) || like(li.getDescription(), f.q())
                 || as.stream().anyMatch(a -> like(a.getEmployee().getEmployeeId(), f.q()) || like(a.getEmployee().getFullName(), f.q())));
         return checks.stream().allMatch(BooleanSupplier::getAsBoolean);
     }
@@ -186,7 +189,9 @@ public class DashboardService {
         Set<String> curs = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::currency).filter(Objects::nonNull).collect(Collectors.toSet());
         return new Revenue(ym.getYear(), ym.getMonthValue(), amount, curs.size() == 1 ? curs.iterator().next() : (curs.isEmpty() ? null : "MIXED"),
                 lines.size(), lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::employeeId).distinct().count(),
-                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::proRated).count());
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::proRated).count(),
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward).count(),
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward).map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     private static boolean statusMatch(String status, List<PoAssignment> as, List<VacantPosition> vs) {

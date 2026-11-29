@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { Contact, Search, UserCog, Mail, ArrowRight } from 'lucide-react'
+import { api, errorText } from '../api'
+import { useAuth, useSystem, useToast } from '../context'
+import { money } from '../format'
+import { Empty, Field, Modal, PageHeader, Spinner, StatusBadge, useDebounced } from '../components/ui'
+
+const NONE = '__none__'
+
+/** Project SPOCs: who is the client contact for which POs, and bulk assignment. */
+export default function Spocs() {
+  const { can } = useAuth()
+  const { version, refresh } = useSystem()
+  const [pos, setPos] = useState(null)
+  const [q, setQ] = useState('')
+  const [assign, setAssign] = useState(null) // { name, email, poIds }
+  const dq = useDebounced(q, 200)
+
+  useEffect(() => { api.get('/api/purchase-orders').then(setPos).catch(() => setPos([])) }, [version])
+
+  const groups = useMemo(() => {
+    const m = new Map()
+    ;(pos || []).forEach((p) => {
+      const key = p.spocName || NONE
+      const g = m.get(key) || { name: p.spocName, email: null, pos: [] }
+      if (!g.email && p.spocEmail) g.email = p.spocEmail
+      g.pos.push(p)
+      m.set(key, g)
+    })
+    const needle = dq.trim().toLowerCase()
+    return [...m.entries()]
+      .map(([key, g]) => ({ key, ...g, pos: g.pos.sort((a, b) => a.poNumber.localeCompare(b.poNumber)) }))
+      .filter((g) => !needle || [g.name, g.email, ...g.pos.flatMap((p) => [p.poNumber, p.projectName])]
+        .some((x) => x && x.toLowerCase().includes(needle)))
+      .sort((a, b) => (a.key === NONE) - (b.key === NONE) || (a.name || '').localeCompare(b.name || ''))
+  }, [pos, dq])
+
+  const totalOf = (list) => {
+    const byCur = {}
+    list.forEach((p) => { byCur[p.currency] = (byCur[p.currency] || 0) + Number(p.totalValue) })
+    return Object.entries(byCur).map(([c, v]) => money(v, c)).join(' + ')
+  }
+  const named = groups.filter((g) => g.key !== NONE).length
+
+  return (
+    <div>
+      <PageHeader title="Project SPOC"
+        subtitle="The client contact (single point of contact) responsible for each PO. Click a SPOC's POs to open them filtered."
+        actions={can.pos && <button className="btn-primary" onClick={() => setAssign({ name: '', email: '', poIds: [] })}><UserCog className="h-4 w-4" />Assign SPOC</button>} />
+
+      <div className="card mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input className="input pl-9" placeholder="Search SPOC name, email, PO number or project…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search SPOCs" />
+        </div>
+        {pos && <p className="text-xs text-slate-500">{named} SPOC{named === 1 ? '' : 's'} · {pos.filter((p) => p.spocName).length} of {pos.length} POs assigned</p>}
+      </div>
+
+      {!pos ? <div className="flex justify-center p-16"><Spinner /></div> : groups.length === 0 ? (
+        <div className="card"><Empty icon={Contact} title="No matches">Change the search.</Empty></div>
+      ) : (
+        <div className="grid gap-4 2xl:grid-cols-2">
+          {groups.map((g) => (
+            <section key={g.key} className={`card overflow-hidden ${g.key === NONE ? 'border-dashed' : ''}`}>
+              <div className="flex items-start gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold ${g.key === NONE ? 'bg-slate-100 text-slate-400 dark:bg-slate-800' : 'bg-indigo-600 text-white'}`}>
+                  {g.key === NONE ? '?' : g.name.split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-semibold">{g.key === NONE ? 'No SPOC yet' : g.name}</p>
+                  {g.email && <a href={`mailto:${g.email}`} className="flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"><Mail className="h-3 w-3" />{g.email}</a>}
+                  <p className="text-xs text-slate-500">{g.pos.length} PO{g.pos.length === 1 ? '' : 's'} · {totalOf(g.pos)}</p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+                  <Link to={`/purchase-orders?spoc=${encodeURIComponent(g.key === NONE ? 'none' : g.name)}`} className="btn-secondary px-2.5 py-1.5 text-xs">
+                    Open POs<ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                  {can.pos && (
+                    <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setAssign(g.key === NONE
+                      ? { name: '', email: '', poIds: g.pos.map((p) => p.id) }
+                      : { name: g.name, email: g.email || '', poIds: g.pos.map((p) => p.id), rename: g.name })}>
+                      {g.key === NONE ? 'Assign…' : 'Edit…'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {g.pos.map((p) => (
+                  <li key={p.id}>
+                    <Link to={`/purchase-orders?po=${encodeURIComponent(p.poNumber)}`} className="flex items-center gap-3 px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <span className="font-semibold">{p.poNumber}</span><StatusBadge status={p.status} />
+                      <span className="min-w-0 flex-1 truncate text-slate-500">{p.projectName}</span>
+                      <span className="shrink-0 tabular-nums text-slate-600 dark:text-slate-300">{money(p.totalValue, p.currency)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {assign && <AssignSpocModal initial={assign} pos={pos || []} onClose={() => setAssign(null)} onSaved={() => { setAssign(null); refresh() }} />}
+    </div>
+  )
+}
+
+/** Set (or clear) the SPOC on several POs at once; projects can be ticked as a whole (e.g. all CBU POs). */
+function AssignSpocModal({ initial, pos, onClose, onSaved }) {
+  const toast = useToast()
+  const [name, setName] = useState(initial.name)
+  const [email, setEmail] = useState(initial.email)
+  const [picked, setPicked] = useState(new Set(initial.poIds))
+  const [filter, setFilter] = useState('')
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const names = [...new Set(pos.map((p) => p.spocName).filter(Boolean))].sort()
+
+  const byProject = useMemo(() => {
+    const m = new Map()
+    pos.filter((p) => !filter || `${p.poNumber} ${p.projectName} ${p.spocName || ''}`.toLowerCase().includes(filter.toLowerCase()))
+      .forEach((p) => m.set(p.projectName, [...(m.get(p.projectName) || []), p]))
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [pos, filter])
+
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const toggleProject = (list) => setPicked((s) => {
+    const n = new Set(s); const all = list.every((p) => n.has(p.id))
+    list.forEach((p) => (all ? n.delete(p.id) : n.add(p.id))); return n
+  })
+
+  const save = async () => {
+    setSaving(true); setErrors({})
+    try {
+      // when editing a SPOC, POs that were unticked lose that SPOC
+      const removed = initial.rename ? initial.poIds.filter((id) => !picked.has(id)) : []
+      if (picked.size) await api.put('/api/purchase-orders/spoc', { poIds: [...picked], spocName: name || null, spocEmail: email || null })
+      if (removed.length) await api.put('/api/purchase-orders/spoc', { poIds: removed, spocName: null, spocEmail: null })
+      toast.success(name ? 'SPOC assigned' : 'SPOC cleared', name ? `${name} → ${picked.size} PO${picked.size === 1 ? '' : 's'}` : `${picked.size} PO(s) have no SPOC now`)
+      onSaved()
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save', errorText(e)) } finally { setSaving(false) }
+  }
+
+  return (
+    <Modal open onClose={onClose} width="max-w-2xl" title={initial.rename ? `Edit SPOC · ${initial.rename}` : 'Assign Project SPOC'}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-primary" disabled={saving || (!picked.size && !initial.rename)} onClick={save}>{name ? `Save for ${picked.size} PO${picked.size === 1 ? '' : 's'}` : 'Clear SPOC'}</button></>}>
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="SPOC name" hint="Leave empty to clear the SPOC on the ticked POs" error={errors.spocName}>
+            <input autoFocus className="input" list="spoc-names-assign" maxLength={150} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Mostafa Abotalb" />
+            <datalist id="spoc-names-assign">{names.map((n) => <option key={n} value={n} />)}</datalist>
+          </Field>
+          <Field label="SPOC email" hint="Optional" error={errors.spocEmail}>
+            <input type="email" className="input" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+        </div>
+        <div>
+          <div className="mb-2 flex items-center gap-2">
+            <p className="flex-1 text-sm font-semibold">POs <span className="font-normal text-slate-500">({picked.size} ticked)</span></p>
+            <input className="input h-8 w-48 text-xs" placeholder="Filter POs or projects…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          </div>
+          <div className="max-h-80 space-y-3 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+            {byProject.map(([project, list]) => {
+              const all = list.every((p) => picked.has(p.id)), some = list.some((p) => picked.has(p.id))
+              return (
+                <div key={project}>
+                  <label className="mb-1 flex cursor-pointer items-center gap-2 text-sm font-semibold">
+                    <input type="checkbox" checked={all} ref={(el) => { if (el) el.indeterminate = some && !all }} onChange={() => toggleProject(list)} />
+                    {project} <span className="font-normal text-slate-400">· all {list.length}</span>
+                  </label>
+                  <div className="ml-6 grid gap-1 sm:grid-cols-2">
+                    {list.map((p) => (
+                      <label key={p.id} className="flex cursor-pointer items-center gap-2 text-sm">
+                        <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+                        <span className="font-medium">{p.poNumber}</span>
+                        <span className="truncate text-xs text-slate-400">{p.spocName ? `now: ${p.spocName}` : 'no SPOC'}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}

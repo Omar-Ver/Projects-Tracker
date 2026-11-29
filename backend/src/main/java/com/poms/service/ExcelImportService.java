@@ -84,11 +84,13 @@ public class ExcelImportService {
     private final InvoiceRepository invoices;
     private final ClockService clock;
     private final AuditService audit;
+    private final EmployeeRewardRepository rewards;
 
     public ExcelImportService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                               EmployeeRepository employees, PoAssignmentRepository assignments,
                               VacantPositionRepository vacancies, InvoiceRepository invoices,
-                              ClockService clock, AuditService audit) {
+                              ClockService clock, AuditService audit, EmployeeRewardRepository rewards) {
+        this.rewards = rewards;
         this.projects = projects; this.orders = orders; this.lineItems = lineItems; this.employees = employees;
         this.assignments = assignments; this.vacancies = vacancies; this.invoices = invoices;
         this.clock = clock; this.audit = audit;
@@ -352,6 +354,7 @@ public class ExcelImportService {
         existing.put("employees", employees.count());
         existing.put("vacancies", vacancies.count());
         existing.put("invoices", invoices.count());
+        existing.put("rewards", rewards.count());
 
         final LocalDate end = poEndDate;
         List<ImportPo> poList = byPo.keySet().stream().map(po -> {
@@ -372,6 +375,7 @@ public class ExcelImportService {
         // ------------------------------------------------------------ replace the data
         invoices.deleteAll();
         invoices.flush();
+        rewards.deleteAllInBatch();
         vacancies.deleteAllInBatch();
         assignments.deleteAllInBatch();
         employees.deleteAllInBatch();

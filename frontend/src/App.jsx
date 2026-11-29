@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
-  Pin, PanelLeftClose, PanelLeftOpen,
+  Pin, PanelLeftClose, PanelLeftOpen, Gift, Contact,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -17,6 +17,8 @@ import Employees from './pages/Employees'
 import EmployeeProfile from './pages/EmployeeProfile'
 import AddCandidate from './pages/AddCandidate'
 import Invoices from './pages/Invoices'
+import Rewards from './pages/Rewards'
+import Spocs from './pages/Spocs'
 import AuditLog from './pages/AuditLog'
 import Admin from './pages/Settings'
 import Login from './pages/Login'
@@ -25,8 +27,10 @@ const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/purchase-orders', label: 'Purchase Orders', icon: FileStack },
+  { to: '/spocs', label: 'Project SPOC', icon: Contact },
   { to: '/employees', label: 'Employees | Candidates', icon: Users },
   { to: '/invoices', label: 'Monthly Invoices', icon: FileText },
+  { to: '/rewards', label: 'Rewards', icon: Gift },
   { to: '/audit', label: 'Audit Log', icon: ScrollText, needs: 'audit' },
   { to: '/admin', label: 'Admin & Permissions', icon: ShieldCheck, needs: 'admin' },
 ]
@@ -155,6 +159,8 @@ function Shell() {
           <Route path="/employees/:id" element={<EmployeeProfile />} />
           <Route path="/add" element={can.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
           <Route path="/invoices" element={<Invoices />} />
+          <Route path="/rewards" element={<Rewards />} />
+          <Route path="/spocs" element={<Spocs />} />
           <Route path="/audit" element={can.audit ? <AuditLog /> : <Navigate to="/dashboard" replace />} />
           <Route path="/admin" element={can.admin ? <Admin /> : <Navigate to="/dashboard" replace />} />
           <Route path="/settings" element={<Navigate to="/admin" replace />} />

@@ -32,7 +32,9 @@ public final class PoDtos {
             @NotNull(message = "Start date is required") LocalDate startDate,
             @NotNull(message = "End date is required") LocalDate endDate,
             @Size(min = 3, max = 3) String currency,
-            @NotEmpty(message = "At least one line item is required") List<@Valid LineItemRequest> lineItems) {}
+            @NotEmpty(message = "At least one line item is required") List<@Valid LineItemRequest> lineItems,
+            @Size(max = 150) String spocName,
+            @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail) {}
 
     /** Edit a PO header. Line items are edited individually. */
     public record PurchaseOrderUpdateRequest(
@@ -40,7 +42,14 @@ public final class PoDtos {
             @NotNull(message = "Project is required") Long projectId,
             @NotNull(message = "Start date is required") LocalDate startDate,
             @NotNull(message = "End date is required") LocalDate endDate,
-            @NotBlank @Size(min = 3, max = 3) String currency) {}
+            @NotBlank @Size(min = 3, max = 3) String currency,
+            @Size(max = 150) String spocName,
+            @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail) {}
+
+    /** Set (or clear, with a blank name) the SPOC on several POs at once. */
+    public record SpocAssignRequest(@NotEmpty(message = "Pick at least one PO") List<Long> poIds,
+                                    @Size(max = 150) String spocName,
+                                    @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail) {}
 
     /**
      * Edit a line item. {@code applyRateToCurrent}: also move the employees currently on this line (and its
@@ -63,7 +72,8 @@ public final class PoDtos {
                                    LocalDate endDate, String currency, String status, BigDecimal totalValue,
                                    List<LineItemDto> lineItems,
                                    /* other projects with people or vacancies on this PO */
-                                   List<Long> sharedProjectIds, List<String> sharedProjectNames) {}
+                                   List<Long> sharedProjectIds, List<String> sharedProjectNames,
+                                   String spocName, String spocEmail) {}
 
     /** A selectable allocation for onboarding: a free line item slot or an open vacancy. */
     public record AllocationOption(String type, Long lineItemId, Long vacancyId, String poNumber, String projectName,

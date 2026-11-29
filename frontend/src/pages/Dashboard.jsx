@@ -11,7 +11,7 @@ import { ConfirmDialog, Empty, IconButton, KpiCard, MultiSelect, PageHeader, Pro
 import SavedFilters from '../components/SavedFilters'
 import { NewPoModal, PoCard, ProjectModal } from '../components/po'
 
-const EMPTY_FILTERS = { q: '', poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [] }
+const EMPTY_FILTERS = { q: '', poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [], spocs: [] }
 const STATUS_OPTIONS = [
   { value: 'HIRED', label: 'Hired' }, { value: 'RESIGNING', label: 'Resigning' },
   { value: 'RESIGNED', label: 'Resigned' }, { value: 'VACANT', label: 'Open vacancy' },
@@ -22,6 +22,7 @@ const normalize = (f) => ({
   poNumbers: f.poNumbers || (f.poNumber ? [f.poNumber] : []),
   projects: f.projects || (f.project ? [f.project] : []),
   statuses: f.statuses || (f.status ? [f.status] : []),
+  spocs: f.spocs || [],
 })
 
 export default function Dashboard() {
@@ -49,7 +50,7 @@ export default function Dashboard() {
     setLoading(true)
     api.get('/api/dashboard' + qs({
       q: debounced.q, lineItem: debounced.lineItem, employeeId: debounced.employeeId,
-      poNumber: debounced.poNumbers.join(','), project: debounced.projects.join(','), status: debounced.statuses.join(','), month,
+      poNumber: debounced.poNumbers.join(','), project: debounced.projects.join(','), status: debounced.statuses.join(','), spoc: debounced.spocs.join(','), month,
     }))
       .then((d) => { if (!cancel) { setData(d); setError(null) } })
       .catch((e) => !cancel && setError(e.message))
@@ -111,11 +112,15 @@ export default function Dashboard() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search PO #, project, client, line item, employee ID or name…" value={filters.q} onChange={set('q')} />
         </div>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <MultiSelect label="PO numbers" allLabel="All PO numbers" value={filters.poNumbers} onChange={setList('poNumbers')}
-            options={options.pos.map((p) => ({ value: p.poNumber, label: p.poNumber, hint: p.projectName }))} />
+            options={options.pos.map((p) => ({ value: p.poNumber, label: p.poNumber, hint: p.spocName || p.projectName }))} />
           <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')}
             options={options.projects.map((p) => ({ value: p.name, label: p.name }))} />
+          <MultiSelect label="Project SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')}
+            options={[...[...new Set(options.pos.map((p) => p.spocName).filter(Boolean))].sort().map((n) => ({
+              value: n, label: n, hint: `${options.pos.filter((p) => p.spocName === n).length} PO`,
+            })), { value: 'none', label: 'No SPOC yet', hint: `${options.pos.filter((p) => !p.spocName).length} PO` }]} />
           <MultiSelect label="Status" allLabel="Any status" value={filters.statuses} onChange={setList('statuses')} options={STATUS_OPTIONS} />
           <input className="input" placeholder="Line item (e.g. 10, Java)" value={filters.lineItem} onChange={set('lineItem')} />
           <input className="input" placeholder="Employee ID" value={filters.employeeId} onChange={set('employeeId')} />
@@ -151,6 +156,7 @@ export default function Dashboard() {
             </p>
             <p className="mt-1 text-xs text-indigo-200">
               {rev ? `${rev.lines} billable line${rev.lines === 1 ? '' : 's'} · ${rev.employees} employee${rev.employees === 1 ? '' : 's'}${rev.proRated ? ` · ${rev.proRated} pro-rated` : ''}` : ''}
+              {rev?.rewards > 0 && ` · incl. ${rev.rewards} one-time reward${rev.rewards === 1 ? '' : 's'} (${plainAmount(rev.rewardAmount)})`}
               {data?.filtered ? ' · for the current filter' : ' · all POs'}
             </p>
           </div>

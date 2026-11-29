@@ -25,7 +25,18 @@ public final class InvoiceDtos {
     public record InvoiceLineDto(String poNumber, String projectName, String lineNumber, String lineDescription,
                                  String employeeId, String employeeName, LocalDate periodFrom, LocalDate periodTo,
                                  int activeDays, int totalDays, BigDecimal monthlyRate, BigDecimal amount,
-                                 boolean proRated, String note, String currency) {}
+                                 boolean proRated, String note, String currency,
+                                 /* SERVICE = monthly pro-rata line, REWARD = one-time reward */
+                                 String kind, Long rewardId) {
+        public InvoiceLineDto(String poNumber, String projectName, String lineNumber, String lineDescription,
+                              String employeeId, String employeeName, LocalDate periodFrom, LocalDate periodTo,
+                              int activeDays, int totalDays, BigDecimal monthlyRate, BigDecimal amount,
+                              boolean proRated, String note, String currency) {
+            this(poNumber, projectName, lineNumber, lineDescription, employeeId, employeeName, periodFrom, periodTo,
+                    activeDays, totalDays, monthlyRate, amount, proRated, note, currency, "SERVICE", null);
+        }
+        public boolean reward() { return "REWARD".equals(kind); }
+    }
 
     public record PoSubtotal(String poNumber, String projectName, String currency, int lines, BigDecimal amount) {}
 

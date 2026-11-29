@@ -50,6 +50,7 @@ public class InvoicePdfService {
     private static final Color LINE = new Color(0xE2, 0xE8, 0xF0);
     private static final Color HEAD_BG = new Color(0xF1, 0xF5, 0xF9);
     private static final Color PRORATA_BG = new Color(0xFF, 0xFB, 0xEB);
+    private static final Color REWARD_BG = new Color(0xEC, 0xFD, 0xF5);
     private static final Color AMBER = new Color(0xB4, 0x53, 0x09);
     private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
 
@@ -98,7 +99,7 @@ public class InvoicePdfService {
     private static InvoicePreview withProjects(InvoicePreview p, Map<String, String> poProject) {
         List<InvoiceLineDto> lines = p.lines().stream().map(l -> l.projectName() != null ? l : new InvoiceLineDto(l.poNumber(),
                 poProject.get(l.poNumber()), l.lineNumber(), l.lineDescription(), l.employeeId(), l.employeeName(), l.periodFrom(), l.periodTo(),
-                l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount(), l.proRated(), l.note(), l.currency())).toList();
+                l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount(), l.proRated(), l.note(), l.currency(), l.kind(), l.rewardId())).toList();
         List<PoSubtotal> subs = p.subtotals().stream().map(st -> st.projectName() != null ? st
                 : new PoSubtotal(st.poNumber(), poProject.get(st.poNumber()), st.currency(), st.lines(), st.amount())).toList();
         return new InvoicePreview(p.year(), p.month(), p.periodStart(), p.periodEnd(), p.totalDays(), p.projectId(), p.projectName(),
@@ -165,6 +166,7 @@ public class InvoicePdfService {
             Set<String> clientNames = projectNames.stream().map(clients::get).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
             long people = p.lines().stream().map(InvoiceLineDto::employeeId).distinct().count();
             long proRated = p.lines().stream().filter(InvoiceLineDto::proRated).count();
+            long rewardLines = p.lines().stream().filter(InvoiceLineDto::reward).count();
             String month = java.time.Month.of(p.month()).getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + p.year();
 
             float boxW = (CONTENT_W - 3 * 10) / 4f, boxH = 70;
@@ -177,7 +179,9 @@ public class InvoicePdfService {
                             + (p.subtotals().size() > 6 ? " +" + (p.subtotals().size() - 6) + " more (see summary)" : "")},
                     {"AMOUNT DUE", money(p.total()) + (cur.isEmpty() ? "" : " " + cur),
                             p.lines().size() + " line" + (p.lines().size() == 1 ? "" : "s") + " · " + people + " employee" + (people == 1 ? "" : "s")
-                                    + (proRated > 0 ? "\n" + proRated + " pro-rated" : "")},
+                                    + (proRated > 0 || rewardLines > 0 ? "\n" : "") + (proRated > 0 ? proRated + " pro-rated" : "")
+                                    + (proRated > 0 && rewardLines > 0 ? " · " : "")
+                                    + (rewardLines > 0 ? rewardLines + " one-time reward" + (rewardLines == 1 ? "" : "s") : "")},
             };
             for (int i = 0; i < boxes.length; i++) {
                 float bx = M + i * (boxW + 10);
@@ -230,7 +234,7 @@ public class InvoicePdfService {
                 InvoiceLineDto l = p.lines().get(i);
                 currentPo = l.poNumber();
                 String[] cells = {String.valueOf(++n), l.poNumber(), l.lineNumber(), nz(l.lineDescription()), l.employeeId(), l.employeeName(),
-                        D.format(l.periodFrom()) + " - " + D.format(l.periodTo()), l.activeDays() + " / " + l.totalDays(),
+                        l.reward() ? "One-time reward" : D.format(l.periodFrom()) + " - " + D.format(l.periodTo()), l.reward() ? "-" : l.activeDays() + " / " + l.totalDays(),
                         money(l.monthlyRate()), money(l.amount())};
                 List<List<String>> wrapped = new ArrayList<>();
                 int maxLines = 1;
@@ -241,7 +245,8 @@ public class InvoicePdfService {
                 List<String> noteLines = l.note() == null ? List.of() : wrap((l.proRated() ? "Pro-rata: " : "") + l.note(), italic, 7, WIDTHS[5] + WIDTHS[6] - 8);
                 float rowH = 6 + maxLines * 10 + noteLines.size() * 9 + (noteLines.isEmpty() ? 0 : 1);
                 if (y - rowH < M + FOOTER_H + 4) { newPage(); tableHeader(); }
-                if (l.proRated()) rect(M, y - rowH, CONTENT_W, rowH, PRORATA_BG);
+                if (l.reward()) rect(M, y - rowH, CONTENT_W, rowH, REWARD_BG);
+                else if (l.proRated()) rect(M, y - rowH, CONTENT_W, rowH, PRORATA_BG);
                 float x = M;
                 for (int c = 0; c < cells.length; c++) {
                     float ty = y - 11;
@@ -284,7 +289,7 @@ public class InvoicePdfService {
         void notes() throws IOException {
             List<String> ls = new ArrayList<>();
             ls.add("Pro-rata = monthly rate / calendar days in the month x active days. Highlighted rows are pro-rated "
-                    + "(mid-month start, re-allocation, resignation or PO end).");
+                    + "(mid-month start, re-allocation, resignation or PO end)." + (p.lines().stream().anyMatch(InvoiceLineDto::reward) ? " Green rows are one-time rewards granted by the client for this month." : ""));
             if (s.invoiceFooter() != null && !s.invoiceFooter().isBlank()) ls.addAll(lines(s.invoiceFooter()));
             for (String raw : ls) {
                 for (String l : wrap(raw, regular, 8, CONTENT_W)) {

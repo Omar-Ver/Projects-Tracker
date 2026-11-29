@@ -18,6 +18,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     @Query("select distinct i.invoiceNumber from Invoice i join i.lines l where l.employeeCode = :code order by i.invoiceNumber")
     List<String> findNumbersByEmployeeCode(String code);
 
+    /** Issued invoices that contain this one-time reward (blocks deleting the reward). */
+    @Query("select distinct i.invoiceNumber from Invoice i join i.lines l where l.rewardId = :rewardId order by i.invoiceNumber")
+    List<String> findNumbersByRewardId(Long rewardId);
+
     /** Issued invoices that bill this PO (blocks deleting the PO). */
     @Query("select distinct i.invoiceNumber from Invoice i left join i.lines l "
             + "where upper(i.poNumber) = upper(:po) or upper(l.poNumber) = upper(:po) order by i.invoiceNumber")

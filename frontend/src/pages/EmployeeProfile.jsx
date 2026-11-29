@@ -10,6 +10,7 @@ import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../components/ui'
 import HistoryTimeline from '../components/History'
 import ReallocateModal from '../components/ReallocateModal'
+import { RewardsSection } from '../components/Rewards'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -135,6 +136,8 @@ export default function EmployeeProfile() {
               <Empty icon={Briefcase} title="No active PO allocation">{resigned ? 'Allocation closed on the last working day.' : 'Use “Assign to PO” to allocate.'}</Empty>
             )}
           </section>
+
+          <RewardsSection emp={emp} />
 
           {/* History */}
           <section className="card overflow-hidden">

@@ -24,12 +24,13 @@ public class EmployeeService {
     private final SettingsService settings;
     private final AuditService audit;
     private final ProjectRepository projects;
+    private final EmployeeRewardRepository rewards;
 
     public EmployeeService(EmployeeRepository employees, PoAssignmentRepository assignments,
                            VacantPositionRepository vacancies, PurchaseOrderService poService,
                            ClockService clock, InvoiceRepository invoices, SettingsService settings, AuditService audit,
-                           ProjectRepository projects) {
-        this.projects = projects;
+                           ProjectRepository projects, EmployeeRewardRepository rewards) {
+        this.projects = projects; this.rewards = rewards;
         this.employees = employees; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
         this.invoices = invoices; this.settings = settings; this.audit = audit;
@@ -190,6 +191,7 @@ public class EmployeeService {
             if (v.getStatus() == VacancyStatus.FILLED) v.setVacatedBy(null);
             else { vacancies.delete(v); notes.add("vacancy #" + v.getId() + " removed"); }
         }
+        rewards.deleteAll(rewards.findByEmployeeIdOrderByBillingYearDescBillingMonthDescIdDesc(id));
         assignments.deleteAll(assignments.findByEmployeeIdOrderByStartDateDesc(id));
         employees.delete(e);
         employees.flush();

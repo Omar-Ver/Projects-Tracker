@@ -53,6 +53,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           <div>
             <p className="font-semibold">{po.poNumber} <StatusBadge status={po.status} className="ml-1" /></p>
             <p className="text-xs text-slate-500">{po.projectName} · {fmtDate(po.startDate)} → {fmtDate(po.endDate)}</p>
+            {po.spocName && <p className="text-xs text-slate-500">SPOC: <span className="font-medium text-slate-700 dark:text-slate-200">{po.spocName}</span></p>}
           </div>
         </div>
         <div className="ml-auto grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
@@ -229,7 +230,8 @@ export function EditPoModal({ open, onClose, po, projects, onSaved }) {
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (open) {
-      setForm({ poNumber: po.poNumber, projectId: String(po.projectId), startDate: po.startDate, endDate: po.endDate, currency: po.currency })
+      setForm({ poNumber: po.poNumber, projectId: String(po.projectId), startDate: po.startDate, endDate: po.endDate, currency: po.currency,
+        spocName: po.spocName ?? '', spocEmail: po.spocEmail ?? '' })
       setErrors({})
     }
   }, [open]) // eslint-disable-line
@@ -256,6 +258,8 @@ export function EditPoModal({ open, onClose, po, projects, onSaved }) {
         <Field label="Start date" required error={errors.startDate}><input type="date" className="input" value={form.startDate} onChange={set('startDate')} /></Field>
         <Field label="End date" required error={errors.endDate}><input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} value={form.endDate} onChange={set('endDate')} /></Field>
         <Field label="Currency" error={errors.currency}><input className="input" maxLength={3} value={form.currency} onChange={set('currency')} /></Field>
+        <SpocFields name={form.spocName} email={form.spocEmail} errors={errors}
+          onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
       </div>
       <p className="mt-4 text-xs text-slate-500">Invoices only bill days inside the PO period, so shortening it reduces future (and re-generated) invoices. Issued invoices never change.</p>
     </Modal>
@@ -322,7 +326,7 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
 
 export function NewPoModal({ open, onClose, projects, onCreated }) {
   const toast = useToast()
-  const [form, setForm] = useState({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: defaultCurrency() })
+  const [form, setForm] = useState({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: defaultCurrency(), spocName: '', spocEmail: '' })
   const [lines, setLines] = useState([{ ...blankLine(), lineNumber: '10' }])
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -350,7 +354,7 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         })),
       })
       toast.success('Purchase order created', `${form.poNumber.toUpperCase()} with ${lines.length} line item(s)`)
-      setForm({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: defaultCurrency() })
+      setForm({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: defaultCurrency(), spocName: '', spocEmail: '' })
       setLines([{ ...blankLine(), lineNumber: '10' }]); setErrors({})
       onCreated(); onClose()
     } catch (e) {
@@ -377,6 +381,8 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         <Field label="Start date" required error={errors.startDate}><input type="date" className="input" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></Field>
         <Field label="End date" required error={errors.endDate} hint={months ? `${months} month(s)` : ''}><input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></Field>
         <Field label="Currency"><input className="input" maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} /></Field>
+        <SpocFields name={form.spocName} email={form.spocEmail} errors={errors}
+          onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
       </div>
       <div className="mt-5">
         <div className="mb-2 flex items-center justify-between">
@@ -399,5 +405,32 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         <p className="mt-2 text-xs text-slate-500">Leave budget empty to default to rate × headcount × PO months.</p>
       </div>
     </Modal>
+  )
+}
+
+/** Known SPOC names (from all POs) for suggestions while typing. */
+export function useSpocNames() {
+  const [names, setNames] = useState([])
+  useEffect(() => {
+    api.get('/api/purchase-orders')
+      .then((list) => setNames([...new Set(list.map((p) => p.spocName).filter(Boolean))].sort((a, b) => a.localeCompare(b))))
+      .catch(() => {})
+  }, [])
+  return names
+}
+
+/** SPOC name + email inputs, with suggestions so the same person is typed the same way. */
+function SpocFields({ name, email, errors, onChange }) {
+  const names = useSpocNames()
+  return (
+    <>
+      <Field label="Project SPOC" hint="Client contact responsible for this PO (optional)" error={errors.spocName}>
+        <input className="input" list="spoc-names" maxLength={150} value={name || ''} onChange={(e) => onChange('spocName', e.target.value)} placeholder="e.g. Mostafa Abotalb" />
+        <datalist id="spoc-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+      </Field>
+      <Field label="SPOC email" hint="Optional" error={errors.spocEmail}>
+        <input type="email" className={`input ${errors.spocEmail ? 'input-error' : ''}`} maxLength={200} value={email || ''} onChange={(e) => onChange('spocEmail', e.target.value)} />
+      </Field>
+    </>
   )
 }

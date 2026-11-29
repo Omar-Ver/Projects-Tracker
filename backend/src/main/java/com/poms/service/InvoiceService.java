@@ -31,11 +31,12 @@ public class InvoiceService {
     private final ProjectRepository projects;
     private final SettingsService settings;
     private final AuditService audit;
+    private final RewardService rewards;
 
     public InvoiceService(PoAssignmentRepository assignments, InvoiceRepository invoices, ProjectRepository projects,
-                          SettingsService settings, AuditService audit) {
+                          SettingsService settings, AuditService audit, RewardService rewards) {
         this.assignments = assignments; this.invoices = invoices; this.projects = projects;
-        this.settings = settings; this.audit = audit;
+        this.settings = settings; this.audit = audit; this.rewards = rewards;
     }
 
     private record Row(Long lineItemId, InvoiceLineDto dto, boolean startsInMonth, boolean endsByResignation) {}
@@ -88,8 +89,15 @@ public class InvoiceService {
             }
             lines.add(d);
         }
+        // One-time rewards granted for this month, under the same project / PO filters.
+        for (RewardService.Billable b : rewards.billable(ym)) {
+            if (poFilter != null && !b.po().getPoNumber().equalsIgnoreCase(poFilter)) continue;
+            if (req.projectId() != null && !b.project().getId().equals(req.projectId())) continue;
+            lines.add(b.line());
+        }
+        // monthly lines first, then each line's one-time rewards
         lines.sort(Comparator.comparing(InvoiceLineDto::poNumber).thenComparing(InvoiceLineDto::lineNumber)
-                .thenComparing(InvoiceLineDto::periodFrom).thenComparing(InvoiceLineDto::employeeId));
+                .thenComparing(InvoiceLineDto::reward).thenComparing(InvoiceLineDto::periodFrom).thenComparing(InvoiceLineDto::employeeId));
         return assemble(req.year(), req.month(), req.projectId(), projectName, poFilter, lines);
     }
 
@@ -107,7 +115,8 @@ public class InvoiceService {
         Invoice inv = new Invoice(number, req.year(), req.month(), req.projectId(), p.poNumber(), p.total(), p.currency());
         for (InvoiceLineDto l : p.lines()) {
             inv.addLine(new InvoiceLine(l.poNumber(), l.lineNumber(), l.lineDescription(), l.employeeId(), l.employeeName(),
-                    l.periodFrom(), l.periodTo(), l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount()));
+                    l.periodFrom(), l.periodTo(), l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount())
+                    .withMeta(l.kind(), l.rewardId(), l.note()));
         }
         invoices.save(inv);
         audit.record("INVOICE_ISSUED", "Invoice", inv.getId(), number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency());
@@ -133,8 +142,9 @@ public class InvoiceService {
         String projectName = inv.getProjectId() == null ? null : projects.findById(inv.getProjectId()).map(Project::getName).orElse(null);
         List<InvoiceLineDto> lines = inv.getLines().stream().map(l -> new InvoiceLineDto(l.getPoNumber(), null, l.getLineNumber(),
                 l.getLineDescription(), l.getEmployeeCode(), l.getEmployeeName(), l.getPeriodFrom(), l.getPeriodTo(),
-                l.getActiveDays(), l.getTotalDays(), l.getMonthlyRate(), l.getAmount(), l.getActiveDays() != l.getTotalDays(),
-                null, inv.getCurrency())).toList();
+                l.getActiveDays(), l.getTotalDays(), l.getMonthlyRate(), l.getAmount(),
+                !"REWARD".equals(l.getLineType()) && l.getActiveDays() != l.getTotalDays(),
+                l.getNote(), inv.getCurrency(), l.getLineType(), l.getRewardId())).toList();
         return new IssuedInvoice(summary(inv), assemble(inv.getBillingYear(), inv.getBillingMonth(), inv.getProjectId(),
                 projectName, inv.getPoNumber(), lines));
     }

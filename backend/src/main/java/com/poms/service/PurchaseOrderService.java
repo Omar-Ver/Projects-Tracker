@@ -23,10 +23,13 @@ public class PurchaseOrderService {
     private final InvoiceRepository invoices;
     private final SettingsService settings;
     private final AuditService audit;
+    private final EmployeeRewardRepository rewards;
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
-                                InvoiceRepository invoices, SettingsService settings, AuditService audit) {
+                                InvoiceRepository invoices, SettingsService settings, AuditService audit,
+                                EmployeeRewardRepository rewards) {
+        this.rewards = rewards;
         this.projects = projects; this.orders = orders; this.lineItems = lineItems;
         this.assignments = assignments; this.vacancies = vacancies;
         this.invoices = invoices; this.settings = settings; this.audit = audit;
@@ -159,6 +162,8 @@ public class PurchaseOrderService {
                 Normalizer.isBlank(req.currency()) ? settings.currency() : req.currency().toUpperCase(Locale.ROOT));
         long months = Math.max(1, ChronoUnit.MONTHS.between(req.startDate().withDayOfMonth(1), req.endDate().withDayOfMonth(1)) + 1);
         for (LineItemRequest li : req.lineItems()) po.addLineItem(newLine(li, months));
+        po.setSpocName(trimToNull(req.spocName()));
+        po.setSpocEmail(trimToNull(req.spocEmail()));
         PurchaseOrderDto dto = toDto(orders.save(po), Map.of(), Map.of());
         audit.record("PO_CREATED", "PurchaseOrder", dto.id(), number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
         return dto;
@@ -181,6 +186,10 @@ public class PurchaseOrderService {
             changes.add("period " + req.startDate() + " → " + req.endDate());
         String currency = req.currency().toUpperCase(Locale.ROOT);
         if (!po.getCurrency().equals(currency)) changes.add("currency → " + currency);
+        String spoc = trimToNull(req.spocName()), spocEmail = trimToNull(req.spocEmail());
+        if (!Objects.equals(po.getSpocName(), spoc)) changes.add("SPOC " + Objects.requireNonNullElse(po.getSpocName(), "none") + " → " + Objects.requireNonNullElse(spoc, "none"));
+        po.setSpocName(spoc);
+        po.setSpocEmail(spocEmail);
         po.setPoNumber(number);
         po.setProject(project);
         po.setStartDate(req.startDate());
@@ -198,6 +207,9 @@ public class PurchaseOrderService {
     @Transactional
     public void deleteOrder(Long id) {
         PurchaseOrder po = find(id);
+        long rewarded = rewards.countByLineItemPurchaseOrderId(id);
+        if (rewarded > 0)
+            throw ApiException.rule("PO " + po.getPoNumber() + " has " + rewarded + " one-time reward(s) billed on it, so it can't be deleted. Close it instead.");
         long used = assignments.countByLineItemPurchaseOrderId(id);
         if (used > 0)
             throw ApiException.rule("PO " + po.getPoNumber() + " has " + used + " employee assignment(s) in its history, so it can't be deleted. Close it instead to keep the record.");
@@ -249,8 +261,8 @@ public class PurchaseOrderService {
         PurchaseOrder po = find(poId);
         PoLineItem li = po.getLineItems().stream().filter(l -> l.getId().equals(lineId)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("Line item " + lineId + " not found on PO " + po.getPoNumber() + "."));
-        if (assignments.countByLineItemId(lineId) > 0 || vacancies.countByLineItemId(lineId) > 0)
-            throw ApiException.rule("Line " + li.getLineNumber() + " has employee or vacancy history, so it can't be deleted. Reduce its headcount or close the PO instead.");
+        if (assignments.countByLineItemId(lineId) > 0 || vacancies.countByLineItemId(lineId) > 0 || rewards.countByLineItemId(lineId) > 0)
+            throw ApiException.rule("Line " + li.getLineNumber() + " has employee, vacancy or reward history, so it can't be deleted. Reduce its headcount or close the PO instead.");
         if (po.getLineItems().size() == 1)
             throw ApiException.rule("A PO needs at least one line item. Delete the whole PO instead.");
         po.getLineItems().remove(li);
@@ -282,6 +294,28 @@ public class PurchaseOrderService {
         audit.record("PO_STATUS_CHANGED", "PurchaseOrder", poId, po.getPoNumber(), po.getStatus().name());
         return toDto(po, slotUsage());
     }
+
+    /** Set or clear the SPOC on several POs at once (Project SPOC page). */
+    @Transactional
+    public List<PurchaseOrderDto> assignSpoc(SpocAssignRequest req) {
+        String spoc = trimToNull(req.spocName()), email = trimToNull(req.spocEmail());
+        List<PurchaseOrder> list = orders.findAllById(req.poIds());
+        if (list.size() != new HashSet<>(req.poIds()).size()) throw ApiException.rule("One or more POs were not found.");
+        for (PurchaseOrder po : list) {
+            String before = po.getSpocName();
+            po.setSpocName(spoc);
+            po.setSpocEmail(email);
+            if (!Objects.equals(before, spoc))
+                audit.record("PO_UPDATED", "PurchaseOrder", po.getId(), po.getPoNumber(),
+                        "SPOC " + Objects.requireNonNullElse(before, "none") + " → " + Objects.requireNonNullElse(spoc, "none"));
+        }
+        orders.flush();
+        Map<Long, SlotUsage> usage = slotUsage();
+        Map<Long, Map<Long, String>> shared = sharedProjects();
+        return list.stream().map(po -> toDto(po, usage, shared)).toList();
+    }
+
+    private static String trimToNull(String s) { return s == null || s.isBlank() ? null : s.trim().replaceAll("\\s+", " "); }
 
     /** Everything a new hire can be allocated to: free slots on active POs and open vacancies. */
     @Transactional(readOnly = true)
@@ -354,6 +388,6 @@ public class PurchaseOrderService {
         }).toList();
         return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
                 po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines,
-                new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()));
+                new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()), po.getSpocName(), po.getSpocEmail());
     }
 }
