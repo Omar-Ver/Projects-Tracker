@@ -1,0 +1,45 @@
+package com.poms.web;
+
+import com.poms.service.RenewalService;
+import com.poms.web.dto.RenewalDtos.*;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+/** Under /api/employees so the existing rules apply: everyone can view, the Employees permission can act. */
+@RestController
+@RequestMapping("/api/employees/renewals")
+@Tag(name = "Contract renewals", description = "Upcoming contract renewals, bulk renew / not renewed, SPOC renewal list PDF")
+public class RenewalController {
+
+    private final RenewalService service;
+
+    public RenewalController(RenewalService service) { this.service = service; }
+
+    @GetMapping
+    @Operation(summary = "People whose contract ends within the next N days (overdue included)")
+    public RenewalList list(@RequestParam(defaultValue = "60") int days) { return service.list(days); }
+
+    @PostMapping("/renew")
+    @Operation(summary = "Renew the selected contracts to a date, or by N months after each one's current end")
+    public BulkResult renew(@RequestBody RenewRequest req) { return service.renew(req); }
+
+    @PostMapping("/terminate")
+    @Operation(summary = "Not renewed: set the last working day, keeping the PO position (vacancy) or closing it")
+    public BulkResult terminate(@RequestBody TerminateRequest req) { return service.terminate(req); }
+
+    @GetMapping("/pdf")
+    @Operation(summary = "Renewal list PDF for the selected people, one section per SPOC")
+    public ResponseEntity<byte[]> pdf(@RequestParam List<Long> ids, @RequestParam(required = false) String spoc) {
+        String name = "Renewal list " + java.time.LocalDate.now() + ".pdf";
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
+                .body(service.pdf(ids, spoc));
+    }
+}

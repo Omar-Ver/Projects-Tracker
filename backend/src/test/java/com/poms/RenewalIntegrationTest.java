@@ -1,0 +1,135 @@
+package com.poms;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.poms.domain.AppUser;
+import com.poms.domain.Employee;
+import com.poms.domain.UserRole;
+import com.poms.repository.AppUserRepository;
+import com.poms.repository.EmployeeRepository;
+import com.poms.service.ClockService;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Upcoming renewals: who is due, bulk renew, bulk not-renewed (keep / close the position) and the SPOC PDF. */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:poms-renewal-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "poms.lifecycle-cron=-"
+})
+class RenewalIntegrationTest {
+
+    @Autowired WebApplicationContext context;
+    @Autowired ObjectMapper json;
+    @Autowired AppUserRepository users;
+    @Autowired EmployeeRepository employees;
+    @Autowired PasswordEncoder encoder;
+    @Autowired ClockService clock;
+    MockMvc mvc;
+
+    @BeforeEach
+    void setUp() {
+        if (!users.existsByUsername("qa-renew")) {
+            AppUser a = new AppUser("qa-renew", "QA", encoder.encode("qa-pass-123"), UserRole.ADMIN);
+            a.setMustChangePassword(false);
+            users.save(a);
+        }
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
+                .defaultRequest(get("/").with(csrf()).with(user("qa-renew").authorities(
+                        new SimpleGrantedAuthority("PERM_POS"), new SimpleGrantedAuthority("PERM_EMPLOYEES")))).build();
+    }
+
+    private JsonNode fetch(String url) throws Exception {
+        return json.readTree(mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private JsonNode send(String url, Object body) throws Exception {
+        return json.readTree(mvc.perform(post(url).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private JsonNode rowFor(JsonNode list, long id) {
+        for (JsonNode r : list.get("rows")) if (r.get("id").asLong() == id) return r;
+        return null;
+    }
+
+    @Test
+    void renewTerminateAndPdf() throws Exception {
+        LocalDate today = clock.today();
+        // people on a PO: due at the PO end when no contract date is recorded
+        JsonNode all = fetch("/api/employees/renewals?days=3660");
+        List<JsonNode> onPo = new ArrayList<>();
+        for (JsonNode r : all.get("rows")) if (r.hasNonNull("poNumber")) onPo.add(r);
+        assertThat(onPo.size()).isGreaterThanOrEqualTo(3);
+        long a = onPo.get(0).get("id").asLong(), b = onPo.get(1).get("id").asLong(), c = onPo.get(2).get("id").asLong();
+
+        // A: contract ends in 10 days -> in the 30-day list, from the contract date
+        Employee ea = employees.findById(a).orElseThrow();
+        ea.setContractEndDate(today.plusDays(10));
+        employees.save(ea);
+        JsonNode soon = rowFor(fetch("/api/employees/renewals?days=30"), a);
+        assertThat(soon).isNotNull();
+        assertThat(soon.get("dueSource").asText()).isEqualTo("CONTRACT");
+        assertThat(soon.get("daysLeft").asLong()).isEqualTo(10);
+
+        // renew A for 12 months -> new end date, gone from the 30-day list
+        JsonNode renewed = send("/api/employees/renewals/renew", Map.of("employeeIds", List.of(a), "months", 12));
+        assertThat(renewed.get("succeeded").asInt()).isEqualTo(1);
+        assertThat(employees.findById(a).orElseThrow().getContractEndDate()).isEqualTo(today.plusDays(10).plusMonths(12));
+        assertThat(rowFor(fetch("/api/employees/renewals?days=30"), a)).isNull();
+
+        // B not renewed, position kept -> open vacancy; C not renewed, position closed -> no vacancy
+        LocalDate lwd = today.plusDays(5);
+        JsonNode ended = send("/api/employees/renewals/terminate", Map.of("items", List.of(
+                Map.of("employeeId", b, "lastWorkingDay", lwd.toString(), "keepPosition", true),
+                Map.of("employeeId", c, "lastWorkingDay", lwd.toString(), "keepPosition", false))));
+        assertThat(ended.get("succeeded").asInt()).isEqualTo(2);
+        String codeB = employees.findById(b).orElseThrow().getEmployeeId(), codeC = employees.findById(c).orElseThrow().getEmployeeId();
+        boolean vacancyB = false, vacancyC = false;
+        for (JsonNode v : fetch("/api/vacancies?status=OPEN")) {
+            if (codeB.equals(v.path("vacatedByEmployeeId").asText())) vacancyB = true;
+            if (codeC.equals(v.path("vacatedByEmployeeId").asText())) vacancyC = true;
+        }
+        assertThat(vacancyB).isTrue();
+        assertThat(vacancyC).isFalse();
+        Employee eb = employees.findById(b).orElseThrow();
+        assertThat(eb.getLastWorkingDay()).isEqualTo(lwd);
+        assertThat(eb.getResignationReason()).isNotBlank();
+        // people leaving are no longer up for renewal, and renewing them is refused per row
+        assertThat(rowFor(fetch("/api/employees/renewals?days=3660"), b)).isNull();
+        JsonNode refused = send("/api/employees/renewals/renew", Map.of("employeeIds", List.of(b, a), "newEndDate", today.plusYears(3).toString()));
+        assertThat(refused.get("succeeded").asInt()).isEqualTo(1);
+        assertThat(refused.get("failed").asInt()).isEqualTo(1);
+
+        // the SPOC renewal list
+        byte[] pdf = mvc.perform(get("/api/employees/renewals/pdf?ids=" + a + "&spoc=Jane SPOC"))
+                .andExpect(status().isOk()).andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var doc = Loader.loadPDF(pdf)) {
+            String text = new PDFTextStripper().getText(doc);
+            assertThat(text).contains("For SPOC: Jane SPOC").contains(ea.getFullName()).contains(ea.getEmployeeId())
+                    .contains("Candidate name").contains("HR code").contains("Job title").contains("Team");
+        }
+    }
+}

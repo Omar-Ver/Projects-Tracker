@@ -188,6 +188,7 @@ export default function EmployeeProfile() {
             <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} />
             <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} />
             <Info icon={CalendarDays} label="Hire date" value={fmtDate(emp.hireDate)} />
+            <Info icon={CalendarDays} label="Contract end" value={emp.contractEndDate ? fmtDate(emp.contractEndDate) : 'Not set'} />
             {emp.team && <Info icon={Users} label="Team" value={emp.team} />}
             {emp.recruiter && <Info label="Recruiter" value={emp.recruiter} />}
             {emp.noticePeriod && <Info label="Notice period" value={/^\d+$/.test(emp.noticePeriod) ? `${emp.noticePeriod} days` : emp.noticePeriod} />}
@@ -287,7 +288,7 @@ function EditModal({ open, onClose, emp, onSaved }) {
       setF({ employeeId: emp.employeeId, fullName: emp.fullName, email: emp.email ?? '', phone: emp.phone ?? '', role: emp.role, hireDate: emp.hireDate,
         monthlySalary: emp.monthlySalary ?? '', skills: emp.skills ?? '', experienceYears: emp.experienceYears ?? '',
         shortName: emp.shortName ?? '', team: emp.team ?? '', recruiter: emp.recruiter ?? '', noticePeriod: emp.noticePeriod ?? '',
-        positionBudget: emp.positionBudget ?? '', resignationReason: emp.resignationReason ?? '', resignedOn: emp.resignedOn ?? '', notes: emp.notes ?? '' })
+        positionBudget: emp.positionBudget ?? '', resignationReason: emp.resignationReason ?? '', resignedOn: emp.resignedOn ?? '', notes: emp.notes ?? '', contractEndDate: emp.contractEndDate ?? '' })
       setErrors({})
     }
   }, [open, emp])
@@ -301,7 +302,7 @@ function EditModal({ open, onClose, emp, onSaved }) {
         hireDate: f.hireDate, monthlySalary: num(f.monthlySalary), skills: f.skills, experienceYears: num(f.experienceYears),
         extra: {
           shortName: f.shortName, team: f.team, recruiter: f.recruiter, noticePeriod: f.noticePeriod,
-          positionBudget: num(f.positionBudget), resignationReason: f.resignationReason, resignedOn: f.resignedOn || null, notes: f.notes,
+          positionBudget: num(f.positionBudget), resignationReason: f.resignationReason, resignedOn: f.resignedOn || null, notes: f.notes, contractEndDate: f.contractEndDate || null,
         },
       })
       toast.success('Profile updated', f.employeeId)
@@ -321,6 +322,7 @@ function EditModal({ open, onClose, emp, onSaved }) {
         <Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
         <Field label="Team"><input className="input" value={f.team} onChange={set('team')} /></Field>
         <Field label="Hire date" required error={errors.hireDate}><input type="date" className="input" value={f.hireDate} onChange={set('hireDate')} /></Field>
+        <Field label="Contract end date" hint="Used by Upcoming renewals"><input type="date" className="input" value={f.contractEndDate} onChange={set('contractEndDate')} /></Field>
         <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
         <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>
         <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>

@@ -51,6 +51,7 @@ public class ExcelImportService {
         COLUMNS.put("replacing", List.of("replacing"));
         COLUMNS.put("reason", List.of("resignationreason"));
         COLUMNS.put("lwd", List.of("lastworkingday", "lwd"));
+        COLUMNS.put("contractEnd", List.of("contractenddate", "contractend", "contractexpiry", "contractexpirydate", "renewaldate", "enddate"));
         COLUMNS.put("resignedOn", List.of("resignedon"));
         COLUMNS.put("comment", List.of("comment", "comments", "notes"));
         COLUMNS.put("prev", List.of("previouscurrent"));
@@ -70,7 +71,7 @@ public class ExcelImportService {
         int n; String status, project, hr, full, shortName, phone, email, title, team, recruiter, replacing,
                 reason, comment, notice, jid, lineItem, po, lineNo;
         BigDecimal salary, budget, price, prev;
-        LocalDate hired, lwd, resignedOn;
+        LocalDate hired, lwd, resignedOn, contractEnd;
         Kind kind;
         String name() { return full != null ? full : shortName; }
     }
@@ -178,6 +179,7 @@ public class ExcelImportService {
                 row.prev = number(cell.apply("prev"));
                 row.hired = date(cell.apply("hired"));
                 row.lwd = date(cell.apply("lwd"));
+                row.contractEnd = date(cell.apply("contractEnd"));
                 row.resignedOn = date(cell.apply("resignedOn"));
                 if (row.status == null && row.name() == null && row.po == null && row.hr == null) continue; // empty row
                 rowsRead++;
@@ -438,6 +440,7 @@ public class ExcelImportService {
                 default -> EmployeeStatus.HIRED;
             });
             if (r.kind == Kind.RESIGNING || r.kind == Kind.RESIGNED) e.setLastWorkingDay(r.lwd);
+            if (r.contractEnd != null) e.setContractEndDate(r.contractEnd);
             String poProj = r.po == null ? null : poProject.get(r.po);
             e.setNotes(trim(join("\n",
                     r.comment,

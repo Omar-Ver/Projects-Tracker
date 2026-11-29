@@ -36,7 +36,8 @@ public final class EmployeeDtos {
     /** HR-sheet details shared by onboarding and editing (all optional). */
     public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
                         @Size(max = 30) String noticePeriod, @PositiveOrZero BigDecimal positionBudget,
-                        @Size(max = 500) String resignationReason, LocalDate resignedOn, @Size(max = 2000) String notes) {}
+                        @Size(max = 500) String resignationReason, LocalDate resignedOn, @Size(max = 2000) String notes,
+                        LocalDate contractEndDate) {}
 
     public record UpdateEmployeeRequest(
             /* optional: change the Employee ID / HR code (e.g. once HR assigns it) */
@@ -79,7 +80,7 @@ public final class EmployeeDtos {
                                   String currentPoNumber, String currentLineNumber, String projectName,
                                   BigDecimal billingRate, String currency,
                                   String shortName, String team, BigDecimal positionBudget, BigDecimal monthlySalary,
-                                  Long currentLineItemId) {}
+                                  Long currentLineItemId, LocalDate contractEndDate) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
@@ -97,7 +98,8 @@ public final class EmployeeDtos {
                                  AssignmentDto currentAssignment, List<AssignmentDto> poHistory,
                                  List<VacancyDto> vacanciesCreated,
                                  String shortName, String team, String recruiter, String noticePeriod,
-                                 BigDecimal positionBudget, String resignationReason, LocalDate resignedOn, String notes) {}
+                                 BigDecimal positionBudget, String resignationReason, LocalDate resignedOn, String notes,
+                                 LocalDate contractEndDate) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 }

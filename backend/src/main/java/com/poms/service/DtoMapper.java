@@ -38,7 +38,7 @@ public final class DtoMapper {
                 e.getHireDate(), e.getLastWorkingDay(), e.getStatus().name(),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? null : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
-                e.getShortName(), e.getTeam(), e.getPositionBudget(), e.getMonthlySalary(), li == null ? null : li.getId());
+                e.getShortName(), e.getTeam(), e.getPositionBudget(), e.getMonthlySalary(), li == null ? null : li.getId(), e.getContractEndDate());
     }
 
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies) {
@@ -49,6 +49,6 @@ public final class DtoMapper {
                 e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
                 vacancies.stream().map(DtoMapper::vacancy).toList(),
                 e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), e.getPositionBudget(),
-                e.getResignationReason(), e.getResignedOn(), e.getNotes());
+                e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate());
     }
 }

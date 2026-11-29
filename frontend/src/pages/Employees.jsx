@@ -7,6 +7,7 @@ import { fmtDate, money } from '../format'
 import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced } from '../components/ui'
 import ReallocateModal from '../components/ReallocateModal'
 import AnnualIncreaseModal from '../components/AnnualIncrease'
+import Renewals from '../components/Renewals'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -29,9 +30,9 @@ export default function Employees() {
       {increaseOpen && <AnnualIncreaseModal onClose={() => setIncreaseOpen(false)} />}
       <div className="mb-4">
         <Tabs active={tab} onChange={(t) => setParams({ tab: t })}
-          tabs={[{ key: 'employees', label: 'Employees' }, { key: 'vacancies', label: 'Vacant positions' }]} />
+          tabs={[{ key: 'employees', label: 'Employees' }, { key: 'vacancies', label: 'Vacant positions' }, { key: 'renewals', label: 'Upcoming renewals' }]} />
       </div>
-      {tab === 'employees' ? <EmployeeTable /> : <VacancyTable />}
+      {tab === 'renewals' ? <Renewals /> : tab === 'vacancies' ? <VacancyTable /> : <EmployeeTable />}
     </div>
   )
 }

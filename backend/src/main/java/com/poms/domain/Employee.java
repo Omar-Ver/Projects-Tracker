@@ -42,6 +42,8 @@ public class Employee {
     @Column(nullable = false)
     private LocalDate hireDate;
     private LocalDate lastWorkingDay;
+    /** When the current employment contract ends (null = not tracked; renewals fall back to the PO end date). */
+    private LocalDate contractEndDate;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EmployeeStatus status = EmployeeStatus.HIRED;
     @Column(precision = 14, scale = 2)
@@ -105,6 +107,8 @@ public class Employee {
     public void setExperienceYears(Integer experienceYears) { this.experienceYears = experienceYears; }
     public Boolean getReplacementRequested() { return replacementRequested; }
     public void setReplacementRequested(Boolean v) { this.replacementRequested = v; }
+    public LocalDate getContractEndDate() { return contractEndDate; }
+    public void setContractEndDate(LocalDate v) { this.contractEndDate = v; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

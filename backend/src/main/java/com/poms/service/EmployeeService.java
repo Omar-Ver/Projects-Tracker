@@ -328,6 +328,46 @@ public class EmployeeService {
         return new LifecycleChange(detail(e), DtoMapper.vacancy(created), messages);
     }
 
+    // ================================================================== contract renewals
+
+    /** Renew a contract: sets the new contract end date. Returns a note when the new date runs past the PO. */
+    @Transactional
+    public String renewContract(Long id, LocalDate newEnd) {
+        Employee e = find(id);
+        if (e.getStatus() != EmployeeStatus.HIRED)
+            throw ApiException.rule("Not renewable.", Map.of("employee", e.getEmployeeId() + " is " + e.getStatus().name().toLowerCase()
+                    + (e.getLastWorkingDay() != null ? " (last working day " + e.getLastWorkingDay() + ")" : "") + "."));
+        if (newEnd == null) throw ApiException.rule("New contract end date is required.");
+        if (!newEnd.isAfter(clock.today()))
+            throw ApiException.rule("Invalid contract end date.", Map.of("newEndDate", "The new contract end date must be in the future."));
+        LocalDate old = e.getContractEndDate();
+        if (old != null && !newEnd.isAfter(old))
+            throw ApiException.rule("Invalid contract end date.", Map.of("newEndDate", "The new end date must be after the current one (" + old + ")."));
+        e.setContractEndDate(newEnd);
+        audit.record("CONTRACT_RENEWED", "Employee", id, e.getEmployeeId(),
+                e.getFullName() + ": contract end " + (old == null ? "(not set)" : old) + " → " + newEnd);
+        PoAssignment active = assignments.findFirstByEmployeeIdAndActiveTrue(id).orElse(null);
+        if (active != null) {
+            PurchaseOrder po = active.getLineItem().getPurchaseOrder();
+            if (po.getEndDate() != null && newEnd.isAfter(po.getEndDate()))
+                return "Renewed to " + newEnd + ", but PO " + po.getPoNumber() + " ends " + po.getEndDate()
+                        + ": extend the PO or move them to another PO before then.";
+        }
+        return "Renewed to " + newEnd + ".";
+    }
+
+    /**
+     * Contract not renewed: sets the last working day (the normal resignation flow) with reason "Contract not renewed".
+     * keepPosition = true keeps the PO slot as an open vacancy for a replacement; false closes it (slot released).
+     */
+    @Transactional
+    public LifecycleChange endContract(Long id, LocalDate lastWorkingDay, boolean keepPosition) {
+        Employee e = find(id);
+        if (lastWorkingDay == null) throw ApiException.rule("Last working day is required.");
+        if (Normalizer.isBlank(e.getResignationReason())) e.setResignationReason("Contract not renewed");
+        return setLastWorkingDay(id, new LastWorkingDayRequest(lastWorkingDay, keepPosition));
+    }
+
     /** Move an employee to another PO line item; the previous allocation goes to PO history. */
     @Transactional
     public EmployeeDetail transfer(Long id, TransferRequest req) {
@@ -470,6 +510,7 @@ public class EmployeeService {
         e.setResignationReason(blankToNull(x.resignationReason()));
         e.setResignedOn(x.resignedOn());
         e.setNotes(blankToNull(x.notes()));
+        e.setContractEndDate(x.contractEndDate());
     }
 
     static String blankToNull(String s) { return Normalizer.isBlank(s) ? null : s.trim(); }
