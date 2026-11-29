@@ -61,7 +61,17 @@ public final class PoDtos {
             @NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
             @NotNull(message = "Headcount is required") @Min(1) Integer headcount,
             @NotNull(message = "Budget is required") @PositiveOrZero BigDecimal allocatedAmount,
-            boolean applyRateToCurrent) {}
+            boolean applyRateToCurrent,
+            /* with applyRateToCurrent: the date the new rate starts for current people (empty = correct their whole period) */
+            java.time.LocalDate applyRateFrom) {}
+
+    /** Change one person's monthly rate on a line. effectiveFrom empty (or their start date) = correct the whole period;
+     *  a later date splits the allocation: old rate until the day before, new rate from that date. */
+    public record AssignmentRateRequest(@NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
+                                        java.time.LocalDate effectiveFrom) {}
+
+    /** Change an open vacancy's monthly rate (what the replacement will be billed). */
+    public record VacancyRateRequest(@NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate) {}
 
     public record StatusRequest(@NotBlank String status) {}
 

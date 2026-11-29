@@ -27,6 +27,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const closed = po.status === 'CLOSED'
   // people (and vacancies) who will need a decision once this PO is closed
   const onPo = (m?.activeEmployees || 0) + (m?.resigningEmployees || 0) + (m?.openVacancies || 0)
+  // what the current people are billed per month at their own rates (the subtotal stays the original PO value)
+  const billingNow = po.lineItems.reduce((s, li) => s + (li.users || []).filter((u) => u.active).reduce((t, u) => t + Number(u.monthlyRate), 0), 0)
 
   const run = async (fn, okTitle, okMsg) => {
     setBusy(true)
@@ -58,8 +60,9 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
             {po.spocName && <p className="text-xs text-slate-500">SPOC: <span className="font-medium text-slate-700 dark:text-slate-200">{po.spocName}</span></p>}
           </div>
         </div>
-        <div className="ml-auto grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">
-          <Stat label="Value" value={money(m.totalValue, po.currency)} />
+        <div className="ml-auto grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-5">
+          <Stat label="PO value (subtotal)" value={money(m.totalValue, po.currency)} />
+          <Stat label="Billing now / mo" value={money(billingNow, po.currency)} />
           <Stat label="Utilized" value={`${money(m.utilized, po.currency)} (${m.utilizationPct}%)`} />
           <Stat label="Remaining" value={money(m.remaining, po.currency)} danger={Number(m.remaining) < 0} />
           <Stat label="Staff" value={`${m.activeEmployees} active · ${m.resigningEmployees} resigning · ${m.openVacancies} vacant`} />
@@ -118,7 +121,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       })()}
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-right text-sm tabular-nums">{plainAmount(li.monthlyRate)}</td>
+                  <td className="px-4 py-3 text-right text-sm tabular-nums"><LineRates li={li} /></td>
                   <td className="px-4 py-3 text-sm">
                     <ProgressBar value={li.metrics.utilizationPct} tone={li.metrics.utilizationPct > 100 ? 'bg-rose-500' : li.metrics.utilizationPct > 85 ? 'bg-amber-500' : 'bg-indigo-500'} />
                     <p className="mt-1 text-xs tabular-nums"><b>{li.metrics.utilizationPct}%</b> <span className="text-slate-500">used</span></p>
@@ -146,7 +149,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}
                     </div>
-                    {li.users?.length > 0 && (
+                    {(li.users?.length > 0 || li.vacancies.length > 0) && (
                       <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                         onClick={() => toggleLine(li.lineItemId)} aria-expanded={openLines.has(li.lineItemId)}>
                         {openLines.has(li.lineItemId) ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -158,7 +161,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                 {openLines.has(li.lineItemId) && (
                   <tr className="bg-slate-50/70 dark:bg-slate-800/30">
                     <td colSpan={5} className="px-4 pb-3 pt-1">
-                      <LineUsers li={li} />
+                      <LineUsers li={li} po={po} canEdit={can.pos} onChanged={onChanged} />
                     </td>
                   </tr>
                 )}
@@ -199,7 +202,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
 }
 
 /** Per-person usage of one PO line: billed to date, still to come, and share of what the line has used. */
-function LineUsers({ li }) {
+function LineUsers({ li, po, canEdit, onChanged }) {
+  const [editing, setEditing] = useState(null) // { kind: 'person' | 'vacancy', ... }
   return (
     <div className="rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
       <table className="w-full table-fixed text-xs">
@@ -221,7 +225,14 @@ function LineUsers({ li }) {
               <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
                 <p className="whitespace-nowrap">{fmtDate(u.from)} →</p>
                 <p className="whitespace-nowrap">{u.to ? fmtDate(u.to) : 'PO end'}</p>
-                <p className="text-slate-400">{plainAmount(u.monthlyRate)}/mo</p>
+                <p className={Number(u.monthlyRate) !== Number(li.monthlyRate) ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-slate-400'}
+                  title={Number(u.monthlyRate) !== Number(li.monthlyRate) ? `Differs from the line rate (${plainAmount(li.monthlyRate)})` : undefined}>
+                  {plainAmount(u.monthlyRate)}/mo
+                </p>
+                {canEdit && u.active && (
+                  <button className="mt-0.5 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                    onClick={() => setEditing({ kind: 'person', id: u.assignmentId, name: u.fullName, rate: u.monthlyRate, from: u.from })}>Change rate</button>
+                )}
               </td>
               <td className="px-3 py-2 text-right font-semibold tabular-nums">{plainAmount(u.utilized)}</td>
               <td className="px-3 py-2 text-right tabular-nums text-slate-500">{Number(u.forecast) > 0 ? plainAmount(u.forecast) : '—'}</td>
@@ -229,6 +240,18 @@ function LineUsers({ li }) {
                 <ProgressBar value={u.shareOfUtilizedPct} tone="bg-sky-500" />
                 <p className="mt-0.5 tabular-nums text-slate-500">{u.shareOfUtilizedPct}%</p>
               </td>
+            </tr>
+          ))}
+          {li.vacancies.map((v) => (
+            <tr key={`v${v.id}`} className="align-top">
+              <td className="px-3 py-2"><p className="font-medium text-sky-700 dark:text-sky-300">Open vacancy #{v.id}</p><p className="text-slate-500">{v.role}</p></td>
+              <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
+                <p>from {fmtDate(v.availableFrom) || 'now'}</p>
+                <p className={Number(v.monthlyRate) !== Number(li.monthlyRate) ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-slate-400'}>{plainAmount(v.monthlyRate)}/mo</p>
+                {canEdit && <button className="mt-0.5 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                  onClick={() => setEditing({ kind: 'vacancy', id: v.id, name: `vacancy #${v.id}`, rate: v.monthlyRate })}>Change rate</button>}
+              </td>
+              <td className="px-3 py-2 text-right text-slate-400" colSpan={3}>billed once filled</td>
             </tr>
           ))}
         </tbody>
@@ -239,7 +262,76 @@ function LineUsers({ li }) {
           <td className="px-3 py-2 text-slate-500">{li.metrics.utilizationPct}% of {plainAmount(li.metrics.totalValue)}</td>
         </tr></tfoot>
       </table>
+      {editing && <RateModal po={po} li={li} target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged() }} />}
     </div>
+  )
+}
+
+/** Rate column of a line: the line's rate, plus the rates actually billed when people are on different rates. */
+function LineRates({ li }) {
+  const current = (li.users || []).filter((u) => u.active)
+  const groups = Object.entries(current.reduce((m, u) => { m[u.monthlyRate] = (m[u.monthlyRate] || 0) + 1; return m }, {}))
+    .sort((a, b) => Number(b[0]) - Number(a[0]))
+  const varies = groups.length > 1 || (groups.length === 1 && Number(groups[0][0]) !== Number(li.monthlyRate))
+  const billing = current.reduce((s, u) => s + Number(u.monthlyRate), 0)
+  return (
+    <>
+      <p>{plainAmount(li.monthlyRate)}</p>
+      {varies && (
+        <div className="mt-1 text-[11px] leading-snug text-amber-700 dark:text-amber-400" title="People on this line are billed at different rates">
+          {groups.map(([rate, n]) => <p key={rate} className="whitespace-nowrap">{n} × {plainAmount(rate)}</p>)}
+        </div>
+      )}
+      {current.length > 0 && <p className="mt-1 text-[11px] text-slate-500" title="Sum of the current people's monthly rates">billing now {plainAmount(billing)}/mo</p>}
+    </>
+  )
+}
+
+/** Change one person's (or an open vacancy's) monthly rate on a line; the line budget / PO subtotal is not touched. */
+function RateModal({ po, li, target, onClose, onSaved }) {
+  const toast = useToast()
+  const [rate, setRate] = useState(String(target.rate))
+  const [mode, setMode] = useState('whole') // whole | from
+  const [from, setFrom] = useState('')
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const person = target.kind === 'person'
+  const save = async () => {
+    setSaving(true); setErrors({})
+    try {
+      if (person) await api.put(`/api/purchase-orders/${po.id}/assignments/${target.id}/rate`, { monthlyRate: Number(rate), effectiveFrom: mode === 'from' ? from : null })
+      else await api.put(`/api/purchase-orders/${po.id}/vacancies/${target.id}/rate`, { monthlyRate: Number(rate) })
+      toast.success('Rate updated', `${target.name}: ${plainAmount(target.rate)} → ${plainAmount(Number(rate))} ${po.currency}/mo`)
+      onSaved()
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not change the rate', errorText(e)) } finally { setSaving(false) }
+  }
+  const ready = rate !== '' && Number(rate) >= 0 && Number(rate) !== Number(target.rate) && (mode === 'whole' || !!from)
+  return (
+    <Modal open onClose={onClose} title={`Change rate · ${target.name}`}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ready || saving} onClick={save}>Save rate</button></>}>
+      <div className="space-y-4 text-sm">
+        <p className="text-slate-600 dark:text-slate-400">PO <b>{po.poNumber}</b> · line {li.lineNumber} ({li.description}). Line rate {plainAmount(li.monthlyRate)}; current rate for {target.name} <b>{plainAmount(target.rate)}</b>.</p>
+        <Field label={`New monthly rate (${po.currency})`} required error={errors.monthlyRate}>
+          <input type="number" min="0" step="0.01" autoFocus className="input" value={rate} onChange={(e) => setRate(e.target.value)} />
+        </Field>
+        {person && (
+          <div className="space-y-2">
+            <label className="flex items-start gap-2"><input type="radio" className="mt-0.5" checked={mode === 'whole'} onChange={() => setMode('whole')} />
+              <span><b>Correct the rate</b> for the whole current period (since {fmtDate(target.from)})</span></label>
+            <label className="flex items-start gap-2"><input type="radio" className="mt-0.5" checked={mode === 'from'} onChange={() => setMode('from')} />
+              <span><b>New rate from a date</b>: old rate until the day before, new rate from then on</span></label>
+            {mode === 'from' && (
+              <Field label="New rate starts on" required error={errors.effectiveFrom}>
+                <input type="date" className="input sm:w-56" min={target.from} value={from} onChange={(e) => setFrom(e.target.value)} />
+              </Field>
+            )}
+          </div>
+        )}
+        <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400">
+          Monthly invoices follow this rate. The line budget and the PO value (subtotal) stay as they are; issued invoices never change.
+        </p>
+      </div>
+    </Modal>
   )
 }
 
@@ -356,7 +448,7 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
       allocatedAmount: f.allocatedAmount === '' ? null : Number(f.allocatedAmount),
     }
     try {
-      if (editing) await api.put(`/api/purchase-orders/${po.id}/line-items/${line.id}`, { ...body, applyRateToCurrent: !!f.applyRateToCurrent })
+      if (editing) await api.put(`/api/purchase-orders/${po.id}/line-items/${line.id}`, { ...body, applyRateToCurrent: !!f.applyRateToCurrent, applyRateFrom: f.applyRateToCurrent && f.applyRateFrom ? f.applyRateFrom : null })
       else await api.post(`/api/purchase-orders/${po.id}/line-items`, body)
       toast.success(editing ? 'Line item updated' : 'Line item added', `${po.poNumber} line ${f.lineNumber}`)
       onSaved(); onClose()
@@ -381,7 +473,13 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
         <div className="mt-4 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
           <Toggle checked={!!f.applyRateToCurrent} onChange={(v) => setF({ ...f, applyRateToCurrent: v })}
             label="Also apply the new rate to current employees on this line"
-            description="Otherwise only new hires get it. Applies to their whole current assignment when invoices are generated; issued invoices never change." />
+            description="Otherwise only new hires get it. Invoices follow each person's rate; the line budget (PO subtotal) stays as entered above. Issued invoices never change." />
+          {f.applyRateToCurrent && (
+            <Field label="New rate starts on" className="mt-3" error={errors.applyRateFrom}
+              hint={f.applyRateFrom ? `Old rate is billed until the day before, the new rate from ${fmtDate(f.applyRateFrom)}.` : 'Leave empty to correct the rate for their whole current period.'}>
+              <input type="date" className="input sm:w-56" value={f.applyRateFrom || ''} onChange={set('applyRateFrom')} />
+            </Field>
+          )}
         </div>
       )}
     </Modal>
@@ -390,11 +488,11 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
 
 export function NewPoModal({ open, onClose, projects, onCreated }) {
   const toast = useToast()
-  const [form, setForm] = useState({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: defaultCurrency(), spocName: '', spocEmail: '' })
+  const [form, setForm] = useState({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: 'EGP', spocName: '', spocEmail: '' })
   const [lines, setLines] = useState([{ ...blankLine(), lineNumber: '10' }])
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
-  useEffect(() => { if (open) setForm((f) => (f.poNumber ? f : { ...f, currency: defaultCurrency() })) }, [open])
+  useEffect(() => { if (open) setForm((f) => (f.poNumber ? f : { ...f, currency: 'EGP' })) }, [open])
 
   const months = useMemo(() => {
     if (!form.startDate || !form.endDate) return 0
@@ -418,7 +516,7 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         })),
       })
       toast.success('Purchase order created', `${form.poNumber.toUpperCase()} with ${lines.length} line item(s)`)
-      setForm({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: defaultCurrency(), spocName: '', spocEmail: '' })
+      setForm({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: 'EGP', spocName: '', spocEmail: '' })
       setLines([{ ...blankLine(), lineNumber: '10' }]); setErrors({})
       onCreated(); onClose()
     } catch (e) {

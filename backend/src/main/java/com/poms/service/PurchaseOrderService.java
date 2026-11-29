@@ -245,15 +245,70 @@ public class PurchaseOrderService {
         li.setAllocatedAmount(req.allocatedAmount());
         if (rateChanged && req.applyRateToCurrent()) {
             List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
-            current.forEach(a -> a.setMonthlyRate(req.monthlyRate()));
+            current.forEach(a -> changeRate(a, req.monthlyRate(), req.applyRateFrom()));
             vacancies.findByLineItemId(lineId).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN)
                     .forEach(v -> v.setMonthlyRate(req.monthlyRate()));
-            changes.add("new rate applied to " + current.size() + " current employee(s)");
+            changes.add("new rate applied to " + current.size() + " current employee(s)"
+                    + (req.applyRateFrom() == null ? " (whole period)" : " from " + req.applyRateFrom()) + "; budget unchanged");
         }
         orders.flush();
         audit.record("PO_LINE_UPDATED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + number,
                 changes.isEmpty() ? "details edited" : String.join("; ", changes));
         return toDto(po, slotUsage());
+    }
+
+    /** One person's rate on a line (the line's budget / PO value is not touched; invoices follow the new rate). */
+    @Transactional
+    public PurchaseOrderDto changeAssignmentRate(Long poId, Long assignmentId, AssignmentRateRequest req) {
+        PurchaseOrder po = find(poId);
+        PoAssignment a = assignments.findById(assignmentId)
+                .filter(x -> x.getLineItem().getPurchaseOrder().getId().equals(poId))
+                .orElseThrow(() -> ApiException.notFound("Assignment " + assignmentId + " not found on PO " + po.getPoNumber() + "."));
+        if (!a.isActive()) throw ApiException.rule("Only a current allocation's rate can be changed.");
+        if (a.getMonthlyRate().compareTo(req.monthlyRate()) == 0) throw ApiException.rule("That is already the rate.", Map.of("monthlyRate", "Enter a different rate."));
+        BigDecimal old = a.getMonthlyRate();
+        Employee e = a.getEmployee();
+        String how = changeRate(a, req.monthlyRate(), req.effectiveFrom());
+        assignments.flush();
+        String where = po.getPoNumber() + " / line " + a.getLineItem().getLineNumber();
+        audit.record("RATE_CHANGED", "PurchaseOrder", poId, where, e.getEmployeeId() + " " + e.getFullName() + ": " + old + " → " + req.monthlyRate() + " " + how);
+        audit.record("RATE_CHANGED", "Employee", e.getId(), e.getEmployeeId(), where + ": " + old + " → " + req.monthlyRate() + " " + how);
+        return toDto(po, slotUsage());
+    }
+
+    @Transactional
+    public PurchaseOrderDto changeVacancyRate(Long poId, Long vacancyId, VacancyRateRequest req) {
+        PurchaseOrder po = find(poId);
+        VacantPosition v = vacancies.findById(vacancyId)
+                .filter(x -> x.getLineItem().getPurchaseOrder().getId().equals(poId))
+                .orElseThrow(() -> ApiException.notFound("Vacancy " + vacancyId + " not found on PO " + po.getPoNumber() + "."));
+        if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only an open vacancy's rate can be changed.");
+        BigDecimal old = v.getMonthlyRate();
+        v.setMonthlyRate(req.monthlyRate());
+        audit.record("RATE_CHANGED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + v.getLineItem().getLineNumber(),
+                "vacancy #" + v.getId() + ": " + old + " → " + req.monthlyRate());
+        return toDto(po, slotUsage());
+    }
+
+    /**
+     * New rate for a current allocation. No date (or a date on/before its start) corrects the rate for the whole
+     * allocation; a later date closes it the day before and continues on the same line at the new rate.
+     */
+    private String changeRate(PoAssignment a, BigDecimal rate, java.time.LocalDate from) {
+        if (from == null || !from.isAfter(a.getStartDate())) {
+            a.setMonthlyRate(rate);
+            return "(whole allocation since " + a.getStartDate() + ")";
+        }
+        Employee e = a.getEmployee();
+        java.time.LocalDate last = a.getLineItem().getPurchaseOrder().getEndDate();
+        if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(last)) last = e.getLastWorkingDay();
+        if (from.isAfter(last))
+            throw ApiException.rule("Date after the allocation ends.", Map.of("effectiveFrom", e.getFullName() + "'s allocation ends on " + last + "."));
+        a.close(from.minusDays(1), "RATE_CHANGE");
+        PoAssignment next = new PoAssignment(e, a.getLineItem(), from, rate);
+        next.setProject(a.getProject());
+        assignments.save(next);
+        return "(from " + from + "; old rate until " + from.minusDays(1) + ")";
     }
 
     @Transactional

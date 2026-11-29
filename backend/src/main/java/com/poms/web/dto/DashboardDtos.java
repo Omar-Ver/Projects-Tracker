@@ -23,10 +23,10 @@ public final class DashboardDtos {
 
     public record EmployeeChip(Long id, String employeeId, String fullName, String status, LocalDate lastWorkingDay) {}
 
-    public record VacancyChip(Long id, String role, LocalDate availableFrom, String vacatedByEmployeeId) {}
+    public record VacancyChip(Long id, String role, LocalDate availableFrom, String vacatedByEmployeeId, BigDecimal monthlyRate) {}
 
     /** One person's use of a line: billed to date (utilized) and still to come until they leave or the PO ends (forecast). */
-    public record LineUser(Long employeePk, String employeeId, String fullName, String status, boolean active,
+    public record LineUser(Long assignmentId, Long employeePk, String employeeId, String fullName, String status, boolean active,
                            LocalDate from, LocalDate to, BigDecimal monthlyRate, BigDecimal utilized, BigDecimal forecast,
                            double shareOfUtilizedPct) {}
 

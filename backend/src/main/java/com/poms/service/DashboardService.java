@@ -133,7 +133,7 @@ public class DashboardService {
                     Employee e = u.a().getEmployee();
                     double share = lineUsed.signum() == 0 ? 0 : u.used().multiply(BigDecimal.valueOf(100))
                             .divide(lineUsed, 1, RoundingMode.HALF_UP).doubleValue();
-                    return new LineUser(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
+                    return new LineUser(u.a().getId(), e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
                             u.from(), u.to(), u.a().getMonthlyRate(), u.used(), u.ahead(), share);
                 }).toList();
         List<VacancyChip> vacancyChips = new ArrayList<>();
@@ -141,7 +141,7 @@ public class DashboardService {
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
             forecast = forecast.add(ProRata.amountBetween(v.getMonthlyRate(), from, po.getEndDate()));
             vacancyChips.add(new VacancyChip(v.getId(), v.getRole(), v.getAvailableFrom(),
-                    v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId()));
+                    v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getMonthlyRate()));
         }
         chips.sort(Comparator.comparing(EmployeeChip::employeeId));
         BigDecimal committed = utilized.add(forecast);

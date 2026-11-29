@@ -54,7 +54,7 @@ public class SettingsService {
                 s.getOrDefault(COMPANY_ADDRESS, ""),
                 s.getOrDefault(COMPANY_LOGO, ""),
                 s.getOrDefault(BRAND_COLOR, "advansys"),
-                s.getOrDefault(CURRENCY, "USD"),
+                s.getOrDefault(CURRENCY, "EGP"),
                 s.getOrDefault(LOCALE, "en-US"),
                 s.getOrDefault(EMPLOYEE_ID_PREFIX, props.employeeIdPrefix()),
                 s.getOrDefault(INVOICE_PREFIX, "INV-"),

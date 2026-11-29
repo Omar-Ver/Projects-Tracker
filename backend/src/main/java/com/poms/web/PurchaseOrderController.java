@@ -75,6 +75,17 @@ public class PurchaseOrderController {
         return service.updateLineItem(id, lineId, req);
     }
 
+    @PutMapping("/purchase-orders/{id}/assignments/{assignmentId}/rate")
+    @Operation(summary = "Change one person's monthly rate on a line (whole period, or from a date)")
+    public PurchaseOrderDto assignmentRate(@PathVariable Long id, @PathVariable Long assignmentId, @Valid @RequestBody AssignmentRateRequest req) {
+        return service.changeAssignmentRate(id, assignmentId, req);
+    }
+
+    @PutMapping("/purchase-orders/{id}/vacancies/{vacancyId}/rate")
+    public PurchaseOrderDto vacancyRate(@PathVariable Long id, @PathVariable Long vacancyId, @Valid @RequestBody VacancyRateRequest req) {
+        return service.changeVacancyRate(id, vacancyId, req);
+    }
+
     @DeleteMapping("/purchase-orders/{id}/line-items/{lineId}")
     @Operation(summary = "Delete a line item that has no employee or vacancy history")
     public PurchaseOrderDto deleteLine(@PathVariable Long id, @PathVariable Long lineId) {
