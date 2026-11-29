@@ -100,5 +100,7 @@ public final class PoDtos {
                                    String lineNumber, String description, BigDecimal monthlyRate, long availableSlots,
                                    String vacatedByEmployeeId, LocalDate availableFrom, String currency,
                                    /* position budget to pre-fill for the new hire: the vacancy's, else the line's */
-                                   BigDecimal positionBudget) {}
+                                   BigDecimal positionBudget,
+                                   /* job title: the vacancy's role, or the line description for a free slot */
+                                   String title) {}
 }

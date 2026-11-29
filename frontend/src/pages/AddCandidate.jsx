@@ -30,7 +30,9 @@ export default function AddCandidate() {
   const [checking, setChecking] = useState(false)
   const [options, setOptions] = useState([])
   const [allocMode, setAllocMode] = useState(params.get('vacancy') ? 'vacancy' : 'line')
+  const [project, setProject] = useState('')
   const [poNumber, setPoNumber] = useState('')
+  const [showPoStart, setShowPoStart] = useState(false)
   const [lineItemId, setLineItemId] = useState('')
   const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
   const [poStartDate, setPoStartDate] = useState('')
@@ -63,7 +65,17 @@ export default function AddCandidate() {
 
   const lineOptions = options.filter((o) => o.type === 'LINE_ITEM')
   const vacancyOptions = options.filter((o) => o.type === 'VACANCY')
-  const poNumbers = [...new Set(lineOptions.map((o) => o.poNumber))]
+  // line items: Project → PO (only that project's POs) → line
+  const projectNames = [...new Set(lineOptions.map((o) => o.projectName))].sort((a, b) => a.localeCompare(b))
+  const projectPos = [...new Set(lineOptions.filter((o) => o.projectName === project).map((o) => o.poNumber))].sort()
+  const freeOn = (po) => lineOptions.filter((o) => o.poNumber === po && o.projectName === project).reduce((n, o) => n + o.availableSlots, 0)
+  const pickProject = (p) => {
+    setProject(p); setLineItemId('')
+    const pos = [...new Set(lineOptions.filter((o) => o.projectName === p).map((o) => o.poNumber))]
+    setPoNumber(pos.length === 1 ? pos[0] : '')      // one PO for this project: pick it
+  }
+  // vacancies: one simple list, "Project – Title – PO number – Line"
+  const vacancyList = [...vacancyOptions].sort((a, b) => a.projectName.localeCompare(b.projectName) || (a.title || '').localeCompare(b.title || '') || a.poNumber.localeCompare(b.poNumber))
   const selected = allocMode === 'vacancy'
     ? vacancyOptions.find((o) => String(o.vacancyId) === String(vacancyId))
     : lineOptions.find((o) => String(o.lineItemId) === String(lineItemId))
@@ -126,7 +138,7 @@ export default function AddCandidate() {
     setForm((f) => ({ ...f, monthlySalary: p.data.monthlySalary }))
     // pick a sensible allocation so the only blocker left is the duplicate rule
     const match = lineOptions.find((o) => o.description === p.data.role) || lineOptions[0]
-    if (match && allocMode === 'line' && !lineItemId) { setPoNumber(match.poNumber); setLineItemId(String(match.lineItemId)) }
+    if (match && allocMode === 'line' && !lineItemId) { setProject(match.projectName); setPoNumber(match.poNumber); setLineItemId(String(match.lineItemId)) }
   }
 
   const reset = () => {
@@ -267,19 +279,25 @@ export default function AddCandidate() {
               ))}
             </div>
             {allocMode === 'line' ? (
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="PO number" required>
-                  <select className="input" value={poNumber} onChange={(e) => { setPoNumber(e.target.value); setLineItemId('') }}>
-                    <option value="">Select PO…</option>
-                    {poNumbers.map((p) => <option key={p} value={p}>{p}</option>)}
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label="Project" required>
+                  <select className="input" value={project} onChange={(e) => pickProject(e.target.value)}>
+                    <option value="">Select project…</option>
+                    {projectNames.map((p) => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </Field>
+                <Field label="PO number" required hint={project ? `${projectPos.length} PO${projectPos.length === 1 ? '' : 's'} with free slots` : undefined}>
+                  <select className="input" value={poNumber} disabled={!project} onChange={(e) => { setPoNumber(e.target.value); setLineItemId('') }}>
+                    <option value="">{project ? 'Select PO…' : 'Pick a project first'}</option>
+                    {projectPos.map((p) => <option key={p} value={p}>{p} ({freeOn(p)} free)</option>)}
                   </select>
                 </Field>
                 <Field label="PO line item" required>
                   <select className="input" value={lineItemId} disabled={!poNumber} onChange={(e) => setLineItemId(e.target.value)}>
-                    <option value="">Select line item…</option>
-                    {lineOptions.filter((o) => o.poNumber === poNumber).map((o) => (
-                      <option key={o.lineItemId} value={o.lineItemId}>L{o.lineNumber} · {o.description} ({o.availableSlots} free)</option>
-                    ))}
+                    <option value="">{poNumber ? 'Select line…' : 'Pick a PO first'}</option>
+                    {lineOptions.filter((o) => o.poNumber === poNumber && o.projectName === project)
+                      .sort((a, b) => String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
+                      .map((o) => <option key={o.lineItemId} value={o.lineItemId}>{o.title || o.description} · Line {o.lineNumber}</option>)}
                   </select>
                 </Field>
               </div>
@@ -287,25 +305,40 @@ export default function AddCandidate() {
               <Field label="Vacant position" required className="mt-3">
                 <select className="input" value={vacancyId} onChange={(e) => setVacancyId(e.target.value)}>
                   <option value="">Select an open vacancy…</option>
-                  {vacancyOptions.map((o) => (
-                    <option key={o.vacancyId} value={o.vacancyId}>#{o.vacancyId} · {o.poNumber} L{o.lineNumber} {o.description}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''} · from {fmtDate(o.availableFrom)}</option>
+                  {vacancyList.map((o) => (
+                    <option key={o.vacancyId} value={o.vacancyId}>{o.projectName} – {o.title || o.description} – {o.poNumber} – Line {o.lineNumber}</option>
                   ))}
                 </select>
               </Field>
             )}
             {selected && (
               <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
-                Billing <b>{money(selected.monthlyRate, selected.currency)}/mo</b> on <b>{selected.poNumber}</b> line <b>{selected.lineNumber}</b> · {selected.projectName}
-                {selected.type === 'VACANCY' && <> · fills vacancy #{selected.vacancyId}</>}
+                Billing <b>{money(selected.monthlyRate, selected.currency)}/mo</b> on <b>{selected.poNumber}</b> line <b>{selected.lineNumber}</b>
+                {selected.type === 'LINE_ITEM' && <> · {selected.availableSlots} free slot{selected.availableSlots === 1 ? '' : 's'}</>}
+                {selected.type === 'VACANCY' && <>
+                  {selected.vacatedByEmployeeId && <> · replacing <b>{selected.vacatedByEmployeeId}</b></>}
+                  {selected.availableFrom && <> · available from {fmtDate(selected.availableFrom)}</>}
+                  {' '}· fills vacancy #{selected.vacancyId}
+                </>}
               </p>
             )}
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Start date on this PO" error={errorFor('poStartDate')}
-                hint={poStartDate ? 'Invoices bill this PO from this date.' : `Leave empty to start on the hire date${form.hireDate ? ` (${fmtDate(form.hireDate)})` : ''}.`}>
-                <input type="date" className={`input ${errorFor('poStartDate') ? 'input-error' : ''}`} min={form.hireDate || undefined}
-                  value={poStartDate} onChange={(e) => setPoStartDate(e.target.value)} />
-              </Field>
-            </div>
+            {/* billing starts on the hire date; only open this when the PO start is later */}
+            {showPoStart || poStartDate ? (
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Start date on this PO" error={errorFor('poStartDate')} hint="Invoices bill this PO from this date instead of the hire date.">
+                  <div className="flex gap-2">
+                    <input type="date" className={`input ${errorFor('poStartDate') ? 'input-error' : ''}`} min={form.hireDate || undefined}
+                      value={poStartDate} onChange={(e) => setPoStartDate(e.target.value)} />
+                    <button type="button" className="btn-ghost shrink-0 px-2 text-xs" onClick={() => { setPoStartDate(''); setShowPoStart(false) }}>Use hire date</button>
+                  </div>
+                </Field>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-slate-500">
+                Billing on this PO starts on the hire date{form.hireDate ? ` (${fmtDate(form.hireDate)})` : ''}.{' '}
+                <button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => setShowPoStart(true)}>Starts later?</button>
+              </p>
+            )}
             {errorFor('allocation') && <p className="mt-2 text-xs font-medium text-rose-600">{errorFor('allocation')}</p>}
             {!lineOptions.length && !vacancyOptions.length && <p className="mt-2 text-xs text-amber-600">No free PO slots or open vacancies. Create a PO or add a line item on the dashboard first.</p>}
           </div>

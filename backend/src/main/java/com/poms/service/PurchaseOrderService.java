@@ -520,7 +520,8 @@ public class PurchaseOrderService {
             out.add(new AllocationOption("VACANCY", li.getId(), v.getId(), po.getPoNumber(), v.effectiveProject().getName(),
                     li.getLineNumber(), li.getDescription(), v.getMonthlyRate(), 1,
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency(),
-                    v.getPositionBudget() != null ? v.getPositionBudget() : li.getPositionBudget()));
+                    v.getPositionBudget() != null ? v.getPositionBudget() : li.getPositionBudget(),
+                    v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription()));
         }
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             if (po.getStatus() != PoStatus.ACTIVE) continue;
@@ -528,7 +529,7 @@ public class PurchaseOrderService {
                 long free = available(li, usage);
                 if (free > 0) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
                         po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
-                        free, null, null, po.getCurrency(), li.getPositionBudget()));
+                        free, null, null, po.getCurrency(), li.getPositionBudget(), li.getDescription()));
             }
         }
         return out;
