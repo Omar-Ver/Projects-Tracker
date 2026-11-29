@@ -29,7 +29,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
       line: (li) => li.lineNumber,
       rate: (li) => Number(li.monthlyRate),
       util: (li) => Number(li.metrics.utilizationPct),
-      remaining: (li) => Number(li.metrics.remaining),
+      remaining: (li) => lineLeft(li),
     }[sort.key]
     const cmp = sort.key === 'line'
       ? (a, b) => String(val(a)).localeCompare(String(val(b)), undefined, { numeric: true })
@@ -151,7 +151,19 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                     <p className="mt-1 text-xs tabular-nums"><b>{li.metrics.utilizationPct}%</b> <span className="text-slate-500">used</span></p>
                     <p className="text-xs tabular-nums text-slate-500">{plainAmount(li.metrics.utilized)} of {plainAmount(li.metrics.totalValue)}</p>
                   </td>
-                  <td className={`px-4 py-3 text-right text-sm font-medium tabular-nums ${Number(li.metrics.remaining) < 0 ? 'text-rose-600' : ''}`}>{plainAmount(li.metrics.remaining)}</td>
+                  <td className="px-4 py-3 text-right text-sm tabular-nums">
+                    {(() => {
+                      const left = lineLeft(li)
+                      const afterPlan = Number(li.metrics.remaining)
+                      return <>
+                        <p className={`font-medium ${left < 0 ? 'text-rose-600' : ''}`} title="Line budget − billed so far">{plainAmount(left)}</p>
+                        <p className={`text-[11px] ${afterPlan < 0 ? 'text-rose-600' : 'text-slate-500'}`}
+                          title="What will be left at the PO end if the current people (and open vacancies) are billed until then">
+                          {plainAmount(afterPlan)} after planned billing
+                        </p>
+                      </>
+                    })()}
+                  </td>
                   <td className="px-4 py-3 text-sm">
                     <div className="flex flex-wrap gap-1.5">
                       {li.employees.map((e) => (
@@ -655,4 +667,9 @@ export function poMonthsOf(po) {
   const [sy, sm] = po.startDate.split('-').map(Number)
   const [ey, em] = po.endDate.split('-').map(Number)
   return Math.max(1, (ey - sy) * 12 + (em - sm) + 1)
+}
+
+/** What is left on a line item right now: line budget − amount billed (utilized) so far. */
+function lineLeft(li) {
+  return Math.round((Number(li.metrics.totalValue) - Number(li.metrics.utilized)) * 100) / 100
 }
