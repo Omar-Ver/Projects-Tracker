@@ -199,6 +199,10 @@ class LineRateIntegrationTest {
         JsonNode after = fetch("/api/purchase-orders/" + po.get("id").asLong()).get("lineItems").get(0);
         assertThat(after.get("allocatedAmount").decimalValue()).isEqualByComparingTo("236037.15");   // 52,452.70 x 4.5 units
         assertThat(after.get("availableSlots").asLong()).isEqualTo(1);
+        // Remaining = budget - billed so far (not minus the forecast); the forecast view is remainingAfterPlan
+        JsonNode m = fetch("/api/dashboard?poNumber=PO-QTY-1").get("purchaseOrders").get(0).get("lineItems").get(0).get("metrics");
+        assertThat(m.get("remaining").decimalValue()).isEqualByComparingTo(m.get("totalValue").decimalValue().subtract(m.get("utilized").decimalValue()));
+        assertThat(m.get("remainingAfterPlan").decimalValue()).isEqualByComparingTo(m.get("totalValue").decimalValue().subtract(m.get("committed").decimalValue()));
     }
 
     @Test

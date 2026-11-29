@@ -28,7 +28,8 @@ import java.util.stream.Collectors;
  *   <li><b>Utilized</b> - pro-rata cost actually consumed up to the system date.</li>
  *   <li><b>Committed</b> - utilized + forecast cost of current staff (to their LWD or PO end) +
  *       open vacancies (from their available date to PO end).</li>
- *   <li><b>Remaining</b> - total value - committed.</li>
+ *   <li><b>Remaining</b> - total value - utilized (what is left right now).</li>
+ *   <li><b>Remaining after plan</b> - total value - committed.</li>
  * </ul>
  */
 @Service
@@ -230,9 +231,10 @@ public class DashboardService {
     // ------------------------------------------------------------------ roll-ups
 
     private static Metrics metrics(BigDecimal total, BigDecimal utilized, BigDecimal committed, long active, long resigning, long vacancies) {
-        BigDecimal remaining = total.subtract(committed);
+        BigDecimal remaining = total.subtract(utilized);          // what is left right now
+        BigDecimal afterPlan = total.subtract(committed);         // left at the PO end if current staff / vacancies are billed until then
         double pct = total.signum() == 0 ? 0 : utilized.multiply(BigDecimal.valueOf(100)).divide(total, 1, RoundingMode.HALF_UP).doubleValue();
-        return new Metrics(scale(total), scale(utilized), scale(committed), scale(remaining), pct, active, resigning, vacancies);
+        return new Metrics(scale(total), scale(utilized), scale(committed), scale(remaining), scale(afterPlan), pct, active, resigning, vacancies);
     }
 
     private static Metrics sum(List<Metrics> list) {

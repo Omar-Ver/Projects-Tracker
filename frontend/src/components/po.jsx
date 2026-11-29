@@ -88,7 +88,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           <Stat label="PO value (subtotal)" value={money(m.totalValue, po.currency)} />
           <Stat label="Billing now / mo" value={money(billingNow, po.currency)} />
           <Stat label="Utilized" value={`${money(m.utilized, po.currency)} (${m.utilizationPct}%)`} />
-          <Stat label="Remaining" value={money(m.remaining, po.currency)} danger={Number(m.remaining) < 0} />
+          <Stat label="Remaining" value={money(m.remaining, po.currency)} danger={Number(m.remaining) < 0}
+            sub={<span className={Number(m.remainingAfterPlan) < 0 ? 'text-rose-600' : ''} title="Left at the PO end if current staff and open vacancies are billed until then">{plainAmount(m.remainingAfterPlan)} after planned billing</span>} />
           <Stat label="Staff" value={`${m.activeEmployees} active · ${m.resigningEmployees} resigning · ${m.openVacancies} vacant`} />
         </div>
       </button>
@@ -154,7 +155,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                   <td className="px-4 py-3 text-right text-sm tabular-nums">
                     {(() => {
                       const left = lineLeft(li)
-                      const afterPlan = Number(li.metrics.remaining)
+                      const afterPlan = Number(li.metrics.remainingAfterPlan)
                       return <>
                         <p className={`font-medium ${left < 0 ? 'text-rose-600' : ''}`} title="Line budget − billed so far">{plainAmount(left)}</p>
                         <p className={`text-[11px] ${afterPlan < 0 ? 'text-rose-600' : 'text-slate-500'}`}
@@ -374,11 +375,12 @@ function RateModal({ po, li, target, onClose, onSaved }) {
   )
 }
 
-function Stat({ label, value, danger }) {
+function Stat({ label, value, danger, sub }) {
   return (
     <div>
       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
       <p className={`font-semibold tabular-nums ${danger ? 'text-rose-600' : ''}`}>{value}</p>
+      {sub && <p className="text-[11px] tabular-nums text-slate-500">{sub}</p>}
     </div>
   )
 }
@@ -671,5 +673,5 @@ export function poMonthsOf(po) {
 
 /** What is left on a line item right now: line budget − amount billed (utilized) so far. */
 function lineLeft(li) {
-  return Math.round((Number(li.metrics.totalValue) - Number(li.metrics.utilized)) * 100) / 100
+  return Number(li.metrics.remaining)
 }

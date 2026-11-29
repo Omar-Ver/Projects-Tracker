@@ -19,7 +19,7 @@ public final class DashboardDtos {
 
     /** Shared money + headcount metrics used at every level (overall, project, PO, line). */
     public record Metrics(BigDecimal totalValue, BigDecimal utilized, BigDecimal committed, BigDecimal remaining,
-                          double utilizationPct, long activeEmployees, long resigningEmployees, long openVacancies) {}
+                          BigDecimal remainingAfterPlan, double utilizationPct, long activeEmployees, long resigningEmployees, long openVacancies) {}
 
     public record EmployeeChip(Long id, String employeeId, String fullName, String status, LocalDate lastWorkingDay) {}
 

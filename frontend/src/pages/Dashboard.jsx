@@ -102,7 +102,7 @@ export default function Dashboard() {
     <div>
       <PageHeader
         title="PO & Project Dashboard"
-        subtitle={data ? `Budget position as of ${fmtDate(data.systemDate)} · utilized = consumed to date, committed = utilized + forecast to PO end` : 'Loading…'}
+        subtitle={data ? `Budget position as of ${fmtDate(data.systemDate)} · utilized = consumed to date, remaining = value − utilized` : 'Loading…'}
         actions={(can.projects || can.pos) && <>
           {can.projects && <button className="btn-secondary" onClick={() => setShowProject(true)}><FolderKanban className="h-4 w-4" />New project</button>}
           {can.pos && <button className="btn-primary" onClick={() => setShowPo(true)}><Plus className="h-4 w-4" />New PO</button>}
@@ -192,7 +192,7 @@ export default function Dashboard() {
           <KpiCard icon={Wallet} label="Total PO value" unit={unit} value={amount(m?.totalValue)} title={full(m?.totalValue)} hint={data ? `${data.totals.poCount} POs · ${data.totals.lineItemCount} lines` : ''} />
           <KpiCard icon={TrendingUp} tone="violet" label="Utilized" unit={unit} value={amount(m?.utilized)} title={full(m?.utilized)} hint={m ? `${m.utilizationPct}% of value · billed to date` : ''} />
           <KpiCard icon={CircleDollarSign} tone="sky" label="Committed" unit={unit} value={amount(m?.committed)} title={full(m?.committed)} hint="Utilized + forecast to PO end" />
-          <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" unit={unit} value={amount(m?.remaining)} title={full(m?.remaining)} hint={m && Number(m.remaining) < 0 ? 'Over-committed!' : 'Value − committed'} />
+          <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" unit={unit} value={amount(m?.remaining)} title={full(m?.remaining)} hint={m ? (Number(m.remaining) < 0 ? 'Over-billed! Value − utilized' : `Value − utilized · ${amount(m.remainingAfterPlan)} after planned billing`) : ''} />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <KpiCard icon={Users} tone="emerald" label="Active employees" value={m?.activeEmployees ?? '—'} hint="Hired and working" />
@@ -220,7 +220,7 @@ export default function Dashboard() {
               <th className="th whitespace-normal">Project</th>
               <th className="th whitespace-normal text-right">PO value{totalCur && <span className="font-normal normal-case"> ({totalCur})</span>}</th>
               <th className="th whitespace-normal">Utilized</th>
-              <th className="th whitespace-normal text-right">Committed / remaining</th>
+              <th className="th whitespace-normal text-right">Remaining</th>
               <th className="th whitespace-normal">People</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -250,8 +250,8 @@ export default function Dashboard() {
                       <p className="mt-1 text-xs tabular-nums text-slate-500">{amt(p.metrics.utilized)} · {p.metrics.utilizationPct}%</p>
                     </td>
                     <td className="px-4 py-3 text-right text-sm tabular-nums">
-                      <p>{amt(p.metrics.committed)}</p>
-                      <p className={`text-xs font-semibold ${Number(p.metrics.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>{amt(p.metrics.remaining)} left</p>
+                      <p className={`font-semibold ${Number(p.metrics.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`} title="PO value − utilized">{amt(p.metrics.remaining)} left</p>
+                      <p className={`text-xs ${Number(p.metrics.remainingAfterPlan) < 0 ? 'text-rose-600' : 'text-slate-500'}`} title="Left at the PO end if current staff and open vacancies are billed until then (committed ${amt(p.metrics.committed)})">{amt(p.metrics.remainingAfterPlan)} after planned billing</p>
                     </td>
                     <td className="px-4 py-3 text-sm"><People m={p.metrics} /></td>
                   </tr>
@@ -263,8 +263,8 @@ export default function Dashboard() {
                   <td className="px-4 py-3 text-right text-sm tabular-nums">{totalCur ? plainAmount(m.totalValue) : money(m.totalValue)}</td>
                   <td className="px-4 py-3 text-sm"><ProgressBar value={m.utilizationPct} /><p className="mt-1 text-xs font-normal tabular-nums text-slate-500">{totalCur ? plainAmount(m.utilized) : money(m.utilized)} · {m.utilizationPct}%</p></td>
                   <td className="px-4 py-3 text-right text-sm tabular-nums">
-                    <p>{totalCur ? plainAmount(m.committed) : money(m.committed)}</p>
-                    <p className={`text-xs ${Number(m.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>{totalCur ? plainAmount(m.remaining) : money(m.remaining)} left</p>
+                    <p className={Number(m.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}>{totalCur ? plainAmount(m.remaining) : money(m.remaining)} left</p>
+                    <p className={`text-xs font-normal ${Number(m.remainingAfterPlan) < 0 ? 'text-rose-600' : 'text-slate-500'}`}>{totalCur ? plainAmount(m.remainingAfterPlan) : money(m.remainingAfterPlan)} after planned billing</p>
                   </td>
                   <td className="px-4 py-3 text-sm font-normal"><People m={m} /></td>
                 </tr>
