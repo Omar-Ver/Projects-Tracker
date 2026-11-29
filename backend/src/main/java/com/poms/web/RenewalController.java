@@ -25,8 +25,9 @@ public class RenewalController {
     @GetMapping
     @Operation(summary = "Contracts (type=CONTRACT) or POs (type=PO) ending in a month (month=yyyy-MM, default this month)")
     public RenewalList list(@RequestParam(required = false) @org.springframework.format.annotation.DateTimeFormat(pattern = "yyyy-MM") java.time.YearMonth month,
-                            @RequestParam(defaultValue = "CONTRACT") String type) {
-        return service.list(month, type);
+                            @RequestParam(defaultValue = "CONTRACT") String type,
+                            @RequestParam(defaultValue = "false") boolean overdue) {
+        return service.list(month, type, overdue);
     }
 
     @PostMapping("/fill-contract-dates")

@@ -61,10 +61,10 @@ public class RenewalService {
      * Who is due in one calendar month (default: the current month).
      * type CONTRACT: contracts ending that month (by contract end date only).
      * type PO: people whose current PO ends that month, whatever their contract says.
-     * overdueEarlier: still working, but the date passed before that month (not in the rows).
+     * overdueEarlier: still working, but the date passed before that month (listed instead when overdue = true).
      */
     @Transactional(readOnly = true)
-    public RenewalList list(YearMonth month, String type) {
+    public RenewalList list(YearMonth month, String type, boolean overdue) {
         boolean po = "PO".equalsIgnoreCase(type);
         LocalDate today = clock.today();
         YearMonth m = month != null ? month : YearMonth.from(today);
@@ -75,12 +75,15 @@ public class RenewalService {
                 .map(r -> withDue(r, r.contractEndDate(), "CONTRACT", today)).toList();
         List<RenewalRow> poEnding = all.stream().filter(r -> inMonth.test(r.poEndDate()))
                 .map(r -> withDue(r, r.poEndDate(), "PO_END", today)).toList();
-        List<RenewalRow> rows = (po ? poEnding : contracts).stream()
+        java.util.function.Predicate<LocalDate> earlier = d -> d != null && d.isBefore(from) && d.isBefore(today);
+        List<RenewalRow> late = all.stream().filter(r -> earlier.test(po ? r.poEndDate() : r.contractEndDate()))
+                .map(r -> po ? withDue(r, r.poEndDate(), "PO_END", today) : withDue(r, r.contractEndDate(), "CONTRACT", today)).toList();
+        List<RenewalRow> rows = (overdue ? late : po ? poEnding : contracts).stream()
                 .sorted(Comparator.comparing(RenewalRow::dueDate).thenComparing(RenewalRow::fullName)).toList();
         int withoutDate = (int) all.stream().filter(r -> r.contractEndDate() == null).count();
-        int overdueEarlier = (int) all.stream().map(r -> po ? r.poEndDate() : r.contractEndDate())
-                .filter(d -> d != null && d.isBefore(from) && d.isBefore(today)).count();
-        return new RenewalList(today, m.toString(), po ? "PO" : "CONTRACT", rows, withoutDate, contracts.size(), poEnding.size(), overdueEarlier);
+        int activeContracts = (int) all.stream().filter(r -> r.contractEndDate() != null && !r.contractEndDate().isBefore(today)).count();
+        return new RenewalList(today, m.toString(), po ? "PO" : "CONTRACT", overdue, rows, withoutDate, contracts.size(), poEnding.size(),
+                late.size(), activeContracts, all.size());
     }
 
     private static RenewalRow withDue(RenewalRow r, LocalDate due, String source, LocalDate today) {

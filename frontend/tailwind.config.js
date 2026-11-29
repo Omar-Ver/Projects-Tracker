@@ -12,10 +12,21 @@ export default {
     extend: {
       colors: {
         indigo: Object.fromEntries(shades.map((s) => [s, brand(s)])),
+        // Command-center dark surfaces: page #060B14, primary #0F172A, secondary #111E32
+        slate: {
+          50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 300: '#cbd5e1', 400: '#94a3b8', 500: '#64748b',
+          600: '#475569', 700: '#334155', 800: '#111e32', 900: '#0f172a', 950: '#060b14',
+        },
+        cyan: { 400: '#22d3ee', 450: '#0ea5e9', 500: '#00b4d8', 600: '#0891b2' },
       },
       fontFamily: {
         sans: ['Inter', 'ui-sans-serif', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'Cascadia Mono', 'Consolas', 'monospace'],
       },
+      keyframes: {
+        pulseDot: { '0%': { boxShadow: '0 0 0 0 rgba(16,185,129,.55)' }, '70%': { boxShadow: '0 0 0 6px rgba(16,185,129,0)' }, '100%': { boxShadow: '0 0 0 0 rgba(16,185,129,0)' } },
+      },
+      animation: { 'pulse-dot': 'pulseDot 2s ease-out infinite' },
     },
   },
   plugins: [],

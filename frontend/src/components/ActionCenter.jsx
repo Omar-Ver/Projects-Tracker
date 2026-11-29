@@ -37,11 +37,11 @@ export function NotificationBell() {
   const total = data ? data.items.length + (data.lines?.length || 0) : 0
   return (
     <>
-      <button onClick={() => setOpen(true)} className="btn-secondary relative p-2" aria-label={`${total} item(s) need action`}
+      <button onClick={() => setOpen(true)} className="btn-secondary relative h-10 w-10 p-0" aria-label={`${total} item(s) need action`}
         title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out` : 'Nothing needs action'}>
-        <Bell className="h-4 w-4" />
+        <Bell className="h-[18px] w-[18px]" />
         {total > 0 && (
-          <span className={`absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full px-1 text-center text-[10px] font-bold leading-5 text-white ${urgent ? 'bg-rose-600' : 'bg-amber-500'}`}>
+          <span className={`absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full px-1 text-center text-[10px] font-bold leading-5 text-white ring-2 ring-white dark:ring-[#060b14] ${urgent ? 'bg-rose-600' : 'bg-amber-500'}`}>
             {total > 99 ? '99+' : total}
           </span>
         )}

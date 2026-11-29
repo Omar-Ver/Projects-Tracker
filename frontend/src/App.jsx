@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
-  Pin, PanelLeftClose, PanelLeftOpen, Gift, Contact,
+  Pin, Gift, Contact, ChevronsLeft, ChevronsRight, Code2, Search,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -10,6 +10,7 @@ import { NotificationBell } from './components/ActionCenter'
 import BrandMark from './components/BrandMark'
 import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
 import { Spinner } from './components/ui'
+import CommandPalette from './components/CommandPalette'
 import Dashboard from './pages/Dashboard'
 import Projects from './pages/Projects'
 import PurchaseOrders from './pages/PurchaseOrders'
@@ -23,17 +24,25 @@ import AuditLog from './pages/AuditLog'
 import Admin from './pages/Settings'
 import Login from './pages/Login'
 
-const NAV = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/projects', label: 'Projects', icon: FolderKanban },
-  { to: '/purchase-orders', label: 'Purchase Orders', icon: FileStack },
-  { to: '/spocs', label: 'Project SPOC', icon: Contact },
-  { to: '/employees', label: 'Employees | Candidates', icon: Users },
-  { to: '/invoices', label: 'Monthly Invoices', icon: FileText },
-  { to: '/rewards', label: 'Rewards', icon: Gift },
-  { to: '/audit', label: 'Audit Log', icon: ScrollText, needs: 'audit' },
-  { to: '/admin', label: 'Admin & Permissions', icon: ShieldCheck, needs: 'admin' },
+export const NAV_GROUPS = [
+  { label: 'Operations', items: [
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/projects', label: 'Projects', icon: FolderKanban },
+    { to: '/purchase-orders', label: 'Purchase Orders', icon: FileStack },
+  ] },
+  { label: 'Talent', items: [
+    { to: '/spocs', label: 'Project SPOC', icon: Contact },
+    { to: '/employees', label: 'Employees | Candidates', icon: Users },
+  ] },
+  { label: 'Finance & System', items: [
+    { to: '/invoices', label: 'Monthly Invoices', icon: FileText },
+    { to: '/rewards', label: 'Rewards', icon: Gift },
+    { to: '/audit', label: 'Audit Log', icon: ScrollText, needs: 'audit' },
+    { to: '/admin', label: 'Admin & Permissions', icon: ShieldCheck, needs: 'admin' },
+  ] },
 ]
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
 
 export default function App() {
   const { loading, user } = useAuth()
@@ -60,15 +69,18 @@ function Shell() {
   const [open, setOpen] = useState(false)          // phone / tablet drawer
   const [pinned, setPinned] = usePinnedSidebar()   // desktop: pinned open, or minimized to icons
   const [peek, setPeek] = useState(false)          // desktop: minimized rail expanded while hovered
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const peekTimer = useRef(null)
-  const nav = NAV.filter((n) => !n.needs || can[n.needs])
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => !n.needs || can[n.needs]) })).filter((g) => g.items.length)
   const expanded = pinned || peek                   // desktop only; the drawer is always full width
   const compact = !expanded                         // desktop rail: icons only
 
-  // Ctrl+B (Cmd+B on Mac) minimizes / pins the sidebar.
+  // Ctrl+B (Cmd+B on Mac) minimizes / pins the sidebar; Ctrl+K (Cmd+K) opens the command palette.
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
+      const key = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); setPaletteOpen((o) => !o); return }
+      if ((e.ctrlKey || e.metaKey) && key === 'b' && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
         e.preventDefault(); setPinned((p) => !p); setPeek(false)
       }
     }
@@ -81,73 +93,99 @@ function Shell() {
   const togglePin = () => { setPinned((p) => !p); setPeek(false) }
 
   return (
-    <div className={`min-h-screen transition-[padding] duration-200 ${pinned ? 'lg:pl-64' : 'lg:pl-[72px]'}`}>
-      {/* Sidebar: brand navy */}
+    <div className={`min-h-screen transition-[padding] duration-300 ease-out ${pinned ? 'lg:pl-[272px]' : 'lg:pl-[76px]'}`}>
+      {/* Sidebar: fixed; minimizing pushes the workspace (padding above) rather than covering it */}
       <aside
         onMouseEnter={enter}
         onMouseLeave={leave}
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-indigo-950 text-slate-300 transition-[transform,width] duration-200 print:hidden lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[272px] flex-col border-r border-white/[0.06] bg-[#070f1c] text-slate-300 transition-[transform,width] duration-300 ease-out print:hidden lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
-        } ${expanded ? 'lg:w-64' : 'lg:w-[72px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-slate-950/50' : ''}`}
+        } ${expanded ? 'lg:w-[272px]' : 'lg:w-[76px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-black/60' : ''}`}
+        style={{ backgroundImage: 'radial-gradient(420px 260px at 0% 0%, rgba(0,180,216,0.10), transparent 70%)' }}
       >
-        <div className={`flex h-16 items-center gap-2 border-b border-white/10 ${compact ? 'px-5 lg:justify-center lg:px-0' : 'px-5'}`}>
-          <BrandMark subtitle="Workforce · POs · Invoicing" onDark compact={compact} />
+        <div className={`flex h-[76px] shrink-0 items-center gap-2 ${compact ? 'px-5 lg:justify-center lg:px-0' : 'px-5'}`}>
+          <BrandMark subtitle="Workforce · POs · Invoices" onDark compact={compact} />
           <button className="ml-auto rounded-lg p-1.5 text-slate-300 hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
             <X className="h-4 w-4" />
           </button>
           {expanded && (
-            <button onClick={togglePin} className="ml-auto hidden rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:block"
-              title={pinned ? 'Minimize sidebar (Ctrl+B)' : 'Pin sidebar open (Ctrl+B)'} aria-label={pinned ? 'Minimize sidebar' : 'Pin sidebar open'}>
-              {pinned ? <PanelLeftClose className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+            <button onClick={togglePin}
+              className="ml-auto hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-400 transition hover:border-cyan-500/50 hover:text-cyan-400 lg:flex"
+              title={pinned ? 'Collapse sidebar (Ctrl+B)' : 'Keep sidebar open (Ctrl+B)'} aria-label={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}>
+              {pinned ? <ChevronsLeft className="h-4 w-4" /> : <Pin className="h-3.5 w-3.5" />}
             </button>
           )}
         </div>
-        <nav className={`flex-1 space-y-1 overflow-y-auto overflow-x-hidden ${compact ? 'p-3 lg:px-3' : 'p-3'}`}>
-          {nav.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              onClick={() => { setOpen(false); setPeek(false) }}
-              title={compact ? label : undefined}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${compact ? 'lg:justify-center lg:px-0' : ''} ${
-                  isActive
-                    ? `border-l-[3px] border-indigo-400 bg-white/10 text-white ${compact ? 'pl-[9px] lg:border-l-0 lg:pl-0 lg:ring-1 lg:ring-indigo-400/60' : 'pl-[9px]'}`
-                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                }`
-              }
-            >
-              <Icon className="h-[18px] w-[18px] shrink-0" />
-              <span className={`truncate ${compact ? 'lg:sr-only' : ''}`}>{label}</span>
-            </NavLink>
+        {compact && (
+          <button onClick={togglePin} className="mx-auto mb-2 hidden h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-slate-400 transition hover:border-cyan-500/50 hover:text-cyan-400 lg:flex"
+            title="Expand sidebar (Ctrl+B)" aria-label="Expand sidebar">
+            <ChevronsRight className="h-4 w-4" />
+          </button>
+        )}
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3" aria-label="Main">
+          {groups.map((g, gi) => (
+            <div key={g.label} className={gi ? 'mt-5' : 'mt-2'}>
+              <p className={`mb-2 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-500 ${compact ? 'lg:hidden' : ''}`}>{g.label}</p>
+              {compact && gi > 0 && <div className="mx-3 mb-3 hidden border-t border-white/[0.06] lg:block" />}
+              <div className="space-y-1">
+                {g.items.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    onClick={() => { setOpen(false); setPeek(false) }}
+                    title={compact ? label : undefined}
+                    className={({ isActive }) =>
+                      `group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14px] font-medium transition duration-150 ${compact ? 'lg:justify-center lg:px-0' : ''} ${
+                        isActive
+                          ? 'bg-gradient-to-r from-cyan-500/[0.16] to-cyan-500/[0.04] text-white shadow-[inset_0_0_0_1px_rgba(0,180,216,0.22),0_0_24px_-10px_rgba(0,180,216,0.6)]'
+                          : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
+                      }`
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {isActive && <span className="absolute -left-3 top-1/2 h-7 w-[3px] -translate-y-1/2 rounded-r-full bg-cyan-500 shadow-[0_0_12px_rgba(0,180,216,0.9)]" />}
+                        <Icon className={`h-[19px] w-[19px] shrink-0 transition ${isActive ? 'text-cyan-400' : 'text-slate-500 group-hover:text-slate-300'}`} />
+                        <span className={`truncate ${compact ? 'lg:sr-only' : ''}`}>{label}</span>
+                      </>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
-        <div className={`border-t border-white/10 text-xs text-slate-400 ${compact ? 'p-4 lg:px-0 lg:py-3' : 'p-4'}`}>
-          {/* desktop: minimize / expand */}
-          <button onClick={togglePin}
-            className={`mb-3 hidden w-full items-center gap-2 rounded-lg px-2 py-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:flex ${compact ? 'lg:mb-0 lg:justify-center' : ''}`}
-            title={pinned ? 'Minimize sidebar (Ctrl+B)' : 'Expand and pin sidebar (Ctrl+B)'}>
-            {pinned ? <><PanelLeftClose className="h-4 w-4" />Minimize</> : compact ? <PanelLeftOpen className="h-4 w-4" /> : <><Pin className="h-4 w-4" />Keep open</>}
-          </button>
-          <a className={`underline hover:text-white ${compact ? 'lg:hidden' : ''}`} href="/swagger-ui.html" target="_blank" rel="noreferrer">API documentation</a>
+        <div className={`border-t border-white/[0.06] ${compact ? 'p-4 lg:flex lg:justify-center lg:px-0' : 'p-4'}`}>
+          <a className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] font-medium text-cyan-400 transition hover:bg-cyan-500/10 hover:text-cyan-400"
+            href="/swagger-ui.html" target="_blank" rel="noreferrer" title="API documentation">
+            <Code2 className="h-4 w-4 shrink-0" /><span className={compact ? 'lg:sr-only' : ''}>API Documentation</span>
+          </a>
         </div>
       </aside>
-      {open && <div className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden" onClick={() => setOpen(false)} />}
+      {open && <div className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
-      {/* Top bar */}
-      <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80 print:hidden sm:px-6">
+      {/* Top utility bar */}
+      <header className="sticky top-0 z-20 flex h-[76px] items-center gap-3 border-b border-slate-200 bg-white/85 px-4 backdrop-blur-xl dark:border-white/[0.06] dark:bg-[#060b14]/70 print:hidden sm:px-6">
         <button className="btn-ghost p-2 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu">
           <Menu className="h-5 w-5" />
         </button>
         <SystemDateBar />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+          <button onClick={() => setPaletteOpen(true)}
+            className="flex h-10 items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 transition hover:border-indigo-400 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-400 dark:hover:border-cyan-500/40 2xl:w-72"
+            aria-label="Search and commands" aria-keyshortcuts="Control+K Meta+K">
+            <Search className="h-4 w-4 shrink-0" />
+            <span className="hidden 2xl:inline">Search…</span>
+            <kbd className="ml-auto hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-400 2xl:inline">{IS_MAC ? '⌘ K' : 'Ctrl K'}</kbd>
+          </button>
           <NotificationBell />
-          <button onClick={toggle} className="btn-secondary p-2" title={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Toggle theme">
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          <button onClick={toggle} className="btn-secondary hidden h-10 w-10 p-0 sm:inline-flex" title={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Toggle theme">
+            {dark ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
           <UserMenu />
         </div>
       </header>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} groups={groups} />
 
       <main className="mx-auto max-w-screen-2xl px-4 py-6 sm:px-6 lg:py-8">
         <Routes>
@@ -185,17 +223,17 @@ function UserMenu() {
   const initials = user.fullName.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   return (
     <div className="relative" ref={ref}>
-      <button className="flex items-center gap-2 rounded-xl px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-950 text-xs font-bold text-white">{initials}</span>
-        <span className="hidden text-left leading-tight md:block">
+      <button className="flex items-center gap-2.5 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-white/[0.04]" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#123a63] to-[#0b2340] text-sm font-bold text-white ring-1 ring-cyan-500/30">{initials}</span>
+        <span className="hidden text-left leading-tight xl:block">
           <span className="block text-sm font-semibold">{user.fullName}</span>
           <span className="block text-[11px] text-slate-500 dark:text-slate-400">{user.roleLabel}</span>
         </span>
-        <ChevronDown className="hidden h-4 w-4 text-slate-400 md:block" />
+        <ChevronDown className="hidden h-4 w-4 text-slate-400 xl:block" />
       </button>
       {open && (
         <div className="card absolute right-0 mt-2 w-60 overflow-hidden p-1 shadow-lg" role="menu">
-          <div className="px-3 py-2 md:hidden">
+          <div className="px-3 py-2 xl:hidden">
             <p className="text-sm font-semibold">{user.fullName}</p>
             <p className="text-xs text-slate-500">{user.roleLabel}</p>
           </div>

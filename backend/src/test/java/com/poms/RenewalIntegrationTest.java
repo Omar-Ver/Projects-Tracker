@@ -118,6 +118,11 @@ class RenewalIntegrationTest {
         JsonNode thisMonth = fetch("/api/employees/renewals?month=" + month(today));
         assertThat(thisMonth.get("overdueEarlier").asInt()).isGreaterThanOrEqualTo(1);
         assertThat(rowFor(thisMonth, c)).isNull();
+        JsonNode lateList = fetch("/api/employees/renewals?overdue=true&month=" + month(today));
+        assertThat(lateList.get("overdue").asBoolean()).isTrue();
+        assertThat(rowFor(lateList, c)).isNotNull();
+        assertThat(lateList.get("rows").size()).isEqualTo(thisMonth.get("overdueEarlier").asInt());
+        assertThat(thisMonth.get("activeContracts").asInt()).isLessThanOrEqualTo(thisMonth.get("activePeople").asInt());
         assertThat(rowFor(fetch("/api/employees/renewals?month=" + month(today.minusDays(40))), c)).isNotNull();
 
         // A: contract ends in 10 days -> in the 30-day list, from the contract date

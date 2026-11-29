@@ -65,6 +65,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, errors.isEmpty() ? "Data integrity violation." : "Duplicate value detected.", errors);
     }
 
+    /** The browser closed the connection mid-response (e.g. a cancelled PDF download): nothing to send, nothing to report. */
+    @ExceptionHandler({org.springframework.web.context.request.async.AsyncRequestNotUsableException.class,
+            org.apache.catalina.connector.ClientAbortException.class})
+    public void handleClientGone(Exception ex) {
+        log.debug("Client disconnected before the response was sent: {}", ex.getMessage());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleOther(Exception ex) {
         log.error("Unhandled error", ex);
