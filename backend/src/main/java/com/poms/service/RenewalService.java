@@ -172,12 +172,12 @@ public class RenewalService {
     private static final Color NAVY = new Color(0x0A, 0x22, 0x40), GREY = new Color(0x64, 0x74, 0x8B),
             LINE = new Color(0xE2, 0xE8, 0xF0), HEAD_BG = new Color(0xF1, 0xF5, 0xF9);
     private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
-    private static final String[] COLS = {"#", "Project", "Candidate name", "HR code", "Job title", "Team"};
-    private static final float[] WIDTHS = {22, 100, 130, 58, 125, 80};   // = W - 2M (515)
+    private static final String[] COLS = {"#", "Project", "Candidate name", "HR code", "Job title", "Team", "Renewal date"};
+    private static final float[] WIDTHS = {20, 82, 118, 58, 100, 72, 65};   // = W - 2M (515)
 
     /**
      * One section per SPOC (each starts on a new page): "Contract renewal list - for SPOC x" followed by
-     * project, candidate name, HR code, job title and team.
+     * project, candidate name, HR code, job title, team and renewal date (the current contract end, or PO end).
      *
      * @param spocOverride optional heading name used instead of the PO's SPOC (all people go in one section)
      */
@@ -187,7 +187,7 @@ public class RenewalService {
         List<RenewalRow> rows = new ArrayList<>(rowsFor(ids).values());
         if (rows.isEmpty()) throw ApiException.rule("None of the selected people were found.");
         String override = EmployeeService.blankToNull(spocOverride);
-        Map<String, List<RenewalRow>> bySpoc = new TreeMap<>((a, b) -> a.equals(NO_SPOC) ? 1 : b.equals(NO_SPOC) ? -1 : a.compareToIgnoreCase(b));
+        Map<String, List<RenewalRow>> bySpoc = new TreeMap<>((a, b) -> a.equals(b) ? 0 : a.equals(NO_SPOC) ? 1 : b.equals(NO_SPOC) ? -1 : a.compareToIgnoreCase(b));
         for (RenewalRow r : rows)
             bySpoc.computeIfAbsent(override != null ? override : r.spocName() != null ? r.spocName() : NO_SPOC, k -> new ArrayList<>()).add(r);
         bySpoc.values().forEach(l -> l.sort(Comparator.comparing((RenewalRow r) -> nz(r.projectName())).thenComparing(r -> nz(r.fullName()))));
@@ -232,7 +232,8 @@ public class RenewalService {
             header();
             int n = 1;
             for (RenewalRow r : rows) {
-                String[] cells = {String.valueOf(n++), nz(r.projectName()), nz(r.fullName()), nz(r.hrCode()), nz(r.role()), nz(r.team())};
+                String[] cells = {String.valueOf(n++), nz(r.projectName()), nz(r.fullName()), nz(r.hrCode()), nz(r.role()), nz(r.team()),
+                        r.dueDate() == null ? "" : D.format(r.dueDate())};
                 List<List<String>> wrapped = new ArrayList<>();
                 int linesNeeded = 1;
                 for (int i = 0; i < cells.length; i++) {

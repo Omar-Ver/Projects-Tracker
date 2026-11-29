@@ -391,7 +391,7 @@ function PdfModal({ rows, onClose }) {
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><FileDown className="h-4 w-4" />{busy ? 'Creating…' : 'Download PDF'}</button></>}>
       <div className="space-y-4 text-sm">
         <p className="text-slate-600 dark:text-slate-300">
-          Columns: project, candidate name, HR code, job title and team. Each SPOC gets their own section, headed
+          Columns: project, candidate name, HR code, job title, team and renewal date (when the current contract ends). Each SPOC gets their own section, headed
           "For SPOC: name", taken from the SPOC on each person's PO.
         </p>
         <ul className="rounded-lg border border-slate-200 text-sm dark:border-slate-800">

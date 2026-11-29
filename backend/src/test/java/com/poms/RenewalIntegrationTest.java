@@ -129,7 +129,20 @@ class RenewalIntegrationTest {
         try (var doc = Loader.loadPDF(pdf)) {
             String text = new PDFTextStripper().getText(doc);
             assertThat(text).contains("For SPOC: Jane SPOC").contains(ea.getFullName()).contains(ea.getEmployeeId())
-                    .contains("Candidate name").contains("HR code").contains("Job title").contains("Team");
+                    .contains("Candidate name").contains("HR code").contains("Job title").contains("Team")
+                    .contains("Renewal date").contains(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH).format(today.plusYears(3)));
+        }
+
+        // grouped by each PO's SPOC: exactly one section per distinct SPOC (people without one share a section)
+        java.util.Set<String> spocs = new java.util.HashSet<>();
+        StringBuilder ids = new StringBuilder();
+        for (JsonNode r : onPo) { spocs.add(r.path("spocName").asText("No SPOC set")); ids.append(ids.isEmpty() ? "" : ",").append(r.get("id").asLong()); }
+        byte[] grouped = mvc.perform(get("/api/employees/renewals/pdf?ids=" + ids)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        try (var doc = Loader.loadPDF(grouped)) {
+            String text = new PDFTextStripper().getText(doc);
+            int sections = text.split("Contract renewal list\\R+For SPOC: ", -1).length - 1;
+            assertThat(sections).isEqualTo(spocs.size());
         }
     }
 }
