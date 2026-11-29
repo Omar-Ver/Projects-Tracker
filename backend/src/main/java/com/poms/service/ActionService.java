@@ -28,14 +28,73 @@ public class ActionService {
                              LocalDate poEndDate, long daysLeft, String projectName, Long lineItemId, String lineNumber,
                              String lineDescription, LocalDate assignedSince, BigDecimal monthlyRate, String currency) {}
 
-    public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items) {}
+    /**
+     * A PO line whose remaining budget can't carry the coming months at the current people's rates.
+     * reason: LINE_CANT_COVER_NEXT_MONTH (red) or LINE_RUNNING_OUT (next month covered, the month after isn't).
+     */
+    public record LineAlert(String reason, Long poId, String poNumber, String projectName, String spocName, Long lineItemId,
+                            String lineNumber, String description, String currency, BigDecimal lineRate, int headcount,
+                            BigDecimal budget, BigDecimal billedThroughThisMonth, BigDecimal leftAfterThisMonth,
+                            String nextMonth, BigDecimal nextMonthNeed, BigDecimal shortfall, BigDecimal monthlyBilling,
+                            double monthsCovered, List<String> people) {}
+
+    public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
+                                int linesShort, int linesLow, List<LineAlert> lines) {}
 
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final ClockService clock;
+    private final com.poms.repository.PurchaseOrderRepository orders;
 
-    public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock) {
-        this.assignments = assignments; this.vacancies = vacancies; this.clock = clock;
+    public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
+                         com.poms.repository.PurchaseOrderRepository orders) {
+        this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders;
+    }
+
+    /**
+     * Line budget check: budget left after this month (budget minus everything billed up to the end of this month)
+     * against what the people on the line will be billed next month and the month after (same pro-rata rules as the
+     * invoice, so leavers and PO ends are taken into account).
+     */
+    private List<LineAlert> lineAlerts(Long poId, LocalDate today) {
+        java.time.YearMonth thisMonth = java.time.YearMonth.from(today), next = thisMonth.plusMonths(1), after = next.plusMonths(1);
+        java.util.Map<Long, List<PoAssignment>> byLine = new java.util.HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) byLine.computeIfAbsent(a.getLineItem().getId(), k -> new ArrayList<>()).add(a);
+        List<LineAlert> out = new ArrayList<>();
+        for (PurchaseOrder po : orders.findAllWithDetails()) {
+            if (po.getStatus() != PoStatus.ACTIVE || (poId != null && !po.getId().equals(poId))) continue;
+            for (PoLineItem li : po.getLineItems()) {
+                List<PoAssignment> as = byLine.getOrDefault(li.getId(), List.of());
+                BigDecimal billed = BigDecimal.ZERO, needNext = BigDecimal.ZERO, needAfter = BigDecimal.ZERO, monthly = BigDecimal.ZERO;
+                List<String> people = new ArrayList<>();
+                for (PoAssignment a : as) {
+                    Employee e = a.getEmployee();
+                    LocalDate from = ProRata.max(a.getStartDate(), po.getStartDate());
+                    LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+                    billed = billed.add(ProRata.amountBetween(a.getMonthlyRate(), from, ProRata.minOpen(to, thisMonth.atEndOfMonth())));
+                    BigDecimal n = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(from, next.atDay(1)), ProRata.minOpen(to, next.atEndOfMonth()));
+                    needNext = needNext.add(n);
+                    needAfter = needAfter.add(ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(from, after.atDay(1)), ProRata.minOpen(to, after.atEndOfMonth())));
+                    if (a.isActive()) { monthly = monthly.add(a.getMonthlyRate()); if (n.signum() > 0) people.add(e.getEmployeeId() + " " + e.getFullName()); }
+                }
+                if (needNext.signum() == 0 && needAfter.signum() == 0) continue;   // nobody billed in the coming months
+                BigDecimal left = li.getAllocatedAmount().subtract(billed);
+                String reason;
+                if (left.compareTo(needNext) < 0) reason = "LINE_CANT_COVER_NEXT_MONTH";
+                else if (needAfter.signum() > 0 && left.subtract(needNext).compareTo(needAfter) < 0) reason = "LINE_RUNNING_OUT";
+                else continue;
+                BigDecimal shortfall = reason.equals("LINE_CANT_COVER_NEXT_MONTH") ? needNext.subtract(left) : needNext.add(needAfter).subtract(left);
+                double covered = monthly.signum() == 0 ? 0 : Math.max(0, left.divide(monthly, 2, java.math.RoundingMode.HALF_UP).doubleValue());
+                out.add(new LineAlert(reason, po.getId(), po.getPoNumber(), po.getProject().getName(), po.getSpocName(), li.getId(),
+                        li.getLineNumber(), li.getDescription(), po.getCurrency(), li.getMonthlyRate(), li.getHeadcount(),
+                        li.getAllocatedAmount(), billed.setScale(2, java.math.RoundingMode.HALF_UP), left.setScale(2, java.math.RoundingMode.HALF_UP),
+                        next.toString(), needNext.setScale(2, java.math.RoundingMode.HALF_UP), shortfall.setScale(2, java.math.RoundingMode.HALF_UP),
+                        monthly, covered, people));
+            }
+        }
+        out.sort(Comparator.comparing((LineAlert l) -> l.reason().equals("LINE_CANT_COVER_NEXT_MONTH") ? 0 : 1)
+                .thenComparing(LineAlert::shortfall, Comparator.reverseOrder()));
+        return out;
     }
 
     @Transactional(readOnly = true)
@@ -72,10 +131,13 @@ public class ActionService {
         }
         items.sort(Comparator.comparing((ActionItem i) -> order(i.reason())).thenComparing(ActionItem::poNumber)
                 .thenComparing(i -> i.name() == null ? "" : i.name()));
+        List<LineAlert> lines = lineAlerts(poId, today);
         return new ActionSummary(
                 (int) items.stream().filter(i -> i.reason().equals("PO_CLOSED")).count(),
                 (int) items.stream().filter(i -> i.reason().equals("PO_EXPIRED")).count(),
-                (int) items.stream().filter(i -> i.reason().equals("PO_ENDING_SOON")).count(), items);
+                (int) items.stream().filter(i -> i.reason().equals("PO_ENDING_SOON")).count(), items,
+                (int) lines.stream().filter(l -> l.reason().equals("LINE_CANT_COVER_NEXT_MONTH")).count(),
+                (int) lines.stream().filter(l -> l.reason().equals("LINE_RUNNING_OUT")).count(), lines);
     }
 
     private static String reason(PurchaseOrder po, LocalDate today) {

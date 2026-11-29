@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money } from '../format'
+import { fmtDate, money, plainAmount } from '../format'
 import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
 
@@ -32,12 +32,13 @@ export function useActions(poId) {
 export function NotificationBell() {
   const data = useActions(null)
   const [open, setOpen] = useState(false)
-  const urgent = data ? data.closed + data.expired : 0
-  const total = data ? data.items.length : 0
+  // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
+  const urgent = data ? data.closed + data.expired + (data.linesShort || 0) : 0
+  const total = data ? data.items.length + (data.lines?.length || 0) : 0
   return (
     <>
       <button onClick={() => setOpen(true)} className="btn-secondary relative p-2" aria-label={`${total} item(s) need action`}
-        title={total ? `${urgent} on closed / ended POs, ${data.endingSoon} on POs ending within 30 days` : 'Nothing needs action'}>
+        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out` : 'Nothing needs action'}>
         <Bell className="h-4 w-4" />
         {total > 0 && (
           <span className={`absolute -right-1.5 -top-1.5 min-w-[1.25rem] rounded-full px-1 text-center text-[10px] font-bold leading-5 text-white ${urgent ? 'bg-rose-600' : 'bg-amber-500'}`}>
@@ -65,6 +66,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   const [busy, setBusy] = useState(false)
 
   const items = data?.items || []
+  const lines = data?.lines || []
   const key = (i) => (i.kind === 'VACANCY' ? `v${i.vacancyId}` : `e${i.employeePk}`)
 
   const setLastDay = async (i) => {
@@ -88,16 +90,20 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   return (
     <>
       <Modal open={open && !moving} onClose={onClose} width="max-w-4xl"
-        title={poNumber ? `Action needed: people on PO ${poNumber}` : 'Action needed: people on closed or ending POs'}
+        title={poNumber ? `Action needed: PO ${poNumber}` : 'Action needed'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
-            <p>{poNumber ? `Nobody is left on ${poNumber}.` : 'Nobody is on a closed, ended or soon-ending PO.'}</p>
+            <p>{poNumber ? `Nobody is left on ${poNumber} and its lines have budget for the coming months.` : 'No one is on a closed, ended or soon-ending PO, and every PO line has budget for the coming months.'}</p>
           </div>
         ) : (
+          <div className="space-y-6">
+          {lines.length > 0 && <LineAlerts lines={lines} onClose={onClose} />}
+          {items.length > 0 && (
           <div className="space-y-3">
+            <h3 className="text-sm font-semibold">People on closed or ending POs ({items.length})</h3>
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Each person below is still allocated to a PO that is closed, has ended, or ends within 30 days.
               <b> Re-allocate</b> them to another PO from a chosen date, or <b>set a last working day</b> if they are leaving.
@@ -149,6 +155,8 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
               ))}
             </ul>
           </div>
+          )}
+          </div>
         )}
       </Modal>
       <ReallocateModal open={!!moving} onClose={() => setMoving(null)} onSaved={refresh}
@@ -156,5 +164,59 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
         current={moving && { poNumber: moving.poNumber, projectName: moving.projectName, lineNumber: moving.lineNumber,
           lineItemId: moving.lineItemId, startDate: moving.assignedSince, monthlyRate: moving.monthlyRate, currency: moving.currency }} />
     </>
+  )
+}
+
+/** PO lines whose remaining budget can't carry the coming months at the current people's rates. */
+function LineAlerts({ lines, onClose }) {
+  const month = (ym) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  return (
+    <div className="space-y-3">
+      <h3 className="text-sm font-semibold">PO line budgets ({lines.length})</h3>
+      <p className="text-sm text-slate-600 dark:text-slate-400">
+        These lines don't have enough budget left for the people billed on them. <b>Action required:</b> ask the client to
+        raise the line (rate or headcount) or issue a PO amendment / new PO, re-allocate people to another line or PO,
+        or check that the rates and dates are right.
+      </p>
+      <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+        {lines.map((l) => {
+          const red = l.reason === 'LINE_CANT_COVER_NEXT_MONTH'
+          return (
+            <li key={l.lineItemId} className="p-3">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${red ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300'}`}>
+                      {red ? `Can't cover ${month(l.nextMonth)}` : 'Running out'}
+                    </span>
+                    <span className="font-semibold">PO {l.poNumber} · Line {l.lineNumber}</span>
+                    <span className="break-all text-xs text-slate-500">{l.description}</span>
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {l.projectName}{l.spocName ? ` · SPOC ${l.spocName}` : ''} · line rate {plainAmount(l.lineRate)} × {l.headcount}
+                  </p>
+                  <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                    <div><dt className="text-slate-400">Line budget</dt><dd className="font-medium tabular-nums">{plainAmount(l.budget)}</dd></div>
+                    <div><dt className="text-slate-400">Billed to end of this month</dt><dd className="font-medium tabular-nums">{plainAmount(l.billedThroughThisMonth)}</dd></div>
+                    <div><dt className="text-slate-400">Left after this month</dt><dd className={`font-semibold tabular-nums ${Number(l.leftAfterThisMonth) < 0 ? 'text-rose-600' : ''}`}>{plainAmount(l.leftAfterThisMonth)}</dd></div>
+                    <div><dt className="text-slate-400">{month(l.nextMonth)} needs</dt><dd className="font-medium tabular-nums">{plainAmount(l.nextMonthNeed)}</dd></div>
+                  </dl>
+                  <p className={`mt-2 text-xs font-semibold ${red ? 'text-rose-700 dark:text-rose-300' : 'text-amber-700 dark:text-amber-300'}`}>
+                    {red
+                      ? <>Short by {plainAmount(l.shortfall)} {l.currency} for {month(l.nextMonth)}</>
+                      : <>Covers {month(l.nextMonth)}; short by {plainAmount(l.shortfall)} {l.currency} the month after</>}
+                    {Number(l.monthlyBilling) > 0 && <span className="font-normal text-slate-500"> · about {l.monthsCovered} month(s) of billing left at {plainAmount(l.monthlyBilling)}/mo</span>}
+                  </p>
+                  {l.people.length > 0 && <p className="mt-1 text-xs text-slate-500">Billed on it next month: {l.people.join(', ')}</p>}
+                </div>
+                <Link to={`/purchase-orders?po=${encodeURIComponent(l.poNumber)}`} onClick={onClose} className="btn-secondary shrink-0 px-2.5 py-1.5 text-xs">
+                  Open PO<ExternalLink className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }

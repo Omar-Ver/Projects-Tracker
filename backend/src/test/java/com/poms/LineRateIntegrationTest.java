@@ -148,6 +148,41 @@ class LineRateIntegrationTest {
     }
 
     @Test
+    void lineThatCantCoverNextMonthIsFlagged() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        YearMonth now = YearMonth.now();
+        YearMonth prev = now.minusMonths(1), next = now.plusMonths(1);
+        // 3-month PO, one slot at 10,000 -> budget 30,000
+        JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-SHORT-1", "projectId", projectId,
+                "startDate", prev.atDay(1).toString(), "endDate", next.atEndOfMonth().toString(), "currency", "EGP",
+                "lineItems", List.of(Map.of("lineNumber", "1", "description", "Dev", "monthlyRate", 10000, "headcount", 1),
+                        Map.of("lineNumber", "2", "description", "Tester", "monthlyRate", 8000, "headcount", 1))), 201);
+        long poId = po.get("id").asLong();
+        long line1 = po.get("lineItems").get(0).get("id").asLong(), line2 = po.get("lineItems").get(1).get("id").asLong();
+        for (Object[] p : new Object[][]{{line1, "Short Line Person", "short.line@example.test", "+201000000101"}, {line2, "Fine Line Person", "fine.line@example.test", "+201000000102"}})
+            send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", p[1], "email", p[2], "phone", p[3], "role", "Dev",
+                    "hireDate", prev.atDay(1).toString(), "lineItemId", p[0]), 201);
+        // the person on line 1 is billed 20,000 (above the line rate): by the end of this month 40,000 is billed of a 30,000 budget
+        JsonNode assignment = null;
+        for (JsonNode li : fetch("/api/dashboard?poNumber=PO-SHORT-1").get("purchaseOrders").get(0).get("lineItems"))
+            if (li.get("lineItemId").asLong() == line1) assignment = li.get("users").get(0);
+        send(put("/api/purchase-orders/" + poId + "/assignments/" + assignment.get("assignmentId").asLong() + "/rate"), Map.of("monthlyRate", 20000), 200);
+
+        JsonNode actions = fetch("/api/actions?poId=" + poId);
+        assertThat(actions.get("linesShort").asInt()).isEqualTo(1);
+        JsonNode alert = actions.get("lines").get(0);
+        assertThat(alert.get("lineItemId").asLong()).isEqualTo(line1);
+        assertThat(alert.get("reason").asText()).isEqualTo("LINE_CANT_COVER_NEXT_MONTH");
+        assertThat(alert.get("budget").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(alert.get("leftAfterThisMonth").decimalValue()).isEqualByComparingTo("-10000");
+        assertThat(alert.get("nextMonthNeed").decimalValue()).isEqualByComparingTo("20000");
+        assertThat(alert.get("shortfall").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(alert.get("nextMonth").asText()).isEqualTo(next.toString());
+        assertThat(alert.get("people").toString()).contains("Short Line Person");
+        assertThat(actions.get("lines").toString()).doesNotContain("\"lineItemId\":" + line2 + ",");  // line 2 is fine
+    }
+
+    @Test
     void newPoDefaultsToEgp() throws Exception {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode created = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-EGP-1", "projectId", projectId,

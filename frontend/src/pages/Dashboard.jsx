@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Search, Wallet, TrendingUp, PiggyBank, Users, UserMinus, Briefcase, FolderKanban, ChevronDown, ChevronRight,
-  Plus, X, FilterX, CircleDollarSign, Trash2, Pencil, Lock, Unlock, Receipt,
+  Plus, X, FilterX, CircleDollarSign, Trash2, Pencil, Lock, Unlock, Receipt, AlertTriangle,
 } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money, fmtDate, defaultCurrency, compactNumber, plainAmount } from '../format'
 import { ConfirmDialog, Empty, IconButton, KpiCard, MultiSelect, PageHeader, ProgressBar, Spinner, useDebounced } from '../components/ui'
 import SavedFilters from '../components/SavedFilters'
+import ActionCenter, { useActions } from '../components/ActionCenter'
 import { NewPoModal, PoCard, ProjectModal } from '../components/po'
 
 const EMPTY_FILTERS = { q: '', poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [], spocs: [] }
@@ -40,6 +41,8 @@ export default function Dashboard() {
   const [options, setOptions] = useState({ pos: [], projects: [] })
   const [showPo, setShowPo] = useState(false)
   const [showProject, setShowProject] = useState(false)
+  const actions = useActions(null)          // line-budget and closed-PO alerts
+  const [actionsOpen, setActionsOpen] = useState(false)
 
   // Revenue month: always opens on the current (system) month.
   const [month, setMonth] = useState('')
@@ -141,6 +144,22 @@ export default function Dashboard() {
       </div>
 
       {error && <div className="card mb-6 border-rose-300 p-4 text-sm text-rose-600 dark:border-rose-500/40">{error}</div>}
+
+      {/* PO lines that can't carry the coming months at current rates */}
+      {actions && (actions.linesShort > 0 || actions.linesLow > 0) && (
+        <div className={`mb-6 flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm ${actions.linesShort > 0
+          ? 'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200'
+          : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'}`}>
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <p className="min-w-0 flex-1">
+            {actions.linesShort > 0 && <><b>{actions.linesShort} PO line{actions.linesShort === 1 ? '' : 's'}</b> can't cover next month's billing. </>}
+            {actions.linesLow > 0 && <><b>{actions.linesLow}</b> more {actions.linesLow === 1 ? 'is' : 'are'} running out the month after. </>}
+            Action required: raise the line or amend the PO, or re-allocate people.
+          </p>
+          <button className="btn-secondary shrink-0 px-3 py-1.5 text-xs" onClick={() => setActionsOpen(true)}>Review lines</button>
+        </div>
+      )}
+      {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} />}
 
       {/* KPI cards */}
       <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
