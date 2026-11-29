@@ -284,6 +284,53 @@ public class PurchaseOrderService {
         return toDto(po, slotUsage());
     }
 
+    /**
+     * Move the date a person started on a line. It must not overlap another of their allocations, must be on or before
+     * the allocation ends (end date, last working day or PO end), and not before their hire date, unless this is their
+     * first allocation and it started on the hire date: then the hire date moves with it.
+     */
+    @Transactional
+    public PurchaseOrderDto changeAssignmentStart(Long poId, Long assignmentId, java.time.LocalDate start) {
+        PurchaseOrder po = find(poId);
+        PoAssignment a = assignments.findById(assignmentId)
+                .filter(x -> x.getLineItem().getPurchaseOrder().getId().equals(poId))
+                .orElseThrow(() -> ApiException.notFound("Assignment " + assignmentId + " not found on PO " + po.getPoNumber() + "."));
+        Employee e = a.getEmployee();
+        java.time.LocalDate old = a.getStartDate();
+        if (old.equals(start)) throw ApiException.rule("That is already the start date.", Map.of("startDate", "Pick a different date."));
+        java.time.LocalDate last = a.getEndDate() != null ? a.getEndDate() : po.getEndDate();
+        if (a.getEndDate() == null && e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(last)) last = e.getLastWorkingDay();
+        if (start.isAfter(last))
+            throw ApiException.rule("Start date after the allocation ends.", Map.of("startDate", "This allocation ends on " + last + ", so it must start on or before that."));
+        List<PoAssignment> mine = assignments.findByEmployeeIdOrderByStartDateDesc(e.getId());
+        java.time.LocalDate myEnd = a.getEndDate();
+        for (PoAssignment b : mine) {
+            if (b.getId().equals(a.getId())) continue;
+            boolean overlaps = (b.getEndDate() == null || !b.getEndDate().isBefore(start)) && (myEnd == null || !b.getStartDate().isAfter(myEnd));
+            if (overlaps) {
+                String where = b.getLineItem().getPurchaseOrder().getPoNumber() + " line " + b.getLineItem().getLineNumber();
+                throw ApiException.rule("Overlaps another allocation.", Map.of("startDate", e.getFullName() + " is on " + where + " from " + b.getStartDate()
+                        + (b.getEndDate() == null ? "" : " to " + b.getEndDate()) + ". Pick a date after " + (b.getEndDate() == null ? b.getStartDate() : b.getEndDate()) + "."));
+            }
+        }
+        boolean first = mine.stream().allMatch(b -> b.getId().equals(a.getId()) || b.getStartDate().isAfter(old));
+        String hireNote = "";
+        if (e.getHireDate() != null && start.isBefore(e.getHireDate())) {
+            if (!(first && old.equals(e.getHireDate())))
+                throw ApiException.rule("Before the hire date.", Map.of("startDate", e.getFullName() + " was hired on " + e.getHireDate() + "."));
+        }
+        if (first && e.getHireDate() != null && old.equals(e.getHireDate())) {
+            e.setHireDate(start);
+            hireNote = "; hire date moved too";
+        }
+        a.setStartDate(start);
+        assignments.flush();
+        String where = po.getPoNumber() + " / line " + a.getLineItem().getLineNumber();
+        audit.record("START_DATE_CHANGED", "PurchaseOrder", poId, where, e.getEmployeeId() + " " + e.getFullName() + ": " + old + " → " + start + hireNote);
+        audit.record("START_DATE_CHANGED", "Employee", e.getId(), e.getEmployeeId(), where + ": start " + old + " → " + start + hireNote);
+        return toDto(po, slotUsage());
+    }
+
     @Transactional
     public PurchaseOrderDto changeVacancyRate(Long poId, Long vacancyId, VacancyRateRequest req) {
         PurchaseOrder po = find(poId);

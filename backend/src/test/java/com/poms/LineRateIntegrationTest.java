@@ -206,6 +206,30 @@ class LineRateIntegrationTest {
     }
 
     @Test
+    void startDateOnALineCanBeMoved() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-START-1", "projectId", projectId,
+                "startDate", "2026-01-01", "endDate", "2026-12-31", "currency", "EGP",
+                "lineItems", List.of(Map.of("lineNumber", "1", "description", "Dev", "monthlyRate", 30000, "headcount", 1))), 201);
+        long poId = po.get("id").asLong();
+        JsonNode emp = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Start Mover", "email", "start.mover@example.test",
+                "phone", "+201000000201", "role", "Dev", "hireDate", "2026-03-01", "lineItemId", po.get("lineItems").get(0).get("id").asLong()), 201);
+        long assignmentId = fetch("/api/dashboard?poNumber=PO-START-1").get("purchaseOrders").get(0).get("lineItems").get(0).get("users").get(0).get("assignmentId").asLong();
+        String url = "/api/purchase-orders/" + poId + "/assignments/" + assignmentId + "/start-date";
+
+        // started earlier than recorded: the first allocation moves the hire date with it; March is now billed in full
+        send(put(url), Map.of("startDate", "2026-02-01"), 200);
+        JsonNode user = fetch("/api/dashboard?poNumber=PO-START-1").get("purchaseOrders").get(0).get("lineItems").get(0).get("users").get(0);
+        assertThat(user.get("startDate").asText()).isEqualTo("2026-02-01");
+        assertThat(fetch("/api/employees/" + emp.get("id").asLong()).get("hireDate").asText()).isEqualTo("2026-02-01");
+        assertThat(invoiceAmount(YearMonth.of(2026, 2), "PO-START-1", emp.get("employeeId").asText())).isEqualByComparingTo("30000");
+
+        // after the PO ends -> rejected with a field message
+        JsonNode err = send(put(url), Map.of("startDate", "2027-01-15"), 422);
+        assertThat(err.get("fieldErrors").get("startDate").asText()).contains("2026-12-31");
+    }
+
+    @Test
     void newPoDefaultsToEgp() throws Exception {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode created = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-EGP-1", "projectId", projectId,

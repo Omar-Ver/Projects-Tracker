@@ -28,7 +28,7 @@ public final class DashboardDtos {
     /** One person's use of a line: billed to date (utilized) and still to come until they leave or the PO ends (forecast). */
     public record LineUser(Long assignmentId, Long employeePk, String employeeId, String fullName, String status, boolean active,
                            LocalDate from, LocalDate to, BigDecimal monthlyRate, BigDecimal utilized, BigDecimal forecast,
-                           double shareOfUtilizedPct) {}
+                           double shareOfUtilizedPct, LocalDate startDate) {}
 
     public record LineRow(Long lineItemId, String lineNumber, String description, BigDecimal monthlyRate, BigDecimal headcount,
                           long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies,

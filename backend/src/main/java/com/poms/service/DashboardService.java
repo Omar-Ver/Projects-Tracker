@@ -135,7 +135,7 @@ public class DashboardService {
                     double share = lineUsed.signum() == 0 ? 0 : u.used().multiply(BigDecimal.valueOf(100))
                             .divide(lineUsed, 1, RoundingMode.HALF_UP).doubleValue();
                     return new LineUser(u.a().getId(), e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
-                            u.from(), u.to(), u.a().getMonthlyRate(), u.used(), u.ahead(), share);
+                            u.from(), u.to(), u.a().getMonthlyRate(), u.used(), u.ahead(), share, u.a().getStartDate());
                 }).toList();
         List<VacancyChip> vacancyChips = new ArrayList<>();
         for (VacantPosition v : vs) {

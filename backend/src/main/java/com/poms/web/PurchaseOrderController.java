@@ -81,6 +81,12 @@ public class PurchaseOrderController {
         return service.changeAssignmentRate(id, assignmentId, req);
     }
 
+    @PutMapping("/purchase-orders/{id}/assignments/{assignmentId}/start-date")
+    @Operation(summary = "Change the date a person started on a line")
+    public PurchaseOrderDto assignmentStart(@PathVariable Long id, @PathVariable Long assignmentId, @Valid @RequestBody AssignmentStartRequest req) {
+        return service.changeAssignmentStart(id, assignmentId, req.startDate());
+    }
+
     @PutMapping("/purchase-orders/{id}/vacancies/{vacancyId}/rate")
     public PurchaseOrderDto vacancyRate(@PathVariable Long id, @PathVariable Long vacancyId, @Valid @RequestBody VacancyRateRequest req) {
         return service.changeVacancyRate(id, vacancyId, req);

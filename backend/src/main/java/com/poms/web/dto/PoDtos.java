@@ -71,6 +71,9 @@ public final class PoDtos {
     public record AssignmentRateRequest(@NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate,
                                         java.time.LocalDate effectiveFrom) {}
 
+    /** Move the date a person started on a line (billing on this line follows it; issued invoices never change). */
+    public record AssignmentStartRequest(@NotNull(message = "Start date is required") LocalDate startDate) {}
+
     /** Change an open vacancy's monthly rate (what the replacement will be billed). */
     public record VacancyRateRequest(@NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate) {}
 

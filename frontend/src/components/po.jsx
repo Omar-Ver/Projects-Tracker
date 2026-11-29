@@ -260,7 +260,16 @@ function LineUsers({ li, po, canEdit, onChanged }) {
                 <p className="text-slate-500"><span className="font-mono">{u.employeeId}</span> · {u.active ? (u.status === 'RESIGNING' ? 'resigning' : 'current') : 'left this line'}</p>
               </td>
               <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
-                <p className="whitespace-nowrap">{fmtDate(u.from)} →</p>
+                <p className="whitespace-nowrap">
+                  {fmtDate(u.from)} →
+                  {canEdit && (
+                    <button className="ml-1 align-middle text-indigo-600 hover:text-indigo-800 dark:text-indigo-400" title="Change start date on this line"
+                      aria-label={`Change ${u.fullName}'s start date`}
+                      onClick={() => setEditing({ kind: 'start', id: u.assignmentId, name: u.fullName, start: u.startDate || u.from, to: u.to })}>
+                      <Pencil className="inline h-3 w-3" />
+                    </button>
+                  )}
+                </p>
                 <p className="whitespace-nowrap">{u.to ? fmtDate(u.to) : 'PO end'}</p>
                 <p className={Number(u.monthlyRate) !== Number(li.monthlyRate) ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-slate-400'}
                   title={Number(u.monthlyRate) !== Number(li.monthlyRate) ? `Differs from the line rate (${plainAmount(li.monthlyRate)})` : undefined}>
@@ -299,7 +308,8 @@ function LineUsers({ li, po, canEdit, onChanged }) {
           <td className="px-3 py-2 text-slate-500">{li.metrics.utilizationPct}% of {plainAmount(li.metrics.totalValue)}</td>
         </tr></tfoot>
       </table>
-      {editing && <RateModal po={po} li={li} target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged() }} />}
+      {editing?.kind === 'start' && <StartDateModal po={po} li={li} target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged() }} />}
+      {editing && editing.kind !== 'start' && <RateModal po={po} li={li} target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged() }} />}
     </div>
   )
 }
@@ -339,8 +349,8 @@ function RateModal({ po, li, target, onClose, onSaved }) {
   const save = async () => {
     setSaving(true); setErrors({})
     try {
-      if (person) await api.put(`/api/purchase-orders/${po.id}/assignments/${target.id}/rate`, { monthlyRate: Number(rate), effectiveFrom: mode === 'from' ? from : null })
-      else await api.put(`/api/purchase-orders/${po.id}/vacancies/${target.id}/rate`, { monthlyRate: Number(rate) })
+      if (person) await api.put(`/api/purchase-orders/${po.poId ?? po.id}/assignments/${target.id}/rate`, { monthlyRate: Number(rate), effectiveFrom: mode === 'from' ? from : null })
+      else await api.put(`/api/purchase-orders/${po.poId ?? po.id}/vacancies/${target.id}/rate`, { monthlyRate: Number(rate) })
       toast.success('Rate updated', `${target.name}: ${plainAmount(target.rate)} → ${plainAmount(Number(rate))} ${po.currency}/mo`)
       onSaved()
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not change the rate', errorText(e)) } finally { setSaving(false) }
@@ -369,6 +379,39 @@ function RateModal({ po, li, target, onClose, onSaved }) {
         )}
         <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400">
           Monthly invoices follow this rate. The line budget and the PO value (subtotal) stay as they are; issued invoices never change.
+        </p>
+      </div>
+    </Modal>
+  )
+}
+
+/** Move the date a person started on this line (billing on the line follows it). */
+function StartDateModal({ po, li, target, onClose, onSaved }) {
+  const toast = useToast()
+  const [date, setDate] = useState(target.start || '')
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const save = async () => {
+    setSaving(true); setErrors({})
+    try {
+      await api.put(`/api/purchase-orders/${po.poId ?? po.id}/assignments/${target.id}/start-date`, { startDate: date })
+      toast.success('Start date updated', `${target.name}: ${fmtDate(target.start)} → ${fmtDate(date)}`)
+      onSaved()
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not change the start date', errorText(e)) } finally { setSaving(false) }
+  }
+  const ready = !!date && date !== target.start
+  return (
+    <Modal open onClose={onClose} title={`Change start date · ${target.name}`}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ready || saving} onClick={save}>Save start date</button></>}>
+      <div className="space-y-4 text-sm">
+        <p className="text-slate-600 dark:text-slate-400">PO <b>{po.poNumber}</b> · line {li.lineNumber} ({li.description}). {target.name} currently starts on this line on <b>{fmtDate(target.start)}</b>{target.to ? <> and ends on <b>{fmtDate(target.to)}</b></> : null}.</p>
+        <Field label="New start date on this line" required error={errors.startDate}>
+          <input type="date" autoFocus className={`input sm:w-56 ${errors.startDate ? 'input-error' : ''}`} max={target.to || undefined} value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400">
+          Billing on this line (utilization, remaining, invoices you generate from now on) follows the new date. Days before the PO start are never billed.
+          The date can't overlap the person's other allocations. If this is their first allocation and it started on their hire date, the hire date moves too.
+          Issued invoices never change. Re-generate a month if it needs the new date.
         </p>
       </div>
     </Modal>
