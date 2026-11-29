@@ -23,8 +23,14 @@ public class RenewalController {
     public RenewalController(RenewalService service) { this.service = service; }
 
     @GetMapping
-    @Operation(summary = "People whose contract ends within the next N days (overdue included)")
-    public RenewalList list(@RequestParam(defaultValue = "60") int days) { return service.list(days); }
+    @Operation(summary = "Contracts (type=CONTRACT) or POs (type=PO) ending within the next N days, overdue included")
+    public RenewalList list(@RequestParam(defaultValue = "60") int days, @RequestParam(defaultValue = "CONTRACT") String type) {
+        return service.list(days, type);
+    }
+
+    @PostMapping("/fill-contract-dates")
+    @Operation(summary = "Set missing contract end dates from hire dates (one year from joining, renewed yearly)")
+    public FillResult fillContractDates() { return service.fillContractDates(); }
 
     @PostMapping("/renew")
     @Operation(summary = "Renew the selected contracts to a date, or by N months after each one's current end")

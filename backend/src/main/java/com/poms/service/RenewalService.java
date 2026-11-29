@@ -42,29 +42,63 @@ public class RenewalService {
     private final EmployeeService employeeService;
     private final ClockService clock;
     private final SettingsService settings;
+    private final AuditService audit;
     private final org.springframework.transaction.support.TransactionTemplate readTx;
 
     public RenewalService(EmployeeRepository employees, PoAssignmentRepository assignments, EmployeeService employeeService,
-                          ClockService clock, SettingsService settings,
+                          ClockService clock, SettingsService settings, AuditService audit,
                           org.springframework.transaction.PlatformTransactionManager txManager) {
         this.readTx = new org.springframework.transaction.support.TransactionTemplate(txManager);
         this.readTx.setReadOnly(true);
         this.employees = employees; this.assignments = assignments; this.employeeService = employeeService;
-        this.clock = clock; this.settings = settings;
+        this.clock = clock; this.settings = settings; this.audit = audit;
     }
 
     // ================================================================== list
 
+    /**
+     * type CONTRACT: contracts ending in the window (by contract end date only).
+     * type PO: people whose current PO ends in the window, whatever their contract says.
+     */
     @Transactional(readOnly = true)
-    public RenewalList list(int days) {
+    public RenewalList list(int days, String type) {
         int window = Math.max(0, Math.min(days, 3660));
+        boolean po = "PO".equalsIgnoreCase(type);
         LocalDate today = clock.today();
         LocalDate until = today.plusDays(window);
         List<RenewalRow> all = allActive(today);
-        List<RenewalRow> rows = all.stream().filter(r -> r.dueDate() != null && !r.dueDate().isAfter(until))
+        List<RenewalRow> contracts = all.stream().filter(r -> r.contractEndDate() != null && !r.contractEndDate().isAfter(until))
+                .map(r -> withDue(r, r.contractEndDate(), "CONTRACT", today)).toList();
+        List<RenewalRow> poEnding = all.stream().filter(r -> r.poEndDate() != null && !r.poEndDate().isAfter(until))
+                .map(r -> withDue(r, r.poEndDate(), "PO_END", today)).toList();
+        List<RenewalRow> rows = (po ? poEnding : contracts).stream()
                 .sorted(Comparator.comparing(RenewalRow::dueDate).thenComparing(RenewalRow::fullName)).toList();
-        int withoutDate = (int) all.stream().filter(r -> r.dueDate() == null).count();
-        return new RenewalList(today, window, rows, withoutDate);
+        int withoutDate = (int) all.stream().filter(r -> r.contractEndDate() == null).count();
+        return new RenewalList(today, window, po ? "PO" : "CONTRACT", rows, withoutDate, contracts.size(), poEnding.size());
+    }
+
+    private static RenewalRow withDue(RenewalRow r, LocalDate due, String source, LocalDate today) {
+        return new RenewalRow(r.id(), r.hrCode(), r.fullName(), r.role(), r.team(), r.projectName(), r.poNumber(), r.lineNumber(),
+                r.lineDescription(), r.lineItemId(), r.poEndDate(), r.contractEndDate(), due, source,
+                ChronoUnit.DAYS.between(today, due), r.spocName(), r.spocEmail());
+    }
+
+    /**
+     * Sets the contract end date from the hire date (one-year contracts renewed yearly) for everyone still working
+     * who has none. Dates already recorded are never changed.
+     */
+    @Transactional
+    public FillResult fillContractDates() {
+        LocalDate today = clock.today();
+        int filled = 0;
+        for (Employee e : employees.findAll()) {
+            if (e.getContractEndDate() != null || e.getStatus() == EmployeeStatus.RESIGNED || e.getHireDate() == null) continue;
+            e.setContractEndDate(EmployeeService.defaultContractEnd(e.getHireDate(), today));
+            filled++;
+        }
+        if (filled > 0) audit.record("CONTRACT_DATES_FILLED", "Employee", "contract end dates",
+                filled + " contract end date(s) set from hire dates (one year from joining, renewed yearly)");
+        return new FillResult(filled);
     }
 
     /** Every HIRED employee (people already leaving are not up for renewal), with their due date. */

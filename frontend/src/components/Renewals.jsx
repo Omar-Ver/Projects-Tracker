@@ -20,6 +20,8 @@ export default function Renewals() {
   const { can } = useAuth()
   const toast = useToast()
   const [days, setDays] = useState(60)
+  const [view, setView] = useState('CONTRACT')   // CONTRACT = contracts ending, PO = POs ending
+  const [filling, setFilling] = useState(false)
   const [data, setData] = useState(null)
   const [q, setQ] = useState('')
   const [project, setProject] = useState('')
@@ -30,8 +32,18 @@ export default function Renewals() {
 
   useEffect(() => {
     setData(null)
-    api.get('/api/employees/renewals' + qs({ days })).then(setData).catch(() => setData({ rows: [], withoutDate: 0 }))
-  }, [days, version])
+    api.get('/api/employees/renewals' + qs({ days, type: view })).then(setData).catch(() => setData({ rows: [], withoutDate: 0 }))
+  }, [days, view, version])
+  const isPo = view === 'PO'
+
+  const fillDates = async () => {
+    setFilling(true)
+    try {
+      const r = await api.post('/api/employees/renewals/fill-contract-dates')
+      toast.success('Contract end dates set', `${r.filled} set from hire dates (one year from joining, renewed yearly)`)
+      refresh()
+    } catch (e) { toast.error('Could not set the dates', errorText(e)) } finally { setFilling(false) }
+  }
 
   const rows = data?.rows || []
   const projects = useMemo(() => [...new Set(rows.map((r) => r.projectName).filter(Boolean))].sort(), [rows])
@@ -72,8 +84,21 @@ export default function Renewals() {
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900" role="tablist" aria-label="Renewal type">
+          {[['CONTRACT', 'Contracts ending', data?.contractCount], ['PO', 'POs ending', data?.poCount]].map(([k, label, n]) => (
+            <button key={k} role="tab" aria-selected={view === k} onClick={() => { setView(k); setSelected(new Set()) }}
+              className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${view === k ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}`}>
+              {label}{n !== undefined && <span className="ml-1.5 rounded-full bg-slate-200 px-1.5 text-xs dark:bg-slate-800">{n}</span>}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">{isPo
+          ? 'People whose PO ends in this period: extend the PO, move them to another PO, or end their contract.'
+          : 'Contracts ending in this period, by contract end date (one year from joining, renewed yearly).'}</p>
+      </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label="Overdue (contract already ended)" value={overdue} tone={overdue ? 'text-rose-600' : ''} />
+        <Stat label={isPo ? 'Overdue (PO already ended)' : 'Overdue (contract already ended)'} value={overdue} tone={overdue ? 'text-rose-600' : ''} />
         <Stat label="Due in the next 30 days" value={within30} tone={within30 ? 'text-amber-600' : ''} />
         <Stat label="Due in the selected window" value={rows.length} />
       </div>
@@ -124,15 +149,16 @@ export default function Renewals() {
           </div>
         </div>
 
-        {data?.withoutDate > 0 && (
+        {!isPo && data?.withoutDate > 0 && (
           <p className="flex items-start gap-2 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {data.withoutDate} active {data.withoutDate === 1 ? 'person has' : 'people have'} no contract end date and no PO end date, so they can't appear here. Set the contract end date on their profile.
+            <span className="flex-1">{data.withoutDate} active {data.withoutDate === 1 ? 'person has' : 'people have'} no contract end date, so they can't appear here. Set it on the profile, or from the hire date: one year from joining, renewed yearly (joined 1 Feb 2025 → ends 31 Jan 2026). Dates already set are kept.</span>
+            {can.employees && <button className="btn-secondary shrink-0 px-2 py-1 text-xs" disabled={filling} onClick={fillDates}>{filling ? 'Setting…' : 'Set from hire dates'}</button>}
           </p>
         )}
 
         {!data ? <div className="flex justify-center p-10"><Spinner /></div> : shown.length === 0 ? (
-          <Empty icon={CalendarClock} title="No renewals due">No contracts end in this window. Try a longer period.</Empty>
+          <Empty icon={CalendarClock} title="No renewals due">{isPo ? 'No POs end in this window.' : 'No contracts end in this window.'} Try a longer period.</Empty>
         ) : (
           <>
             <table className="hidden w-full table-fixed divide-y divide-slate-200 xl:table dark:divide-slate-800">
@@ -143,7 +169,7 @@ export default function Renewals() {
                 <tr>
                   <th className="th"><input type="checkbox" checked={allShownSelected} onChange={toggleAll} aria-label="Select all shown" /></th>
                   <th className="th">Candidate</th><th className="th">Project / PO line</th><th className="th">SPOC</th>
-                  <th className="th">Contract end</th><th className="th text-right">Days left</th><th className="th text-right">Action</th>
+                  <th className="th">{isPo ? 'PO end' : 'Contract end'}</th><th className="th text-right">Days left</th><th className="th text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -161,7 +187,7 @@ export default function Renewals() {
                     <td className="px-4 py-3 text-sm"><p className="truncate">{r.spocName || <span className="text-slate-400">Not set</span>}</p></td>
                     <td className="px-4 py-3 text-sm">
                       {fmtDate(r.dueDate)}
-                      {r.dueSource === 'PO_END' && <p className="text-xs text-amber-600" title="No contract end date recorded: the PO end date is used">PO end (no contract date)</p>}
+                      <EndNote r={r} isPo={isPo} />
                     </td>
                     <td className="px-4 py-3 text-right text-sm"><DaysLeft d={r.daysLeft} /></td>
                     <td className="px-4 py-3 text-right">
@@ -192,7 +218,7 @@ export default function Renewals() {
                     </div>
                     <p className="text-xs text-slate-500">{r.hrCode} · {r.role}{r.team ? ` · ${r.team}` : ''}</p>
                     <p className="mt-1 text-xs text-slate-500">{r.projectName || '—'}{r.poNumber ? ` · ${r.poNumber} L${r.lineNumber}` : ''} · SPOC {r.spocName || 'not set'}</p>
-                    <p className="text-xs">Ends {fmtDate(r.dueDate)}{r.dueSource === 'PO_END' && <span className="text-amber-600"> (PO end)</span>}</p>
+                    <div className="text-xs">{isPo ? 'PO ends' : 'Contract ends'} {fmtDate(r.dueDate)}<EndNote r={r} isPo={isPo} /></div>
                     {can.employees && (
                       <div className="mt-2 flex gap-2">
                         <button className="btn-secondary px-2 py-1 text-xs" onClick={() => setDialog({ kind: 'renew', rows: [r] })}>Renew</button>
@@ -222,6 +248,16 @@ function Stat({ label, value, tone = '' }) {
       <p className={`mt-1 text-2xl font-bold tabular-nums ${tone}`}>{value}</p>
     </div>
   )
+}
+
+/** The other date: in Contracts, flag a PO that ends first; in POs, show the contract end. */
+function EndNote({ r, isPo }) {
+  if (isPo) return r.contractEndDate
+    ? <p className="text-xs text-slate-500">Contract ends {fmtDate(r.contractEndDate)}</p>
+    : <p className="text-xs text-amber-600">No contract end date</p>
+  if (r.poEndDate && r.poEndDate < r.dueDate) return <p className="text-xs text-amber-600" title="The PO ends before the contract: extend the PO or move them">PO ends first: {fmtDate(r.poEndDate)}</p>
+  if (!r.poNumber) return <p className="text-xs text-slate-500">Not on a PO</p>
+  return null
 }
 
 function DaysLeft({ d }) {

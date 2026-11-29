@@ -441,6 +441,8 @@ public class ExcelImportService {
             });
             if (r.kind == Kind.RESIGNING || r.kind == Kind.RESIGNED) e.setLastWorkingDay(r.lwd);
             if (r.contractEnd != null) e.setContractEndDate(r.contractEnd);
+            else if (e.getContractEndDate() == null && e.getStatus() != EmployeeStatus.RESIGNED)
+                e.setContractEndDate(EmployeeService.defaultContractEnd(e.getHireDate(), today));   // yearly from the hire date
             String poProj = r.po == null ? null : poProject.get(r.po);
             e.setNotes(trim(join("\n",
                     r.comment,

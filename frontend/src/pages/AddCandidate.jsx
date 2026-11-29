@@ -229,7 +229,7 @@ export default function AddCandidate() {
             <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
             <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
             <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate} onChange={set('hireDate')} /></Field>
-            <Field label="Contract end date" hint="Optional; used by Upcoming renewals"><input type="date" className="input" value={form.contractEndDate} onChange={set('contractEndDate')} /></Field>
+            <Field label="Contract end date" hint="Leave empty for one year from the hire date (joined 1 Feb → ends 31 Jan next year)"><input type="date" className="input" value={form.contractEndDate} onChange={set('contractEndDate')} /></Field>
             <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
             <Field label="Position budget" hint="Paid for the position after our margin"><input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} /></Field>
             <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>

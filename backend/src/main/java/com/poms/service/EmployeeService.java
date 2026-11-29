@@ -159,6 +159,7 @@ public class EmployeeService {
         applyExtra(e, req.extra());
         if (e.getPositionBudget() == null && vacancy != null) e.setPositionBudget(vacancy.getPositionBudget());
         if (e.getPositionBudget() == null) e.setPositionBudget(lineItem.getPositionBudget());   // default from the line
+        if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));   // yearly contract
         e.setStatus(EmployeeStatus.HIRED);
         employees.saveAndFlush(e);
 
@@ -511,6 +512,26 @@ public class EmployeeService {
         e.setResignedOn(x.resignedOn());
         e.setNotes(blankToNull(x.notes()));
         e.setContractEndDate(x.contractEndDate());
+    }
+
+    /**
+     * Contracts run one year from the hire date and renew yearly: joined 1 Jan 2025 -> ends 31 Dec 2025, joined
+     * 1 Feb 2025 -> ends 31 Jan 2026. For someone still working past their first year, the end of the yearly term
+     * they are in now (the first term end on or after today) is returned.
+     */
+    public static LocalDate defaultContractEnd(LocalDate hireDate, LocalDate today) {
+        if (hireDate == null) return null;
+        int years = 1;
+        LocalDate end = termEnd(hireDate, years);
+        while (end.isBefore(today)) end = termEnd(hireDate, ++years);
+        return end;
+    }
+
+    /** The day before the n-th anniversary; a 29 Feb hire's anniversary is 1 Mar in non-leap years (ends 28 Feb). */
+    private static LocalDate termEnd(LocalDate hire, int years) {
+        LocalDate anniversary = hire.plusYears(years);
+        if (hire.getMonthValue() == 2 && hire.getDayOfMonth() == 29 && !anniversary.isLeapYear()) anniversary = anniversary.plusDays(1);
+        return anniversary.minusDays(1);
     }
 
     static String blankToNull(String s) { return Normalizer.isBlank(s) ? null : s.trim(); }

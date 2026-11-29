@@ -77,12 +77,30 @@ class RenewalIntegrationTest {
     @Test
     void renewTerminateAndPdf() throws Exception {
         LocalDate today = clock.today();
-        // people on a PO: due at the PO end when no contract date is recorded
-        JsonNode all = fetch("/api/employees/renewals?days=3660");
+        // POs view: people whose PO ends, listed by the PO end date
+        JsonNode all = fetch("/api/employees/renewals?days=3660&type=PO");
+        assertThat(all.get("type").asText()).isEqualTo("PO");
         List<JsonNode> onPo = new ArrayList<>();
-        for (JsonNode r : all.get("rows")) if (r.hasNonNull("poNumber")) onPo.add(r);
+        for (JsonNode r : all.get("rows")) {
+            assertThat(r.get("dueSource").asText()).isEqualTo("PO_END");
+            assertThat(r.get("dueDate").asText()).isEqualTo(r.get("poEndDate").asText());
+            onPo.add(r);
+        }
         assertThat(onPo.size()).isGreaterThanOrEqualTo(3);
         long a = onPo.get(0).get("id").asLong(), b = onPo.get(1).get("id").asLong(), c = onPo.get(2).get("id").asLong();
+
+        // missing contract end dates are filled from hire dates (yearly), never overwriting one already set
+        Employee pre = employees.findById(c).orElseThrow();
+        pre.setContractEndDate(today.plusDays(200));
+        employees.save(pre);
+        send("/api/employees/renewals/fill-contract-dates", Map.of());
+        assertThat(fetch("/api/employees/renewals?days=3660").get("withoutDate").asInt()).isZero();
+        assertThat(employees.findById(c).orElseThrow().getContractEndDate()).isEqualTo(today.plusDays(200));
+        Employee eb0 = employees.findById(b).orElseThrow();
+        assertThat(eb0.getContractEndDate()).isEqualTo(com.poms.service.EmployeeService.defaultContractEnd(eb0.getHireDate(), today));
+        // Contracts view lists by contract end date only
+        for (JsonNode r : fetch("/api/employees/renewals?days=3660").get("rows"))
+            assertThat(r.get("dueDate").asText()).isEqualTo(r.get("contractEndDate").asText());
 
         // A: contract ends in 10 days -> in the 30-day list, from the contract date
         Employee ea = employees.findById(a).orElseThrow();
