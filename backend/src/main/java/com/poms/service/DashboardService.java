@@ -107,18 +107,35 @@ public class DashboardService {
         BigDecimal forecast = BigDecimal.ZERO;
         long active = 0, resigning = 0;
         List<EmployeeChip> chips = new ArrayList<>();
+        record Use(PoAssignment a, LocalDate from, LocalDate to, BigDecimal used, BigDecimal ahead) {}
+        List<Use> uses = new ArrayList<>();
 
         for (PoAssignment a : as) {
             Employee e = a.getEmployee();
             LocalDate start = ProRata.max(a.getStartDate(), po.getStartDate());
             LocalDate end = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
-            utilized = utilized.add(ProRata.amountBetween(a.getMonthlyRate(), start, ProRata.minOpen(end, today)));
+            BigDecimal used = ProRata.amountBetween(a.getMonthlyRate(), start, ProRata.minOpen(end, today));
+            BigDecimal ahead = BigDecimal.ZERO;
+            utilized = utilized.add(used);
             if (a.isActive()) {
-                forecast = forecast.add(ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(start, today.plusDays(1)), end));
+                ahead = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(start, today.plusDays(1)), end);
+                forecast = forecast.add(ahead);
                 if (e.getStatus() == EmployeeStatus.RESIGNING) resigning++; else active++;
                 chips.add(new EmployeeChip(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), e.getLastWorkingDay()));
             }
+            uses.add(new Use(a, start, end, used, ahead));
         }
+        // Who used this line and how much (current people first, then past ones by most recent).
+        final BigDecimal lineUsed = utilized;
+        List<LineUser> users = uses.stream()
+                .sorted(Comparator.comparing((Use u) -> !u.a().isActive()).thenComparing(Use::from, Comparator.reverseOrder()))
+                .map(u -> {
+                    Employee e = u.a().getEmployee();
+                    double share = lineUsed.signum() == 0 ? 0 : u.used().multiply(BigDecimal.valueOf(100))
+                            .divide(lineUsed, 1, RoundingMode.HALF_UP).doubleValue();
+                    return new LineUser(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
+                            u.from(), u.to(), u.a().getMonthlyRate(), u.used(), u.ahead(), share);
+                }).toList();
         List<VacancyChip> vacancyChips = new ArrayList<>();
         for (VacantPosition v : vs) {
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
@@ -130,7 +147,7 @@ public class DashboardService {
         BigDecimal committed = utilized.add(forecast);
         Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, vs.size());
         return new LineRow(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
-                PurchaseOrderService.available(li, usage), m, chips, vacancyChips);
+                PurchaseOrderService.available(li, usage), m, chips, vacancyChips, users);
     }
 
     // ------------------------------------------------------------------ filtering

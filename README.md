@@ -192,6 +192,20 @@ as its own line, to that month's invoice (preview, issued invoice, PDF, Excel, C
 It can be removed until an issued invoice contains it. The **Rewards** page lists every reward; a row opens
 the person's profile and history.
 
+### Annual salary increase (administrators)
+
+**Employees → Annual increase** (under Add candidate). Upload a sheet with **HR Code** and **Increase %** columns
+(10, 10% or a percent-formatted 0.1), pick the exact **effective date** (day / month / year), preview each person's
+current and new salary (unknown codes, duplicates, resigned people and missing salaries are skipped and listed),
+then apply. A date in the future schedules the increase; the daily job applies it on that date. Scheduled
+increases can be cancelled (one person or a whole import) under **Scheduled & applied**; each profile lists its
+increases.
+
+### Line-item utilization
+
+Each PO line shows its own utilization bar and %, and **Who used this line** lists every person billed on it
+(current and past): their dates, amount used so far, amount still to come and share of the line's use.
+
 ### Project SPOC
 
 Each PO can have a SPOC (client single point of contact), set on New PO / Edit PO, or for many POs at once on

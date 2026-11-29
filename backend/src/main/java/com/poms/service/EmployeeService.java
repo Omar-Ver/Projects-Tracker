@@ -25,12 +25,14 @@ public class EmployeeService {
     private final AuditService audit;
     private final ProjectRepository projects;
     private final EmployeeRewardRepository rewards;
+    private final SalaryChangeRepository salaryChanges;
 
     public EmployeeService(EmployeeRepository employees, PoAssignmentRepository assignments,
                            VacantPositionRepository vacancies, PurchaseOrderService poService,
                            ClockService clock, InvoiceRepository invoices, SettingsService settings, AuditService audit,
-                           ProjectRepository projects, EmployeeRewardRepository rewards) {
-        this.projects = projects; this.rewards = rewards;
+                           ProjectRepository projects, EmployeeRewardRepository rewards,
+                           SalaryChangeRepository salaryChanges) {
+        this.projects = projects; this.rewards = rewards; this.salaryChanges = salaryChanges;
         this.employees = employees; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
         this.invoices = invoices; this.settings = settings; this.audit = audit;
@@ -192,6 +194,7 @@ public class EmployeeService {
             else { vacancies.delete(v); notes.add("vacancy #" + v.getId() + " removed"); }
         }
         rewards.deleteAll(rewards.findByEmployeeIdOrderByBillingYearDescBillingMonthDescIdDesc(id));
+        salaryChanges.deleteAll(salaryChanges.findByEmployeeIdOrderByEffectiveDateDescIdDesc(id));
         assignments.deleteAll(assignments.findByEmployeeIdOrderByStartDateDesc(id));
         employees.delete(e);
         employees.flush();

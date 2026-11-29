@@ -25,8 +25,14 @@ public final class DashboardDtos {
 
     public record VacancyChip(Long id, String role, LocalDate availableFrom, String vacatedByEmployeeId) {}
 
+    /** One person's use of a line: billed to date (utilized) and still to come until they leave or the PO ends (forecast). */
+    public record LineUser(Long employeePk, String employeeId, String fullName, String status, boolean active,
+                           LocalDate from, LocalDate to, BigDecimal monthlyRate, BigDecimal utilized, BigDecimal forecast,
+                           double shareOfUtilizedPct) {}
+
     public record LineRow(Long lineItemId, String lineNumber, String description, BigDecimal monthlyRate, int headcount,
-                          long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies) {}
+                          long availableSlots, Metrics metrics, List<EmployeeChip> employees, List<VacancyChip> vacancies,
+                          List<LineUser> users) {}
 
     public record PoRow(Long poId, String poNumber, Long projectId, String projectName, String status, String currency,
                         LocalDate startDate, LocalDate endDate, Metrics metrics, List<LineRow> lineItems, String spocName) {}

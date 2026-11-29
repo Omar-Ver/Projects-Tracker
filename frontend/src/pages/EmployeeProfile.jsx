@@ -214,6 +214,7 @@ export default function EmployeeProfile() {
             <Info label="Margin (unit price − budget)" value={margin(emp.positionBudget)} />
             <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />
             <Info label="Margin after net (unit price − salary)" value={margin(emp.monthlySalary)} />
+            <SalaryChanges empId={emp.id} currency={cur?.currency} />
           </section>
 
           {!resigned && can.employees && (
@@ -331,5 +332,32 @@ function EditModal({ open, onClose, emp, onSaved }) {
         <Field label="Notes" className="sm:col-span-3"><textarea rows={3} className="input" value={f.notes} onChange={set('notes')} /></Field>
       </div>
     </Modal>
+  )
+}
+
+/** Scheduled and applied salary increases (annual increase imports). */
+function SalaryChanges({ empId, currency }) {
+  const { version } = useSystem()
+  const [rows, setRows] = useState([])
+  useEffect(() => { api.get(`/api/employees/${empId}/salary-changes`).then(setRows).catch(() => setRows([])) }, [empId, version])
+  const shown = rows.filter((r) => r.status !== 'CANCELLED')
+  if (!shown.length) return null
+  return (
+    <div>
+      <p className="label">Salary increases</p>
+      <ul className="space-y-1 text-sm">
+        {shown.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-baseline gap-x-2">
+            <span className={`rounded px-1.5 text-[11px] font-semibold ${r.status === 'APPLIED' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300'}`}>
+              {r.status === 'APPLIED' ? 'Applied' : 'Scheduled'}
+            </span>
+            <span className="tabular-nums">+{Number(r.increasePct)}% on {fmtDate(r.effectiveDate)}</span>
+            <span className="text-xs tabular-nums text-slate-500">
+              {r.status === 'APPLIED' ? `${money(r.oldSalary, currency)} → ${money(r.newSalary, currency)}` : r.projectedSalary != null ? `→ ${money(r.projectedSalary, currency)}` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

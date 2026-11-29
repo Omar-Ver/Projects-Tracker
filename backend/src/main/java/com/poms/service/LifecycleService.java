@@ -40,12 +40,13 @@ public class LifecycleService {
     private final ClockService clock;
     private final AppProperties props;
     private final AuditService audit;
+    private final SalaryIncreaseService salaries;
     private volatile LocalDate lastRunFor;
 
     public LifecycleService(EmployeeRepository employees, PoAssignmentRepository assignments,
-                            ClockService clock, AppProperties props, AuditService audit) {
+                            ClockService clock, AppProperties props, AuditService audit, SalaryIncreaseService salaries) {
         this.employees = employees; this.assignments = assignments; this.clock = clock; this.props = props;
-        this.audit = audit;
+        this.audit = audit; this.salaries = salaries;
     }
 
     @Scheduled(cron = "${poms.lifecycle-cron:0 5 0 * * *}")
@@ -91,6 +92,9 @@ public class LifecycleService {
                 }
             }
         }
+        // Scheduled salary increases whose date has come (and, with the simulator, ones dated after a moved-back date).
+        if (props.allowDateSimulation()) messages.addAll(salaries.revertFuture(today));
+        messages.addAll(salaries.applyDue(today));
         lastRunFor = today;
         return new LifecycleResult(today, resigned, messages);
     }

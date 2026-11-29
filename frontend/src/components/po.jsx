@@ -1,12 +1,12 @@
 // Shared purchase-order UI: the PO card (lines, staff, vacancies, actions) and the dialogs to create
 // and edit projects, POs and line items. Used by the Dashboard and the Purchase Orders page.
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { money, fmtDate, defaultCurrency, plainAmount } from '../format'
-import { ConfirmDialog, Field, IconButton, Modal, StatusBadge, Toggle } from './ui'
+import { ConfirmDialog, Field, IconButton, Modal, ProgressBar, StatusBadge, Toggle } from './ui'
 import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
 
@@ -20,6 +20,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [confirm, setConfirm] = useState(null) // {kind:'po'} | {kind:'line', line} | {kind:'status'}
   const [busy, setBusy] = useState(false)
   const [actionsOpen, setActionsOpen] = useState(false)
+  const [openLines, setOpenLines] = useState(() => new Set()) // lines showing "Who used this line"
+  const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const expanded = open || expandAll
   const m = po.metrics
   const closed = po.status === 'CLOSED'
@@ -84,18 +86,19 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           {/* Fixed-width wrapping columns (no sideways scroll); amounts in {po.currency}, shown once in the headers */}
           <table className="w-full table-fixed divide-y divide-slate-100 dark:divide-slate-800">
             <colgroup>
-              <col className="w-[30%]" /><col className="w-[12%]" /><col className="w-[16%]" /><col className="w-[13%]" /><col />
+              <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[17%]" /><col className="w-[15%]" /><col />
             </colgroup>
             <thead className="bg-slate-50 dark:bg-slate-800/40"><tr>
               <th className="th whitespace-normal">Line item</th>
               <th className="th whitespace-normal text-right">Rate / mo <span className="font-normal normal-case">({po.currency})</span></th>
-              <th className="th whitespace-normal text-right">Allocated / utilized</th>
+              <th className="th whitespace-normal">Utilization</th>
               <th className="th whitespace-normal text-right">Remaining</th>
               <th className="th whitespace-normal">Assigned / vacancies</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {po.lineItems.map((li) => (
-                <tr key={li.lineItemId} className="group align-top">
+                <Fragment key={li.lineItemId}>
+                <tr className="group align-top">
                   <td className="px-4 py-3 text-sm">
                     <p className="font-semibold">Line {li.lineNumber}</p>
                     <p className="text-xs leading-snug text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300" title={li.description}>{li.description}</p>
@@ -116,9 +119,10 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-right text-sm tabular-nums">{plainAmount(li.monthlyRate)}</td>
-                  <td className="px-4 py-3 text-right text-sm tabular-nums">
-                    <p>{plainAmount(li.metrics.totalValue)}</p>
-                    <p className="text-xs text-slate-500">{plainAmount(li.metrics.utilized)} used</p>
+                  <td className="px-4 py-3 text-sm">
+                    <ProgressBar value={li.metrics.utilizationPct} tone={li.metrics.utilizationPct > 100 ? 'bg-rose-500' : li.metrics.utilizationPct > 85 ? 'bg-amber-500' : 'bg-indigo-500'} />
+                    <p className="mt-1 text-xs tabular-nums"><b>{li.metrics.utilizationPct}%</b> <span className="text-slate-500">used</span></p>
+                    <p className="text-xs tabular-nums text-slate-500">{plainAmount(li.metrics.utilized)} of {plainAmount(li.metrics.totalValue)}</p>
                   </td>
                   <td className={`px-4 py-3 text-right text-sm font-medium tabular-nums ${Number(li.metrics.remaining) < 0 ? 'text-rose-600' : ''}`}>{plainAmount(li.metrics.remaining)}</td>
                   <td className="px-4 py-3 text-sm">
@@ -142,8 +146,23 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}
                     </div>
+                    {li.users?.length > 0 && (
+                      <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                        onClick={() => toggleLine(li.lineItemId)} aria-expanded={openLines.has(li.lineItemId)}>
+                        {openLines.has(li.lineItemId) ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                        Who used this line ({li.users.length})
+                      </button>
+                    )}
                   </td>
                 </tr>
+                {openLines.has(li.lineItemId) && (
+                  <tr className="bg-slate-50/70 dark:bg-slate-800/30">
+                    <td colSpan={5} className="px-4 pb-3 pt-1">
+                      <LineUsers li={li} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -175,6 +194,51 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           </>)}
       </ConfirmDialog>
       {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} poId={po.poId} poNumber={po.poNumber} />}
+    </div>
+  )
+}
+
+/** Per-person usage of one PO line: billed to date, still to come, and share of what the line has used. */
+function LineUsers({ li }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+      <table className="w-full table-fixed text-xs">
+        <colgroup><col className="w-[30%]" /><col className="w-[24%]" /><col className="w-[15%]" /><col className="w-[15%]" /><col className="w-[16%]" /></colgroup>
+        <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
+          <th className="px-3 py-2 font-semibold">Person</th>
+          <th className="px-3 py-2 font-semibold">On this line</th>
+          <th className="px-3 py-2 text-right font-semibold">Used so far</th>
+          <th className="px-3 py-2 text-right font-semibold">Still to come</th>
+          <th className="px-3 py-2 font-semibold">Share of line use</th>
+        </tr></thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {li.users.map((u, i) => (
+            <tr key={`${u.employeePk}-${i}`} className="align-top">
+              <td className="px-3 py-2">
+                <Link to={`/employees/${u.employeePk}`} className="break-words font-medium text-indigo-600 hover:underline dark:text-indigo-400">{u.fullName}</Link>
+                <p className="text-slate-500"><span className="font-mono">{u.employeeId}</span> · {u.active ? (u.status === 'RESIGNING' ? 'resigning' : 'current') : 'left this line'}</p>
+              </td>
+              <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
+                <p className="whitespace-nowrap">{fmtDate(u.from)} →</p>
+                <p className="whitespace-nowrap">{u.to ? fmtDate(u.to) : 'PO end'}</p>
+                <p className="text-slate-400">{plainAmount(u.monthlyRate)}/mo</p>
+              </td>
+              <td className="px-3 py-2 text-right font-semibold tabular-nums">{plainAmount(u.utilized)}</td>
+              <td className="px-3 py-2 text-right tabular-nums text-slate-500">{Number(u.forecast) > 0 ? plainAmount(u.forecast) : '—'}</td>
+              <td className="px-3 py-2">
+                <ProgressBar value={u.shareOfUtilizedPct} tone="bg-sky-500" />
+                <p className="mt-0.5 tabular-nums text-slate-500">{u.shareOfUtilizedPct}%</p>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr className="border-t border-slate-200 font-semibold dark:border-slate-700">
+          <td className="px-3 py-2" colSpan={2}>Line {li.lineNumber} total</td>
+          <td className="px-3 py-2 text-right tabular-nums">{plainAmount(li.metrics.utilized)}</td>
+          <td className="px-3 py-2 text-right tabular-nums text-slate-500">{plainAmount(Number(li.metrics.committed) - Number(li.metrics.utilized))}</td>
+          <td className="px-3 py-2 text-slate-500">{li.metrics.utilizationPct}% of {plainAmount(li.metrics.totalValue)}</td>
+        </tr></tfoot>
+      </table>
     </div>
   )
 }

@@ -1,23 +1,32 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft } from 'lucide-react'
+import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced } from '../components/ui'
 import ReallocateModal from '../components/ReallocateModal'
+import AnnualIncreaseModal from '../components/AnnualIncrease'
 
 export default function Employees() {
   const { can } = useAuth()
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') || 'employees'
+  const [increaseOpen, setIncreaseOpen] = useState(false)
   return (
     <div>
       <PageHeader
         title="Employees | Candidates"
         subtitle="Unique Employee IDs, contact details, PO allocation and resignation status"
-        actions={can.employees && <Link to="/add" className="btn-primary"><UserPlus className="h-4 w-4" />Add candidate</Link>}
+        actions={(can.employees || can.admin) && (
+          <div className="flex flex-col items-stretch gap-2">
+            {can.employees && <Link to="/add" className="btn-primary justify-center"><UserPlus className="h-4 w-4" />Add candidate</Link>}
+            {/* administrators only */}
+            {can.admin && <button className="btn-secondary justify-center" onClick={() => setIncreaseOpen(true)}><TrendingUp className="h-4 w-4" />Annual increase</button>}
+          </div>
+        )}
       />
+      {increaseOpen && <AnnualIncreaseModal onClose={() => setIncreaseOpen(false)} />}
       <div className="mb-4">
         <Tabs active={tab} onChange={(t) => setParams({ tab: t })}
           tabs={[{ key: 'employees', label: 'Employees' }, { key: 'vacancies', label: 'Vacant positions' }]} />

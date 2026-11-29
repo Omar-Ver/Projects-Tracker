@@ -85,12 +85,14 @@ public class ExcelImportService {
     private final ClockService clock;
     private final AuditService audit;
     private final EmployeeRewardRepository rewards;
+    private final SalaryChangeRepository salaryChanges;
 
     public ExcelImportService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                               EmployeeRepository employees, PoAssignmentRepository assignments,
                               VacantPositionRepository vacancies, InvoiceRepository invoices,
-                              ClockService clock, AuditService audit, EmployeeRewardRepository rewards) {
-        this.rewards = rewards;
+                              ClockService clock, AuditService audit, EmployeeRewardRepository rewards,
+                              SalaryChangeRepository salaryChanges) {
+        this.rewards = rewards; this.salaryChanges = salaryChanges;
         this.projects = projects; this.orders = orders; this.lineItems = lineItems; this.employees = employees;
         this.assignments = assignments; this.vacancies = vacancies; this.invoices = invoices;
         this.clock = clock; this.audit = audit;
@@ -376,6 +378,7 @@ public class ExcelImportService {
         invoices.deleteAll();
         invoices.flush();
         rewards.deleteAllInBatch();
+        salaryChanges.deleteAllInBatch();
         vacancies.deleteAllInBatch();
         assignments.deleteAllInBatch();
         employees.deleteAllInBatch();
