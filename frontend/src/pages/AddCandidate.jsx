@@ -68,6 +68,21 @@ export default function AddCandidate() {
     ? vacancyOptions.find((o) => String(o.vacancyId) === String(vacancyId))
     : lineOptions.find((o) => String(o.lineItemId) === String(lineItemId))
 
+  // Pre-fill the position budget from the chosen PO line (or vacancy). An amount the user typed is never overwritten;
+  // one we filled in is replaced when they pick another line.
+  const autoBudget = useRef(null)      // the value we last filled in automatically
+  const selectedKey = selected ? `${selected.type}:${selected.vacancyId ?? selected.lineItemId}` : ''
+  useEffect(() => {
+    const next = selected?.positionBudget != null ? String(selected.positionBudget) : ''
+    setForm((f) => {
+      const untouched = f.positionBudget === '' || f.positionBudget === autoBudget.current
+      if (!untouched) return f
+      autoBudget.current = next || null
+      return { ...f, positionBudget: next }
+    })
+  }, [selectedKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const budgetFromLine = autoBudget.current != null && form.positionBudget === autoBudget.current && selected
+
   const set = (k) => (e) => {
     setForm((f) => ({ ...f, [k]: e.target.value }))
     setServerErrors((s) => ({ ...s, [k]: undefined }))
@@ -231,7 +246,9 @@ export default function AddCandidate() {
             <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate} onChange={set('hireDate')} /></Field>
             <Field label="Contract end date" hint="Leave empty for one year from the hire date (joined 1 Feb → ends 31 Jan next year)"><input type="date" className="input" value={form.contractEndDate} onChange={set('contractEndDate')} /></Field>
             <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
-            <Field label="Position budget" hint="Paid for the position after our margin"><input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} /></Field>
+            <Field label="Position budget" hint={budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
+              <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />
+            </Field>
             <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
             <Field label="Team"><input className="input" value={form.team} onChange={set('team')} /></Field>
             <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>

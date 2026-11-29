@@ -243,7 +243,12 @@ class LineRateIntegrationTest {
         send(put("/api/purchase-orders/" + poId + "/line-items/" + line2 + "/position-budget"), Map.of("positionBudget", 15000), 200);
         JsonNode row = fetch("/api/dashboard?poNumber=PO-PB-1").get("purchaseOrders").get(0).get("lineItems");
         for (JsonNode li : row) assertThat(li.get("positionBudget").isNull()).isFalse();
-        JsonNode emp = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Budget Heir", "email", "budget.heir@example.test",
+        // Add candidate: the line's budget comes with the allocation option so the form can pre-fill it
+        JsonNode option = null;
+        for (JsonNode o : fetch("/api/allocation-options")) if (o.get("lineItemId").asLong() == line2 && "LINE_ITEM".equals(o.get("type").asText())) option = o;
+        assertThat(option).isNotNull();
+        assertThat(option.get("positionBudget").decimalValue()).isEqualByComparingTo("15000");
+        JsonNode emp =send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Budget Heir", "email", "budget.heir@example.test",
                 "phone", "+201000000301", "role", "QA", "hireDate", "2026-02-01", "lineItemId", line2), 201);
         assertThat(fetch("/api/employees/" + emp.get("id").asLong()).get("positionBudget").decimalValue()).isEqualByComparingTo("15000");
     }

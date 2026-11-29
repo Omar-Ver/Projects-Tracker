@@ -98,5 +98,7 @@ public final class PoDtos {
     /** A selectable allocation for onboarding: a free line item slot or an open vacancy. */
     public record AllocationOption(String type, Long lineItemId, Long vacancyId, String poNumber, String projectName,
                                    String lineNumber, String description, BigDecimal monthlyRate, long availableSlots,
-                                   String vacatedByEmployeeId, LocalDate availableFrom, String currency) {}
+                                   String vacatedByEmployeeId, LocalDate availableFrom, String currency,
+                                   /* position budget to pre-fill for the new hire: the vacancy's, else the line's */
+                                   BigDecimal positionBudget) {}
 }
