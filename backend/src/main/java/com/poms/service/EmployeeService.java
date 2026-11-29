@@ -54,7 +54,9 @@ public class EmployeeService {
                 .filter(s -> needle.isEmpty() || contains(s.employeeId(), needle) || contains(s.fullName(), needle)
                         || contains(s.email(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
                         || contains(s.projectName(), needle)
-                        || (phoneNeedle.length() >= 3 && Normalizer.phone(s.phone()).contains(phoneNeedle)))
+                        || contains(s.shortName(), needle) || contains(s.team(), needle)
+                        // phone is optional (imported records may have none)
+                        || (phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle)))
                 .sorted(Comparator.comparing(EmployeeSummary::employeeId))
                 .toList();
     }

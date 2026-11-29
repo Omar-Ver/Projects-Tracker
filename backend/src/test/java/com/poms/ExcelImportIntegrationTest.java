@@ -141,6 +141,11 @@ class ExcelImportIntegrationTest {
         assertThat(done.get("applied").asBoolean()).isTrue();
         assertThat(fetch("/api/employees").size()).isEqualTo(6);
 
+        // searching by a number must work although some imported people have no phone (5004 has none)
+        JsonNode found = fetch("/api/employees?q=5001");
+        assertThat(found.size()).isEqualTo(1);
+        assertThat(found.get(0).get("employeeId").asText()).isEqualTo("5001");
+
         JsonNode one = employee("5001");
         assertThat(one.get("phone").asText()).isEqualTo("01011111111");
         assertThat(one.get("positionBudget").decimalValue()).isEqualByComparingTo("28000");
