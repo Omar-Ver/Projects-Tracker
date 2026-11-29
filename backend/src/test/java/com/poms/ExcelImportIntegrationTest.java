@@ -69,7 +69,7 @@ class ExcelImportIntegrationTest {
         List<Object[]> rows = new ArrayList<>();
         //                Bool  Status      Project   Hired                  HR      Full name          Short   Phone        Email              Sal    NP  Budget Title          Team      Replacing       LWD                    ResOn Comment   Line item  PO         Line Price
         rows.add(new Object[]{"Yes", "Joined", "Alpha", LocalDate.of(2025, 1, 5), 5001d, "Test Person One", "One", 1011111111d, "one@example.test", 30000d, 30d, 28000d, "Junior Dev", "Backend", null, null, null, "Moved in", "LI_A", 9000001d, 1d, 50000d});
-        rows.add(new Object[]{"Yes", "Joined", "Alpha", LocalDate.of(2025, 2, 1), 5002d, "Test Person Two", "Two", 1022222222d, "two@example.test", 31000d, 30d, 28000d, "Junior Dev", "Backend", null, null, null, null, "LI_A", 9000001d, 1d, 50000d});
+        rows.add(new Object[]{"Yes", "Joined", "Alpha", LocalDate.of(2025, 2, 1), 5002d, "Test Person Two", "Two", 1022222222d, "two@example.test", 31000d, 30d, 28000d, "Junior Dev", "Backend", null, LocalDate.of(2025, 8, 11), null, null, "LI_A", 9000001d, 1d, 50000d});
         rows.add(new Object[]{"Yes", "Resigning", "Alpha", LocalDate.of(2025, 3, 1), 5003d, "Three Leaver", "Three", 1033333333d, "three@example.test", 40000d, 30d, 40000d, "Senior Dev", "Backend", null, TODAY.plusDays(20), TODAY.minusDays(10), null, "LI_B", 9000001d, 2d, 60000d});
         rows.add(new Object[]{"Yes", "Vacant", "Alpha", null, null, null, "CVs Required", null, null, null, null, 40000d, "Senior Dev", null, "Three Leaver", null, null, null, "LI_B", 9000001d, 2d, 60000d});
         rows.add(new Object[]{"No", "NP", "Alpha 2", TODAY.plusDays(30), null, "Newcomer Five", null, 1055555555d, "five@example.test", 25000d, 60d, 27000d, "Tester", "QA", null, null, null, null, "LI_C", 9000001d, 3d, 45000d});
@@ -131,7 +131,7 @@ class ExcelImportIntegrationTest {
         assertThat(c.get("resigned").asInt()).isEqualTo(1);
         assertThat(c.get("vacant").asInt()).isEqualTo(2);
         String warnings = preview.get("warnings").toString();
-        assertThat(warnings).contains("Zombie").contains("has no PO / line").contains("NEW-R6").contains("Phone 01011111111 is used by another employee");
+        assertThat(warnings).contains("Zombie").contains("Test Person Two has status").contains("but a last working day of 2025-08-11 (already passed)").contains("has no PO / line").contains("NEW-R6").contains("Phone 01011111111 is used by another employee");
         assertThat(fetch("/api/employees").size()).isEqualTo(before);
 
         // ---- replace needs the typed confirmation

@@ -258,6 +258,14 @@ public class ExcelImportService {
                 warnings.add(new ImportWarning(r.n, "Phone " + r.phone + " is used by another employee - left empty for " + r.name() + "."));
                 r.phone = null;
             }
+            // Contradiction: still "Joined" / "Promoted" but a last working day is filled in. Keep them working (the status
+            // wins, so nobody stops being billed silently), but flag it: a past date means they may have left already.
+            if ((r.kind == Kind.ACTIVE || r.kind == Kind.UPCOMING) && r.lwd != null) {
+                warnings.add(new ImportWarning(r.n, r.name() + " has status \"" + r.status + "\" but a last working day of " + r.lwd
+                        + (r.lwd.isBefore(today) ? " (already passed)" : "") + " - imported as still working and billed every month."
+                        + " If they left, set that last working day in the app; if the date is a mistake, clear it in the sheet."));
+                r.lwd = null;
+            }
             if (r.kind == Kind.RESIGNING && r.lwd == null) {
                 warnings.add(new ImportWarning(r.n, r.name() + " is Resigning but has no last working day - kept as Hired; set the LWD in the app."));
                 r.kind = Kind.ACTIVE;
