@@ -16,6 +16,33 @@ This guide takes the application from a developer PC to a server that your whole
 
 ---
 
+## Quick start: one office PC with PostgreSQL, shared on the network
+
+Use this to share the app with colleagues on the office network (or VPN) without a separate server. The steps further down (proxy, HTTPS, service) can be added later.
+
+1. **On the PC that will host it,** install:
+   - **Java 21+** from <https://adoptium.net>
+   - **PostgreSQL 16:**
+     ```powershell
+     winget install -e --id PostgreSQL.PostgreSQL.16
+     ```
+     During the install, choose a password for the `postgres` administrator and keep it safe.
+2. **Stop the app** if it's running, so the current database file isn't in use.
+3. **Run the one-time setup** in an **Administrator** PowerShell, from the project folder:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\office\setup-office.ps1
+   ```
+   It creates the `poms` database and login (you choose the password), writes the private settings file `deploy\office\poms.env`, copies **all current data** from `data\poms.mv.db` into PostgreSQL (row counts are checked), and opens port 8080 for the office network only. The old `data\poms.mv.db` is only read, never changed, so it stays as a fallback.
+4. **First start.** This sets a temporary password for `admin`, which you change at sign-in:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File deploy\office\start-poms.ps1 -ResetAdmin
+   ```
+   After that, start it without `-ResetAdmin`. Demo sign-in buttons are off; give each colleague their own account under **Admin & Permissions**.
+5. **Colleagues open** `http://<host-pc-name>:8080`. The host PC must stay on, and the app must be running.
+6. **Back up nightly:** schedule `deploy\backup\backup-postgres.ps1` (instructions inside). The setup already stored the database password it needs in `%APPDATA%\postgresql\pgpass.conf`.
+
+**Moving data again later** (for example to a bigger server): `java -jar po-management-system-1.0.0.jar transfer-from-h2 --help` copies a built-in database file into any PostgreSQL. From PostgreSQL to PostgreSQL, use `pg_dump` / `pg_restore` (Step 9).
+
 ## Step 1: Get a server
 
 | | Minimum | Recommended (up to ~200 users) |

@@ -13,6 +13,7 @@ backend/src/main/resources/static/
 # Secrets (real settings files)
 .env
 deploy/poms.env
+deploy/office/poms.env
 
 # IDE / OS
 .idea/
