@@ -287,6 +287,70 @@ public class PurchaseOrderService {
         return toDto(po, slotUsage());
     }
 
+    /** A position budget already used for the same role (or rate) on another PO. */
+    public record BudgetSuggestion(BigDecimal positionBudget, String match, List<String> sources, int uses) {}
+
+    /**
+     * For each line of a PO: position budgets already used for the same role on other POs. "Same role" = the line
+     * descriptions match once case, punctuation and a trailing number are ignored (ANDROID_ESHOP_JR1 = Android_Eshop_JR).
+     * Sources: the other line's own position budget, and the budgets of people / open vacancies on it. Lines with the
+     * same monthly rate (same grade) are offered after that, as "same rate".
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, List<BudgetSuggestion>> positionBudgetSuggestions(Long poId) {
+        PurchaseOrder po = find(poId);
+        List<PurchaseOrder> all = orders.findAllWithDetails();
+        Map<Long, List<PoAssignment>> byLine = new HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) byLine.computeIfAbsent(a.getLineItem().getId(), k -> new ArrayList<>()).add(a);
+        Map<Long, List<VacantPosition>> vacByLine = new HashMap<>();
+        for (VacantPosition v : vacancies.findAllWithDetails()) vacByLine.computeIfAbsent(v.getLineItem().getId(), k -> new ArrayList<>()).add(v);
+        Map<Long, List<BudgetSuggestion>> out = new LinkedHashMap<>();
+        for (PoLineItem li : po.getLineItems()) {
+            String key = roleKey(li.getDescription());
+            // value -> [match rank, sources]
+            Map<BigDecimal, Object[]> found = new LinkedHashMap<>();
+            for (PurchaseOrder other : all) {
+                if (other.getId().equals(poId)) continue;
+                for (PoLineItem ol : other.getLineItems()) {
+                    boolean sameRole = !key.isEmpty() && key.equals(roleKey(ol.getDescription()));
+                    boolean sameRate = !sameRole && ol.getMonthlyRate().compareTo(li.getMonthlyRate()) == 0 && li.getMonthlyRate().signum() > 0;
+                    if (!sameRole && !sameRate) continue;
+                    String where = other.getPoNumber() + " L" + ol.getLineNumber();
+                    if (ol.getPositionBudget() != null) addSuggestion(found, ol.getPositionBudget(), sameRole, where + " (line budget)");
+                    Map<BigDecimal, Integer> people = new TreeMap<>();
+                    for (PoAssignment a : byLine.getOrDefault(ol.getId(), List.of()))
+                        if (a.getEmployee().getPositionBudget() != null) people.merge(a.getEmployee().getPositionBudget().stripTrailingZeros(), 1, Integer::sum);
+                    for (VacantPosition v : vacByLine.getOrDefault(ol.getId(), List.of()))
+                        if (v.getStatus() == VacancyStatus.OPEN && v.getPositionBudget() != null) people.merge(v.getPositionBudget().stripTrailingZeros(), 1, Integer::sum);
+                    people.forEach((value, n) -> addSuggestion(found, value, sameRole, where + " (" + n + (n == 1 ? " person" : " people") + ")"));
+                }
+            }
+            List<BudgetSuggestion> list = new ArrayList<>();
+            found.forEach((value, info) -> {
+                @SuppressWarnings("unchecked") List<String> sources = (List<String>) info[1];
+                list.add(new BudgetSuggestion(value.setScale(2, java.math.RoundingMode.HALF_UP), ((int) info[0]) == 0 ? "SAME_ROLE" : "SAME_RATE", sources, sources.size()));
+            });
+            list.sort(Comparator.comparing((BudgetSuggestion s) -> s.match().equals("SAME_ROLE") ? 0 : 1)
+                    .thenComparing(s -> s.sources().stream().anyMatch(x -> x.endsWith("(line budget)")) ? 0 : 1)
+                    .thenComparing(BudgetSuggestion::uses, Comparator.reverseOrder()));
+            out.put(li.getId(), list.size() > 5 ? list.subList(0, 5) : list);
+        }
+        return out;
+    }
+
+    private static void addSuggestion(Map<BigDecimal, Object[]> found, BigDecimal value, boolean sameRole, String source) {
+        Object[] info = found.computeIfAbsent(value.stripTrailingZeros(), k -> new Object[]{sameRole ? 0 : 1, new ArrayList<String>()});
+        if (sameRole) info[0] = 0;
+        @SuppressWarnings("unchecked") List<String> s = (List<String>) info[1];
+        if (!s.contains(source)) s.add(source);
+    }
+
+    /** Role key for matching lines across POs: lower case, letters/digits only, no trailing number. */
+    static String roleKey(String description) {
+        if (description == null) return "";
+        return description.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "").replaceAll("\\d+$", "");
+    }
+
     /** Set the position budget of one line (the amount per position on the line, after our margin). */
     @Transactional
     public PurchaseOrderDto setLinePositionBudget(Long poId, Long lineId, BigDecimal budget) {

@@ -249,6 +249,26 @@ class LineRateIntegrationTest {
     }
 
     @Test
+    void positionBudgetSuggestedFromSameRoleOnOtherPos() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        send(post("/api/purchase-orders"), Map.of("poNumber", "PO-SUG-A", "projectId", projectId, "startDate", "2026-01-01", "endDate", "2026-12-31",
+                "lineItems", List.of(Map.of("lineNumber", "4", "description", "TESTING_ESHOP_SR", "monthlyRate", 82949.86, "headcount", 1, "positionBudget", 50000),
+                        Map.of("lineNumber", "5", "description", "Chatbot_Eshop_SR", "monthlyRate", 77000, "headcount", 1, "positionBudget", 47000))), 201);
+        JsonNode b = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-SUG-B", "projectId", projectId, "startDate", "2026-01-01", "endDate", "2026-12-31",
+                "lineItems", List.of(Map.of("lineNumber", "19", "description", "Testing_Eshop_SR1", "monthlyRate", 82949.86, "headcount", 2),
+                        Map.of("lineNumber", "7", "description", "Ext_Eshop_SR", "monthlyRate", 77000, "headcount", 1))), 201);
+        JsonNode sug = fetch("/api/purchase-orders/" + b.get("id").asLong() + "/position-budget-suggestions");
+        JsonNode testing = sug.get(b.get("lineItems").get(0).get("id").asText());
+        assertThat(testing.get(0).get("positionBudget").decimalValue()).isEqualByComparingTo("50000");
+        assertThat(testing.get(0).get("match").asText()).isEqualTo("SAME_ROLE");
+        assertThat(testing.get(0).get("sources").get(0).asText()).isEqualTo("PO-SUG-A L4 (line budget)");
+        // different role but the same monthly rate -> offered as "same rate"
+        JsonNode ext = sug.get(b.get("lineItems").get(1).get("id").asText());
+        assertThat(ext.get(0).get("positionBudget").decimalValue()).isEqualByComparingTo("47000");
+        assertThat(ext.get(0).get("match").asText()).isEqualTo("SAME_RATE");
+    }
+
+    @Test
     void newPoDefaultsToEgp() throws Exception {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode created = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-EGP-1", "projectId", projectId,

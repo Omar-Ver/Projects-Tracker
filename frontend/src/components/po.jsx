@@ -535,6 +535,7 @@ export function EditPoModal({ open, onClose, po, projects, onSaved }) {
 export function LineModal({ open, onClose, po, line, onSaved }) {
   const toast = useToast()
   const editing = !!line
+  const lineSuggestions = useBudgetSuggestions(open && line ? po.id : null)
   const [f, setF] = useState(null)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -588,6 +589,8 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
           hint="What we pay for each position on this line after our margin. New hires on the line get it by default.">
           <input type="number" min="0" step="0.01" className={`input ${errors.positionBudget ? 'input-error' : ''}`} placeholder="Not set yet"
             value={f.positionBudget ?? ''} onChange={set('positionBudget')} />
+          {editing && <BudgetSuggestions list={lineSuggestions[line.id]} value={f.positionBudget} currency={po.currency}
+            onPick={(v) => setF((x) => ({ ...x, positionBudget: v }))} />}
         </Field>
         <div className="rounded-xl bg-slate-50 p-3 text-sm sm:col-span-2 dark:bg-slate-800/50">
           <p className="label">Line subtotal (calculated)</p>
@@ -852,6 +855,8 @@ export function PositionBudgetsModal({ po, onlyLineId, justCreated, onClose, onS
     .filter((l) => !onlyLineId || l.lid === onlyLineId)
     .sort((a, b) => String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
   const [values, setValues] = useState(() => Object.fromEntries(lines.map((l) => [l.lid, l.positionBudget ?? ''])))
+  const suggestions = useBudgetSuggestions(poId)
+  const suggested = lines.filter((l) => suggestions[l.lid]?.length > 0).length
   const [saving, setSaving] = useState(false)
   const changed = lines.filter((l) => values[l.lid] !== '' && Number(values[l.lid]) >= 0 && Number(values[l.lid]) !== Number(l.positionBudget ?? NaN))
   const missing = lines.filter((l) => values[l.lid] === '' || values[l.lid] == null).length
@@ -881,6 +886,7 @@ export function PositionBudgetsModal({ po, onlyLineId, justCreated, onClose, onS
       <p className="mb-3 text-sm text-slate-600 dark:text-slate-400">
         {single ? 'What we pay for each position on this line after our margin.' : <>{justCreated ? <>PO <b>{po.poNumber}</b> was created. </> : null}Set what we pay for each position per line after our margin.</>}
         {' '}New hires on a line get its position budget by default. Lines without one show a <span className="font-semibold text-amber-700 dark:text-amber-400">Position budget needed</span> alert on the PO until it's set.
+        {suggested > 0 && <> <b>{suggested}</b> line{suggested === 1 ? '' : 's'} {suggested === 1 ? 'has' : 'have'} budgets already used for the same role on other POs: click one to use it, or type your own.</>}
       </p>
       <div className="max-h-[55vh] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
         {lines.map((l, i) => (
@@ -893,9 +899,52 @@ export function PositionBudgetsModal({ po, onlyLineId, justCreated, onClose, onS
               aria-label={`Position budget for line ${l.lineNumber}`}
               value={values[l.lid]} onChange={(e) => setValues((v) => ({ ...v, [l.lid]: e.target.value }))} />
             <span className="w-10 text-xs text-slate-500">{po.currency}</span>
+            {suggestions[l.lid]?.length > 0 && (
+              <div className="basis-full">
+                <BudgetSuggestions list={suggestions[l.lid]} value={values[l.lid]} currency={po.currency}
+                  onPick={(v) => setValues((s) => ({ ...s, [l.lid]: v }))} />
+              </div>
+            )}
           </div>
         ))}
       </div>
     </Modal>
   )
+}
+
+/** Position budgets already used for the same role (or the same rate) on other POs: click one to use it, or type your own. */
+function BudgetSuggestions({ list, value, currency, onPick }) {
+  if (!list || list.length === 0) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] text-slate-500">Used on other POs:</span>
+      {list.map((s) => {
+        const picked = value !== '' && value != null && Number(value) === Number(s.positionBudget)
+        return (
+          <button key={s.positionBudget} type="button" onClick={() => onPick(String(Number(s.positionBudget)))}
+            title={`${s.match === 'SAME_ROLE' ? 'Same role' : 'Same monthly rate'} on: ${s.sources.join(', ')}`}
+            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset transition ${picked
+              ? 'bg-indigo-600 text-white ring-indigo-600'
+              : s.match === 'SAME_ROLE'
+                ? 'bg-indigo-50 text-indigo-700 ring-indigo-300 hover:bg-indigo-100 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/40'
+                : 'bg-slate-50 text-slate-600 ring-slate-300 hover:bg-slate-100 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-600'}`}>
+            {picked && '✓ '}{plainAmount(s.positionBudget)} {currency}
+            <span className="font-normal opacity-75"> · {s.match === 'SAME_ROLE' ? 'same role' : 'same rate'} · {s.sources[0]}{s.sources.length > 1 ? ` +${s.sources.length - 1}` : ''}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Suggestions for every line of a PO, keyed by line id. */
+function useBudgetSuggestions(poId) {
+  const [map, setMap] = useState({})
+  useEffect(() => {
+    if (!poId) return
+    let cancel = false
+    api.get(`/api/purchase-orders/${poId}/position-budget-suggestions`).then((r) => { if (!cancel) setMap(r || {}) }).catch(() => {})
+    return () => { cancel = true }
+  }, [poId])
+  return map
 }

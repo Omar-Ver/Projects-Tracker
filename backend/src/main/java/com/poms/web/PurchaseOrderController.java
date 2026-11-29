@@ -83,6 +83,12 @@ public class PurchaseOrderController {
         return service.changeAssignmentRate(id, assignmentId, req);
     }
 
+    @GetMapping("/purchase-orders/{id}/position-budget-suggestions")
+    @Operation(summary = "Per line: position budgets already used for the same role (or rate) on other POs")
+    public java.util.Map<Long, List<PurchaseOrderService.BudgetSuggestion>> positionBudgetSuggestions(@PathVariable Long id) {
+        return service.positionBudgetSuggestions(id);
+    }
+
     @PutMapping("/purchase-orders/{id}/line-items/{lineId}/position-budget")
     @Operation(summary = "Set a line's position budget")
     public PurchaseOrderDto linePositionBudget(@PathVariable Long id, @PathVariable Long lineId, @Valid @RequestBody PositionBudgetRequest req) {
