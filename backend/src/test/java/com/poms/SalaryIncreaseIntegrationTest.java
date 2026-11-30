@@ -181,9 +181,16 @@ class SalaryIncreaseIntegrationTest {
                 if (usersOnLine.isEmpty()) continue;
                 BigDecimal sum = BigDecimal.ZERO;
                 double share = 0;
-                for (JsonNode u : usersOnLine) { sum = sum.add(u.get("utilized").decimalValue()); share += u.get("shareOfUtilizedPct").asDouble(); }
+                for (JsonNode u : usersOnLine) {
+                    sum = sum.add(u.get("utilized").decimalValue());
+                    share += u.get("shareOfUtilizedPct").asDouble();
+                    // nothing used yet = 0%, never 100%
+                    if (u.get("utilized").decimalValue().signum() == 0) assertThat(u.get("shareOfUtilizedPct").asDouble()).isZero();
+                }
                 assertThat(sum).isEqualByComparingTo(li.get("metrics").get("utilized").decimalValue());
-                if (sum.signum() > 0) assertThat(share).isBetween(99.0, 101.0);
+                // shares are of the line's budget, so together they equal the line's utilisation
+                double linePct = li.get("metrics").get("utilizationPct").asDouble();
+                assertThat(share).isBetween(linePct - 0.1 * usersOnLine.size() - 0.05, linePct + 0.1 * usersOnLine.size() + 0.05);
                 assertThat(usersOnLine.get(0).has("employeeId")).isTrue();
                 checked = true;
             }

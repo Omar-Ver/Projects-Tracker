@@ -275,7 +275,7 @@ function LineUsers({ li, po, canEdit, onChanged }) {
           <th className="px-3 py-2 font-semibold">On this line</th>
           <th className="px-3 py-2 text-right font-semibold">Used so far</th>
           <th className="px-3 py-2 text-right font-semibold">Still to come</th>
-          <th className="px-3 py-2 font-semibold">Share of line use</th>
+          <th className="px-3 py-2 font-semibold" title="What this person has used so far as a % of the line's budget (0% if nothing billed yet)">Share of line use</th>
         </tr></thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
           {li.users.map((u, i) => (
@@ -309,7 +309,7 @@ function LineUsers({ li, po, canEdit, onChanged }) {
               <td className="px-3 py-2 text-right tabular-nums text-slate-500">{Number(u.forecast) > 0 ? plainAmount(u.forecast) : '—'}</td>
               <td className="px-3 py-2">
                 <ProgressBar value={u.shareOfUtilizedPct} tone="bg-sky-500" />
-                <p className="mt-0.5 tabular-nums text-slate-500">{u.shareOfUtilizedPct}%</p>
+                <p className="mt-0.5 tabular-nums text-slate-500" title={`${plainAmount(u.utilized)} of the line's ${plainAmount(li.metrics?.totalValue)} budget`}>{u.shareOfUtilizedPct}%</p>
               </td>
             </tr>
           ))}

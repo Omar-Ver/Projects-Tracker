@@ -127,13 +127,15 @@ public class DashboardService {
             uses.add(new Use(a, start, end, used, ahead));
         }
         // Who used this line and how much (current people first, then past ones by most recent).
-        final BigDecimal lineUsed = utilized;
+        // Share = what the person has used so far as a % of the line's budget: 0% when nothing was billed yet,
+        // and the people's shares add up to the line's utilisation %.
+        final BigDecimal lineBudget = li.getAllocatedAmount() == null ? BigDecimal.ZERO : li.getAllocatedAmount();
         List<LineUser> users = uses.stream()
                 .sorted(Comparator.comparing((Use u) -> !u.a().isActive()).thenComparing(Use::from, Comparator.reverseOrder()))
                 .map(u -> {
                     Employee e = u.a().getEmployee();
-                    double share = lineUsed.signum() == 0 ? 0 : u.used().multiply(BigDecimal.valueOf(100))
-                            .divide(lineUsed, 1, RoundingMode.HALF_UP).doubleValue();
+                    double share = lineBudget.signum() <= 0 ? 0 : u.used().multiply(BigDecimal.valueOf(100))
+                            .divide(lineBudget, 1, RoundingMode.HALF_UP).doubleValue();
                     return new LineUser(u.a().getId(), e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
                             u.from(), u.to(), u.a().getMonthlyRate(), u.used(), u.ahead(), share, u.a().getStartDate());
                 }).toList();

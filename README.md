@@ -204,7 +204,8 @@ increases.
 ### Line-item utilization
 
 Each PO line shows its own utilization bar and %, and **Who used this line** lists every person billed on it
-(current and past): their dates, amount used so far, amount still to come and share of the line's use.
+(current and past): their dates, amount used so far, amount still to come and share of the line's use (what they used as a % of the line's budget: 0% until
+something is billed; the shares add up to the line's utilization).
 
 ### Project SPOC
 
