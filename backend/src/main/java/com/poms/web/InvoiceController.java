@@ -3,6 +3,7 @@ package com.poms.web;
 import com.poms.service.ExportService;
 import com.poms.service.InvoicePdfService;
 import com.poms.service.InvoiceService;
+import com.poms.service.InvoiceSheetService;
 import com.poms.web.dto.InvoiceDtos.*;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,9 +28,10 @@ public class InvoiceController {
     private final InvoiceService service;
     private final ExportService export;
     private final InvoicePdfService pdf;
+    private final InvoiceSheetService sheet;
 
-    public InvoiceController(InvoiceService service, ExportService export, InvoicePdfService pdf) {
-        this.service = service; this.export = export; this.pdf = pdf;
+    public InvoiceController(InvoiceService service, ExportService export, InvoicePdfService pdf, InvoiceSheetService sheet) {
+        this.service = service; this.export = export; this.pdf = pdf; this.sheet = sheet;
     }
 
     @GetMapping("/preview")
@@ -74,6 +76,11 @@ public class InvoiceController {
             return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                     .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(baseName + ".pdf").build().toString())
                     .body(pdf.render(p, number, issuedAt));
+        }
+        if ("sheet".equalsIgnoreCase(format)) { // client billing sheet: one tab per PO
+            return ResponseEntity.ok().contentType(XLSX)
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(baseName + "-sheet.xlsx").build().toString())
+                    .body(sheet.xlsx(p));
         }
         boolean xlsx = "xlsx".equals(format.toLowerCase(Locale.ROOT)) || "excel".equals(format.toLowerCase(Locale.ROOT));
         byte[] body = xlsx ? export.xlsx(p, title) : export.csv(p, title);

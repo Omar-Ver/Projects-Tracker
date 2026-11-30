@@ -1,0 +1,260 @@
+package com.poms.service;
+
+import com.poms.domain.Employee;
+import com.poms.repository.EmployeeRepository;
+import com.poms.web.dto.InvoiceDtos.InvoiceLineDto;
+import com.poms.web.dto.InvoiceDtos.InvoicePreview;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.ss.util.CellReference;
+import org.apache.poi.ss.util.WorkbookUtil;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.Month;
+import java.time.format.TextStyle;
+import java.util.*;
+
+/**
+ * Invoice as a client billing sheet: one worksheet per PO, named like "Vf-Oct.26 1600526730".
+ * Company name and billing month on top, then
+ * PO No. | Item no. | Name | Short Name | HR-Code | Position | Joining Date | Working Days | Net Monthly Pay | Net Pay For The Period,
+ * with the currency under the two pay headers, and a total under the last column.
+ */
+@Service
+public class InvoiceSheetService {
+
+    private static final String[] HEADERS = {"PO No.", "Item no.", "Name", "Short Name", "HR-Code", "Position",
+            "Joining Date", "Working Days", "Net Monthly Pay", "Net Pay For The Period"};
+    private static final int[] WIDTHS = {12, 8, 24, 16, 10, 28, 12, 10, 19, 19}; // characters
+    private static final byte[] HEAD_BLUE = {(byte) 0xC5, (byte) 0xE6, (byte) 0xF5};
+    private static final int HEAD_ROW = 3;
+
+    private final SettingsService settings;
+    private final EmployeeRepository employees;
+
+    public InvoiceSheetService(SettingsService settings, EmployeeRepository employees) {
+        this.settings = settings; this.employees = employees;
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] xlsx(InvoicePreview p) {
+        String company = settings.get().companyName();
+        LocalDate monthEnd = p.periodEnd() != null ? p.periodEnd() : LocalDate.of(p.year(), p.month(), 1).withDayOfMonth(LocalDate.of(p.year(), p.month(), 1).lengthOfMonth());
+
+        // lines grouped by PO, in the invoice's order
+        Map<String, List<InvoiceLineDto>> byPo = new LinkedHashMap<>();
+        for (InvoiceLineDto l : p.lines()) byPo.computeIfAbsent(l.poNumber(), k -> new ArrayList<>()).add(l);
+        if (byPo.isEmpty() && p.poNumber() != null) byPo.put(p.poNumber(), List.of());
+        if (byPo.isEmpty()) byPo.put("", List.of());
+
+        Map<String, Optional<Employee>> people = new HashMap<>();
+
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Styles st = new Styles(wb);
+            Set<String> sheetNames = new HashSet<>();
+            String monthTag = "Vf-" + Month.of(p.month()).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + "." + String.format("%02d", p.year() % 100);
+
+            for (Map.Entry<String, List<InvoiceLineDto>> e : byPo.entrySet()) {
+                String po = e.getKey();
+                List<InvoiceLineDto> lines = e.getValue();
+                String cur = lines.stream().map(InvoiceLineDto::currency).filter(Objects::nonNull).findFirst()
+                        .orElse(p.currency() == null || "MIXED".equals(p.currency()) ? "" : p.currency());
+                Sheet sh = wb.createSheet(uniqueName(sheetNames, (monthTag + " " + po).trim()));
+                CellStyle money = st.money(cur), moneyTotal = st.moneyTotal(cur);
+                for (int c = 0; c < WIDTHS.length; c++) sh.setColumnWidth(c, WIDTHS[c] * 256);
+
+                // title: company name over the middle columns, then "Month" + last day of the month
+                Row r0 = sh.createRow(0);
+                put(r0, 1, company, st.title);
+                sh.addMergedRegion(new CellRangeAddress(0, 0, 1, 5));
+                Row r1 = sh.createRow(1);
+                put(r1, 0, "Month", st.boldLeft);
+                Cell md = r1.createCell(1);
+                md.setCellValue(monthEnd);
+                md.setCellStyle(st.longDate);
+                sh.addMergedRegion(new CellRangeAddress(1, 1, 1, 3));
+
+                // two-row header: currency under the pay columns, every other header spans both rows
+                Row h1 = sh.createRow(HEAD_ROW), h2 = sh.createRow(HEAD_ROW + 1);
+                h1.setHeightInPoints(30);
+                h2.setHeightInPoints(13);
+                for (int c = 0; c < HEADERS.length; c++) {
+                    put(h1, c, HEADERS[c], st.header);
+                    boolean pay = c >= 8;
+                    put(h2, c, pay ? cur : "", pay ? st.subHeader : st.header);
+                    if (!pay) sh.addMergedRegion(new CellRangeAddress(HEAD_ROW, HEAD_ROW + 1, c, c));
+                }
+
+                int r = HEAD_ROW + 2;
+                int first = r;
+                for (InvoiceLineDto l : lines) {
+                    Employee emp = people.computeIfAbsent(nz(l.employeeId()),
+                            id -> id.isEmpty() ? Optional.empty() : employees.findByEmployeeIdIgnoreCase(id)).orElse(null);
+                    boolean reward = l.reward();
+                    Row x = sh.createRow(r++);
+                    x.setHeightInPoints(16);
+                    put(x, 0, l.poNumber(), st.center);
+                    number(x, 1, l.lineNumber(), st.center);
+                    put(x, 2, l.employeeName(), st.center);
+                    put(x, 3, shortName(emp, l.employeeName()), st.left);
+                    number(x, 4, l.employeeId(), st.center);
+                    String position = reward ? "One-time reward" : emp != null && emp.getRole() != null && !emp.getRole().isBlank() ? emp.getRole() : l.lineDescription();
+                    put(x, 5, position, st.small);
+                    Cell jd = x.createCell(6);
+                    if (emp != null && emp.getHireDate() != null) jd.setCellValue(emp.getHireDate());
+                    jd.setCellStyle(st.date);
+                    Cell wd = x.createCell(7);
+                    if (!reward) wd.setCellValue(l.activeDays());
+                    wd.setCellStyle(st.right);
+                    Cell mp = x.createCell(8);
+                    if (!reward && l.monthlyRate() != null) mp.setCellValue(l.monthlyRate().doubleValue());
+                    mp.setCellStyle(money);
+                    Cell np = x.createCell(9);
+                    np.setCellValue(l.amount() == null ? 0 : l.amount().doubleValue());
+                    np.setCellStyle(money);
+                }
+
+                // total under the last column
+                Row t = sh.createRow(r);
+                Cell total = t.createCell(9);
+                if (lines.isEmpty()) total.setCellValue(0);
+                else {
+                    String col = CellReference.convertNumToColString(9);
+                    total.setCellFormula("SUM(" + col + (first + 1) + ":" + col + r + ")");
+                }
+                total.setCellStyle(moneyTotal);
+
+                sh.createFreezePane(0, HEAD_ROW + 2);
+                sh.getPrintSetup().setLandscape(true);
+                sh.setFitToPage(true);
+                sh.getPrintSetup().setFitWidth((short) 1);
+                sh.getPrintSetup().setFitHeight((short) 0);
+                sh.setRepeatingRows(new CellRangeAddress(HEAD_ROW, HEAD_ROW + 1, 0, HEADERS.length - 1));
+            }
+            wb.setForceFormulaRecalculation(true);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    /** The stored short name, else "Last, First" from the full name. */
+    static String shortName(Employee e, String fullName) {
+        if (e != null && e.getShortName() != null && !e.getShortName().isBlank()) return e.getShortName();
+        String n = nz(fullName).trim();
+        String[] parts = n.split("\\s+");
+        if (parts.length < 2) return n;
+        return parts[parts.length - 1] + ", " + parts[0];
+    }
+
+    private static String uniqueName(Set<String> used, String wanted) {
+        String base = WorkbookUtil.createSafeSheetName(wanted.isBlank() ? "Invoice" : wanted);
+        String name = base;
+        for (int i = 2; !used.add(name.toLowerCase(Locale.ROOT)); i++) {
+            String suffix = " (" + i + ")";
+            name = base.substring(0, Math.min(base.length(), 31 - suffix.length())) + suffix;
+        }
+        return name;
+    }
+
+    private static void put(Row row, int col, String v, CellStyle style) {
+        Cell c = row.createCell(col);
+        c.setCellValue(nz(v));
+        c.setCellStyle(style);
+    }
+
+    /** Numbers like HR codes and line numbers are stored as numbers when they are plain digits (as Excel would). */
+    private static void number(Row row, int col, String v, CellStyle style) {
+        Cell c = row.createCell(col);
+        String s = nz(v).trim();
+        if (s.matches("\\d{1,15}")) c.setCellValue(Double.parseDouble(s)); else c.setCellValue(s);
+        c.setCellStyle(style);
+    }
+
+    private static String nz(String s) { return s == null ? "" : s; }
+
+    private static final class Styles {
+        final XSSFWorkbook wb;
+        final CellStyle title, boldLeft, longDate, header, subHeader, center, left, small, right, date;
+        final Map<String, CellStyle> money = new HashMap<>(), moneyTotal = new HashMap<>();
+        final Font plain, bold;
+
+        Styles(XSSFWorkbook wb) {
+            this.wb = wb;
+            DataFormat df = wb.createDataFormat();
+            plain = wb.createFont(); plain.setFontHeightInPoints((short) 10);
+            bold = wb.createFont(); bold.setBold(true); bold.setFontHeightInPoints((short) 10);
+            Font titleFont = wb.createFont(); titleFont.setBold(true); titleFont.setFontHeightInPoints((short) 11);
+            Font smallFont = wb.createFont(); smallFont.setFontHeightInPoints((short) 8);
+            Font tiny = wb.createFont(); tiny.setFontHeightInPoints((short) 7);
+
+            title = style(titleFont, HorizontalAlignment.CENTER, false);
+            boldLeft = style(bold, HorizontalAlignment.LEFT, false);
+            longDate = style(bold, HorizontalAlignment.LEFT, false);
+            longDate.setDataFormat(df.getFormat("dddd, mmmm d, yyyy"));
+
+            XSSFCellStyle h = (XSSFCellStyle) style(plain, HorizontalAlignment.CENTER, true);
+            h.setFillForegroundColor(new XSSFColor(HEAD_BLUE, null));
+            h.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            h.setWrapText(true);
+            header = h;
+            XSSFCellStyle sh = (XSSFCellStyle) style(tiny, HorizontalAlignment.CENTER, true);
+            sh.setFillForegroundColor(new XSSFColor(HEAD_BLUE, null));
+            sh.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            subHeader = sh;
+
+            center = style(plain, HorizontalAlignment.CENTER, true);
+            left = style(plain, HorizontalAlignment.LEFT, true);
+            small = style(smallFont, HorizontalAlignment.CENTER, true);
+            right = style(plain, HorizontalAlignment.RIGHT, true);
+            date = style(plain, HorizontalAlignment.CENTER, true);
+            date.setDataFormat(df.getFormat("m/d/yyyy"));
+        }
+
+        /** Accounting layout: currency on the left of the cell, amount on the right. */
+        CellStyle money(String cur) {
+            return money.computeIfAbsent(cur, c -> {
+                CellStyle s = style(plain, HorizontalAlignment.GENERAL, true);
+                s.setDataFormat(wb.createDataFormat().getFormat(accounting(c)));
+                return s;
+            });
+        }
+
+        CellStyle moneyTotal(String cur) {
+            return moneyTotal.computeIfAbsent(cur, c -> {
+                CellStyle s = style(bold, HorizontalAlignment.GENERAL, true);
+                s.setBorderTop(BorderStyle.MEDIUM); s.setBorderBottom(BorderStyle.MEDIUM);
+                s.setBorderLeft(BorderStyle.MEDIUM); s.setBorderRight(BorderStyle.MEDIUM);
+                s.setDataFormat(wb.createDataFormat().getFormat(accounting(c)));
+                return s;
+            });
+        }
+
+        static String accounting(String cur) {
+            String c = cur == null || cur.isBlank() ? "" : "\"" + cur.replace("\"", "") + "\"";
+            return "_(" + c + "* #,##0.00_);_(" + c + "* (#,##0.00);_(" + c + "* \"-\"??_);_(@_)";
+        }
+
+        CellStyle style(Font f, HorizontalAlignment align, boolean borders) {
+            CellStyle s = wb.createCellStyle();
+            s.setFont(f);
+            s.setAlignment(align);
+            s.setVerticalAlignment(VerticalAlignment.CENTER);
+            if (borders) {
+                s.setBorderTop(BorderStyle.THIN); s.setBorderBottom(BorderStyle.THIN);
+                s.setBorderLeft(BorderStyle.THIN); s.setBorderRight(BorderStyle.THIN);
+            }
+            return s;
+        }
+    }
+}

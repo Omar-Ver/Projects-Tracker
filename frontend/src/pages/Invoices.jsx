@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2 } from 'lucide-react'
+import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { fmtDate, fmtDateTime, money, monthName, plainAmount } from '../format'
 import { ConfirmDialog, Empty, IconButton, PageHeader, Spinner, Tabs } from '../components/ui'
+
+const SHEET_TIP = 'Formatted Excel billing sheet: one tab per PO with PO No., item, name, short name, HR code, position, joining date, working days, monthly and period pay'
 
 export default function Invoices() {
   const [tab, setTab] = useState('generate')
@@ -64,7 +66,7 @@ function Generator({ onIssued }) {
 
   return (
     <>
-      <div className="card mb-6 grid grid-cols-1 gap-3 p-4 print:hidden sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
+      <div className="card mb-6 grid grid-cols-1 gap-3 p-4 print:hidden sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
         <div>
           <label className="label">Billing month</label>
           <input type="month" className="input" value={period} onChange={(e) => setPeriod(e.target.value)} />
@@ -83,9 +85,10 @@ function Generator({ onIssued }) {
             {visiblePos.map((p) => <option key={p.id} value={p.poNumber}>{p.poNumber}</option>)}
           </select>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-1">
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
+          <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('sheet')} title={SHEET_TIP}><Sheet className="h-4 w-4" />Billing sheet</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('pdf')} title="Download a print-ready PDF (A4 landscape)"><Printer className="h-4 w-4" />PDF</button>
           {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={issue} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
         </div>
@@ -133,6 +136,7 @@ function Issued({ viewing, setViewing }) {
           <div className="ml-auto flex gap-2">
             <button className="btn-secondary" onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
             <button className="btn-secondary" onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
+            <button className="btn-secondary" onClick={() => exportAs('sheet')} title={SHEET_TIP}><Sheet className="h-4 w-4" />Billing sheet</button>
             <button className="btn-secondary" onClick={() => exportAs('pdf')}><Printer className="h-4 w-4" />PDF</button>
             {can.del.invoices && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleting(s)}><Trash2 className="h-4 w-4" />Delete</button>}
           </div>

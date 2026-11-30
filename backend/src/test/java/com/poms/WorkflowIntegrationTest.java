@@ -176,6 +176,25 @@ class WorkflowIntegrationTest {
         mvc.perform(get("/api/invoices/preview/export?format=xlsx&year=" + prev.getYear() + "&month=" + prev.getMonthValue()))
                 .andExpect(status().isOk());
 
+        // client billing sheet: one tab per PO, company + month on top, two-row header, total under the last column
+        byte[] sheetBytes = mvc.perform(get("/api/invoices/preview/export?format=sheet&year=" + prev.getYear() + "&month=" + prev.getMonthValue()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(sheetBytes))) {
+            assertThat(wb.getNumberOfSheets()).isGreaterThanOrEqualTo(1);
+            var sh = wb.getSheetAt(0);
+            String tag = "Vf-" + prev.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + "." + String.format("%02d", prev.getYear() % 100);
+            assertThat(sh.getSheetName()).startsWith(tag);
+            assertThat(sh.getRow(1).getCell(0).getStringCellValue()).isEqualTo("Month");
+            assertThat(sh.getRow(1).getCell(1).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(prev.atEndOfMonth());
+            assertThat(sh.getRow(3).getCell(0).getStringCellValue()).isEqualTo("PO No.");
+            assertThat(sh.getRow(3).getCell(9).getStringCellValue()).isEqualTo("Net Pay For The Period");
+            int last = sh.getLastRowNum();
+            assertThat(sh.getRow(last).getCell(9).getCellFormula()).startsWith("SUM(J6:");
+            StringBuilder all = new StringBuilder();
+            for (var s : wb) for (var r : s) for (var c : r) all.append(c).append('|');
+            assertThat(all.toString()).contains("EMP-1010").contains("EMP-1009").contains("Working Days");
+        }
+
         mvc.perform(post("/api/invoices").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"year\":" + prev.getYear() + ",\"month\":" + prev.getMonthValue() + "}"))
                 .andExpect(status().isCreated())
