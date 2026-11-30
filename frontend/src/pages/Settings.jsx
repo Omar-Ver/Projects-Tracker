@@ -139,6 +139,9 @@ function CompanyTab({ f, set, errors }) {
         <Field label="Company name" required error={errors.companyName}>
           <input className={`input ${errors.companyName ? 'input-error' : ''}`} value={f.companyName} maxLength={100} onChange={(e) => set('companyName', e.target.value)} />
         </Field>
+        <Field label="Legal name (billing sheets)" error={errors.legalName} hint="Full registered name for the top of the Excel billing sheet, e.g. “ADVANSYS for Engineering Services & Consultancy”. Leave empty to use the company name.">
+          <input className={`input ${errors.legalName ? 'input-error' : ''}`} value={f.legalName || ''} maxLength={150} onChange={(e) => set('legalName', e.target.value)} />
+        </Field>
         <Field label="Address / invoice header" error={errors.companyAddress} hint="Printed at the top of every invoice (address, tax number, phone…).">
           <textarea className="input" rows={3} maxLength={500} value={f.companyAddress} onChange={(e) => set('companyAddress', e.target.value)} />
         </Field>

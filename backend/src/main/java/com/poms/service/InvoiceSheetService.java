@@ -47,7 +47,7 @@ public class InvoiceSheetService {
 
     @Transactional(readOnly = true)
     public byte[] xlsx(InvoicePreview p) {
-        String company = settings.get().companyName();
+        String company = settings.get().billingName();
         LocalDate monthEnd = p.periodEnd() != null ? p.periodEnd() : LocalDate.of(p.year(), p.month(), 1).withDayOfMonth(LocalDate.of(p.year(), p.month(), 1).lengthOfMonth());
 
         // lines grouped by PO, in the invoice's order

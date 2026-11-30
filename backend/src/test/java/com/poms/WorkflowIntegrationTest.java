@@ -295,8 +295,10 @@ class WorkflowIntegrationTest {
         mvc.perform(put("/api/settings").contentType(MediaType.APPLICATION_JSON).content("""
                 {"companyName":"Acme Staffing","companyAddress":"1 Main St","logoDataUrl":"","brandColor":"teal",
                  "currency":"eur","locale":"en-GB","employeeIdPrefix":"stf-","invoicePrefix":"BILL-",
-                 "invoiceFooter":"Payment within 30 days","dateSimulationEnabled":true}"""))
+                 "invoiceFooter":"Payment within 30 days","dateSimulationEnabled":true,
+                 "legalName":"Acme Staffing Services LLC"}"""))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.legalName").value("Acme Staffing Services LLC"))
                 .andExpect(jsonPath("$.currency").value("EUR"))
                 .andExpect(jsonPath("$.employeeIdPrefix").value("STF-"));
         assertThat(fetch("/api/employees/next-id").get("employeeId").asText()).isEqualTo("STF-1001");

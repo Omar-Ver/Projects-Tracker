@@ -15,7 +15,12 @@ public final class SettingsDtos {
             boolean dateSimulationEnabled,
             /* read-only: the server's ALLOW_DATE_SIMULATION switch */
             boolean dateSimulationAllowedByServer,
-            List<String> brandColors, List<String> locales) {}
+            List<String> brandColors, List<String> locales,
+            /* full registered name for billing documents; blank = use companyName */
+            String legalName) {
+        /** The name to print on billing documents. */
+        public String billingName() { return legalName == null || legalName.isBlank() ? companyName : legalName; }
+    }
 
     public record SettingsUpdate(
             @NotBlank(message = "Company name is required") @Size(max = 100) String companyName,
@@ -27,7 +32,8 @@ public final class SettingsDtos {
             @NotBlank @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_-]{0,9}$", message = "1-10 letters/digits, may end with '-', e.g. EMP-") String employeeIdPrefix,
             @NotBlank @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_-]{0,9}$", message = "1-10 letters/digits, may end with '-', e.g. INV-") String invoicePrefix,
             @Size(max = 1000, message = "Footer is limited to 1000 characters") String invoiceFooter,
-            boolean dateSimulationEnabled) {}
+            boolean dateSimulationEnabled,
+            @Size(max = 150, message = "Legal name is limited to 150 characters") String legalName) {}
 
     /** What the sign-in page may show before anyone has signed in. */
     public record PublicSettings(String companyName, String logoDataUrl, String brandColor) {}

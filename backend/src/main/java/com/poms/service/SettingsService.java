@@ -21,6 +21,7 @@ public class SettingsService {
 
     static final String COMPANY_NAME = "company.name";
     static final String COMPANY_ADDRESS = "company.address";
+    static final String LEGAL_NAME = "company.legal_name";
     static final String COMPANY_LOGO = "company.logo";
     static final String BRAND_COLOR = "ui.brand_color";
     static final String CURRENCY = "regional.currency";
@@ -61,7 +62,8 @@ public class SettingsService {
                 s.getOrDefault(INVOICE_FOOTER, ""),
                 props.allowDateSimulation() && !"false".equals(s.get(DATE_SIMULATION)),
                 props.allowDateSimulation(),
-                BRAND_COLORS, LOCALES);
+                BRAND_COLORS, LOCALES,
+                s.getOrDefault(LEGAL_NAME, ""));
     }
 
     @Transactional(readOnly = true)
@@ -95,6 +97,8 @@ public class SettingsService {
 
         Map<String, String> next = new LinkedHashMap<>();
         next.put(COMPANY_NAME, u.companyName().trim());
+        // older clients that don't send the legal name keep the stored one
+        next.put(LEGAL_NAME, u.legalName() == null ? all().getOrDefault(LEGAL_NAME, "") : u.legalName().trim());
         next.put(COMPANY_ADDRESS, u.companyAddress() == null ? "" : u.companyAddress().trim());
         next.put(COMPANY_LOGO, logo);
         next.put(BRAND_COLOR, u.brandColor());
