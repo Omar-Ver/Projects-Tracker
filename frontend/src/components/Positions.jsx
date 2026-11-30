@@ -1,0 +1,241 @@
+// Open positions (vacancies) opened by hand: on a PO line, or on a project before its PO arrives ("PO missing").
+// Used by Projects, Purchase orders, the vacancies list and the action center.
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, FileWarning, Link2, Plus, UserPlus } from 'lucide-react'
+import { api, errorText } from '../api'
+import { useAuth, useSystem, useToast } from '../context'
+import { fmtDate, plainAmount } from '../format'
+import { Field, Modal } from './ui'
+
+/** Amber "PO missing" tag for positions waiting for their PO. */
+export function PoMissingBadge({ className = '' }) {
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-800 ring-1 ring-inset ring-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300 ${className}`}
+      title="Opened before its PO arrived. Assign a PO line to hire and bill on it.">
+      <FileWarning className="h-3 w-3" />PO missing
+    </span>
+  )
+}
+
+/** Projects + active POs with their lines, for the pickers. */
+function usePickData(open) {
+  const { version } = useSystem()
+  const [projects, setProjects] = useState([])
+  const [pos, setPos] = useState([])
+  useEffect(() => {
+    if (!open) return
+    Promise.all([api.get('/api/projects'), api.get('/api/purchase-orders')])
+      .then(([p, o]) => { setProjects(p); setPos(o.filter((x) => x.status === 'ACTIVE')) })
+      .catch(() => {})
+  }, [open, version])
+  return { projects, pos }
+}
+
+const onProject = (po, id) => po.projectId === Number(id) || (po.sharedProjectIds || []).includes(Number(id))
+
+/** PO -> line picker. Shows the project's POs first; lines without a free slot are disabled. */
+function PoLinePicker({ pos, projectId, poId, lineId, onPo, onLine, allowNone, errors }) {
+  const own = projectId ? pos.filter((p) => onProject(p, projectId)) : pos
+  const other = projectId ? pos.filter((p) => !onProject(p, projectId)) : []
+  const po = pos.find((p) => String(p.id) === String(poId))
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <Field label="PO number" error={errors?.poId} hint={allowNone && !poId ? 'No PO yet? Leave it: the position is marked "PO missing" until you assign one.' : undefined}>
+        <select className="input" value={poId} onChange={(e) => onPo(e.target.value)}>
+          <option value="">{allowNone ? 'No PO yet (add it later)' : 'Choose a PO…'}</option>
+          {own.length > 0 && <optgroup label={projectId ? 'This project' : 'Active POs'}>
+            {own.map((p) => <option key={p.id} value={p.id}>{p.poNumber}{p.projectId !== Number(projectId) && projectId ? ` (shared · ${p.projectName})` : ''}</option>)}
+          </optgroup>}
+          {other.length > 0 && <optgroup label="Other projects">
+            {other.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}</option>)}
+          </optgroup>}
+        </select>
+      </Field>
+      <Field label="PO line" error={errors?.lineItemId}>
+        <select className="input" value={lineId} disabled={!po} onChange={(e) => onLine(e.target.value, po?.lineItems.find((l) => String(l.id) === e.target.value))}>
+          <option value="">{po ? 'Choose a line…' : 'Pick a PO first'}</option>
+          {[...(po?.lineItems || [])].sort((a, b) => String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true })).map((l) => (
+            <option key={l.id} value={l.id} disabled={l.availableSlots <= 0}>
+              Line {l.lineNumber} · {l.description}{l.availableSlots > 0 ? ` · ${l.availableSlots} free` : ' · full'}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </div>
+  )
+}
+
+/**
+ * Open a position. projectId / poId / lineItemId pre-fill the form (from a project or a PO line).
+ * The PO is optional: a position can be opened as soon as the client asks for it.
+ */
+export function PositionModal({ open, onClose, onSaved, projectId: presetProject, poId: presetPo, lineItemId: presetLine }) {
+  const toast = useToast()
+  const { refresh } = useSystem()
+  const { projects, pos } = usePickData(open)
+  const blank = { projectId: '', role: '', poId: '', lineItemId: '', monthlyRate: '', availableFrom: '', positionBudget: '', notes: '' }
+  const [f, setF] = useState(blank)
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const set = (k, v) => setF((s) => ({ ...s, [k]: v }))
+
+  useEffect(() => {
+    if (open) { setF({ ...blank, projectId: presetProject ? String(presetProject) : '', poId: presetPo ? String(presetPo) : '', lineItemId: presetLine ? String(presetLine) : '' }); setErrors({}) }
+  }, [open]) // eslint-disable-line
+  // pre-filled line: take its rate, budget and title once the POs are loaded
+  useEffect(() => {
+    if (!open || !presetLine || !pos.length) return
+    const po = pos.find((p) => String(p.id) === String(presetPo))
+    const li = po?.lineItems.find((l) => String(l.id) === String(presetLine))
+    if (li) setF((s) => ({ ...s, projectId: s.projectId || String(po.projectId), monthlyRate: s.monthlyRate || String(li.monthlyRate),
+      positionBudget: s.positionBudget || (li.positionBudget != null ? String(li.positionBudget) : ''), role: s.role || li.description }))
+  }, [open, pos]) // eslint-disable-line
+
+  const pickLine = (id, li) => setF((s) => ({ ...s, lineItemId: id, monthlyRate: li ? String(li.monthlyRate) : s.monthlyRate,
+    positionBudget: li && li.positionBudget != null && !s.positionBudget ? String(li.positionBudget) : s.positionBudget, role: s.role || li?.description || '' }))
+  const noPo = !f.lineItemId
+
+  const save = async () => {
+    const e = {}
+    if (!f.projectId) e.projectId = 'Choose the project'
+    if (!f.role.trim()) e.role = 'Job title is required'
+    if (f.poId && !f.lineItemId) e.lineItemId = 'Choose the PO line, or set the PO back to "No PO yet"'
+    setErrors(e)
+    if (Object.keys(e).length) return
+    setSaving(true)
+    try {
+      const v = await api.post('/api/vacancies', {
+        projectId: Number(f.projectId), role: f.role.trim(), lineItemId: f.lineItemId ? Number(f.lineItemId) : null,
+        monthlyRate: f.monthlyRate === '' ? null : Number(f.monthlyRate), availableFrom: f.availableFrom || null,
+        positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget), notes: f.notes || null,
+      })
+      toast.success('Position opened', v.poMissing ? `${v.role} · ${v.projectName} · PO missing: you'll be reminded until a PO is assigned` : `${v.role} · PO ${v.poNumber} line ${v.lineNumber}`)
+      onClose(); onSaved?.(v); refresh()
+    } catch (err) { setErrors(err.fieldErrors || {}); toast.error('Could not open position', errorText(err)) } finally { setSaving(false) }
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} title="Open a position" width="max-w-2xl"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-primary" disabled={saving} onClick={save}><Plus className="h-4 w-4" />{saving ? 'Saving…' : 'Open position'}</button></>}>
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Project" required error={errors.projectId}>
+            <select className="input" value={f.projectId} onChange={(e) => setF((s) => ({ ...s, projectId: e.target.value, poId: '', lineItemId: '' }))}>
+              <option value="">Choose a project…</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Job title" required error={errors.role}>
+            <input className="input" value={f.role} maxLength={150} placeholder="e.g. Senior QA Engineer" onChange={(e) => set('role', e.target.value)} />
+          </Field>
+        </div>
+        <PoLinePicker pos={pos} projectId={f.projectId} poId={f.poId} lineId={f.lineItemId} allowNone errors={errors}
+          onPo={(v) => setF((s) => ({ ...s, poId: v, lineItemId: '' }))} onLine={pickLine} />
+        {noPo && (
+          <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>Without a PO the position is marked <b>PO missing</b>: it shows on the project and the Purchase orders page, and the bell reminds
+            you until a PO line is assigned. Nobody can be hired onto it before that.</span>
+          </p>
+        )}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Monthly rate" error={errors.monthlyRate} hint={noPo ? 'Optional until the PO arrives' : 'From the PO line; change if different'}>
+            <input type="number" min="0" step="0.01" className="input" value={f.monthlyRate} onChange={(e) => set('monthlyRate', e.target.value)} />
+          </Field>
+          <Field label="Position budget" error={errors.positionBudget} hint="Optional">
+            <input type="number" min="0" step="0.01" className="input" value={f.positionBudget} onChange={(e) => set('positionBudget', e.target.value)} />
+          </Field>
+          <Field label="Needed from" error={errors.availableFrom} hint="Optional">
+            <input type="date" className="input" value={f.availableFrom} onChange={(e) => set('availableFrom', e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Notes" error={errors.notes} hint="e.g. who asked for it, interview stage, expected PO date">
+          <textarea className="input" rows={2} maxLength={500} value={f.notes} onChange={(e) => set('notes', e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+/** Put a "PO missing" position on a PO line once the PO has arrived. */
+export function AssignPoModal({ vacancy, onClose, onSaved }) {
+  const toast = useToast()
+  const { refresh } = useSystem()
+  const open = !!vacancy
+  const { pos } = usePickData(open)
+  const [poId, setPoId] = useState('')
+  const [lineId, setLineId] = useState('')
+  const [rate, setRate] = useState('')
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  useEffect(() => { if (open) { setPoId(''); setLineId(''); setRate(vacancy.monthlyRate != null ? String(vacancy.monthlyRate) : ''); setErrors({}) } }, [open]) // eslint-disable-line
+  // only one PO on the project: pick it
+  const own = useMemo(() => (open && vacancy.projectId ? pos.filter((p) => onProject(p, vacancy.projectId)) : []), [pos, open]) // eslint-disable-line
+  useEffect(() => { if (own.length === 1 && !poId) setPoId(String(own[0].id)) }, [own]) // eslint-disable-line
+
+  const save = async () => {
+    if (!lineId) { setErrors({ lineItemId: 'Choose the PO line' }); return }
+    setSaving(true)
+    try {
+      const v = await api.put(`/api/vacancies/${vacancy.vacancyId ?? vacancy.id}/po`, { lineItemId: Number(lineId), monthlyRate: rate === '' ? null : Number(rate) })
+      toast.success('PO assigned', `${v.role} · PO ${v.poNumber} line ${v.lineNumber}. You can now hire onto it.`)
+      onClose(); onSaved?.(v); refresh()
+    } catch (err) { setErrors(err.fieldErrors || {}); toast.error('Could not assign PO', errorText(err)) } finally { setSaving(false) }
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} title="Assign a PO to this position" width="max-w-2xl"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-primary" disabled={saving} onClick={save}><Link2 className="h-4 w-4" />{saving ? 'Saving…' : 'Assign PO'}</button></>}>
+      {vacancy && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+            <p className="flex flex-wrap items-center gap-2 font-semibold">{vacancy.role} <PoMissingBadge /></p>
+            <p className="mt-0.5 text-xs text-slate-500">{vacancy.projectName} · vacancy #{vacancy.vacancyId ?? vacancy.id}{vacancy.availableFrom ? ` · needed from ${fmtDate(vacancy.availableFrom)}` : ''}</p>
+          </div>
+          {pos.length === 0
+            ? <p className="text-sm text-slate-500">There are no active POs yet. Create the PO on the Purchase orders page first.</p>
+            : <PoLinePicker pos={pos} projectId={vacancy.projectId} poId={poId} lineId={lineId} errors={errors}
+                onPo={(v) => { setPoId(v); setLineId('') }} onLine={(id, li) => { setLineId(id); if (li && (rate === '' || vacancy.monthlyRate == null)) setRate(String(li.monthlyRate)) }} />}
+          <Field label="Monthly rate" error={errors.monthlyRate} hint="Billed on this line from when someone fills the position">
+            <input type="number" min="0" step="0.01" className="input max-w-xs" value={rate} onChange={(e) => setRate(e.target.value)} />
+          </Field>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+/**
+ * Open positions of one project (or all projects) with "PO missing" ones first, and the actions for each.
+ * rows: VacancyDto list (status OPEN).
+ */
+export function OpenPositionsList({ rows, onAssign, compact }) {
+  const { can } = useAuth()
+  if (!rows.length) return <p className="text-sm text-slate-500">No open positions.</p>
+  const sorted = [...rows].sort((a, b) => Number(b.poMissing) - Number(a.poMissing))
+  return (
+    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+      {sorted.map((v) => (
+        <li key={v.id} className={`flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm ${v.poMissing ? 'bg-amber-50/50 dark:bg-amber-500/5' : ''}`}>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{v.role}</span>
+              {v.poMissing ? <PoMissingBadge /> : <span className="text-xs text-slate-500">PO <b>{v.poNumber}</b> · line {v.lineNumber}</span>}
+            </p>
+            <p className="text-xs text-slate-500">
+              #{v.id}{!compact && v.projectName ? ` · ${v.projectName}` : ''}{v.availableFrom ? ` · needed from ${fmtDate(v.availableFrom)}` : ''}
+              {v.monthlyRate != null ? ` · ${plainAmount(v.monthlyRate)}/mo` : ''}{v.vacatedByEmployeeId ? ` · replaces ${v.vacatedByEmployeeId}` : ''}
+            </p>
+            {v.notes && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.notes}</p>}
+          </div>
+          {v.poMissing
+            ? can.pos && <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => onAssign(v)}><Link2 className="h-3.5 w-3.5" />Assign PO</button>
+            : can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-secondary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Hire</Link>}
+        </li>
+      ))}
+    </ul>
+  )
+}

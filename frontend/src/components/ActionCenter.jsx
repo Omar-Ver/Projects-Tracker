@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard } from 'lucide-react'
+import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard, FileWarning, Link2 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money, plainAmount, fmtHc } from '../format'
 import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
+import { AssignPoModal, PoMissingBadge } from './Positions'
 
 const REASON = {
   PO_CLOSED: { label: 'PO closed', tone: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' },
@@ -34,11 +35,11 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
   const urgent = data ? data.closed + data.expired + (data.linesShort || 0) : 0
-  const total = data ? data.items.length + (data.lines?.length || 0) + (data.newIds?.length || 0) : 0
+  const total = data ? data.items.length + (data.lines?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) : 0
   return (
     <>
       <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
-        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID` : 'Nothing needs action'}>
+        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO` : 'Nothing needs action'}>
         <Bell size={16} />
         {total > 0 && (
           <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : 'bg-amber-500'}`}>
@@ -68,6 +69,8 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   const items = data?.items || []
   const lines = data?.lines || []
   const newIds = data?.newIds || []
+  const noPo = data?.noPo || []
+  const [assigning, setAssigning] = useState(null)
   const keepId = async (n) => {
     setBusy(true)
     try {
@@ -98,10 +101,10 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
 
   return (
     <>
-      <Modal open={open && !moving} onClose={onClose} width="max-w-4xl"
+      <Modal open={open && !moving && !assigning} onClose={onClose} width="max-w-4xl"
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Action needed'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 && noPo.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
@@ -130,6 +133,29 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                       <Link to={`/employees/${n.employeePk}?setId=1`} onClick={onClose} className="btn-primary px-3 py-1.5 text-xs">Set Employee ID</Link>
                       <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busy} onClick={() => keepId(n)}>Keep this ID</button>
                     </div>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {noPo.length > 0 && (
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-2 text-sm font-semibold"><FileWarning className="h-4 w-4 text-amber-500" />Positions waiting for a PO ({noPo.length})</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                These positions were opened before their PO arrived. Follow up with the client for the PO; once it is in the system,
+                <b> Assign PO</b> to put the position on its line. Nobody can be hired onto them until then.
+              </p>
+              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                {noPo.map((n) => (
+                  <li key={n.vacancyId} className="flex flex-wrap items-center gap-3 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">{n.role}</span><PoMissingBadge /></p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {n.projectName} · #{n.vacancyId} · opened {fmtDate(n.openedOn)} ({n.daysWaiting === 0 ? 'today' : `${n.daysWaiting} day${n.daysWaiting === 1 ? '' : 's'} waiting`})
+                        {n.availableFrom ? ` · needed from ${fmtDate(n.availableFrom)}` : ''}{n.notes ? ` · ${n.notes}` : ''}
+                      </p>
+                    </div>
+                    {can.pos && <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => setAssigning(n)}><Link2 className="h-3.5 w-3.5" />Assign PO</button>}
                   </li>
                 ))}
               </ul>
@@ -194,6 +220,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
           </div>
         )}
       </Modal>
+      <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
       <ReallocateModal open={!!moving} onClose={() => setMoving(null)} onSaved={refresh}
         emp={moving && { id: moving.employeePk, employeeId: moving.employeeId, fullName: moving.name }}
         current={moving && { poNumber: moving.poNumber, projectName: moving.projectName, lineNumber: moving.lineNumber,

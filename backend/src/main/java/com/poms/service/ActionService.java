@@ -42,8 +42,13 @@ public class ActionService {
     public record NewIdItem(Long employeePk, String employeeId, String name, String role, LocalDate hireDate,
                             String projectName, String poNumber) {}
 
+    /** An open position opened before its PO arrived: needs a PO line before anyone can be hired and billed on it. */
+    public record NoPoItem(Long vacancyId, String role, Long projectId, String projectName, LocalDate availableFrom,
+                           LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, String notes) {}
+
     public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
-                                int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds) {}
+                                int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds,
+                                List<NoPoItem> noPo) {}
 
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
@@ -137,7 +142,7 @@ public class ActionService {
                     li.getDescription(), a.getStartDate(), a.getMonthlyRate(), po.getCurrency()));
         }
         for (VacantPosition v : vacancies.findAllWithDetails()) {
-            if (v.getStatus() != VacancyStatus.OPEN) continue;
+            if (v.getStatus() != VacancyStatus.OPEN || !v.hasPo()) continue; // PO missing: listed in noPo
             PurchaseOrder po = v.getLineItem().getPurchaseOrder();
             if (poId != null && !po.getId().equals(poId)) continue;
             String reason = reason(po, today);
@@ -157,7 +162,22 @@ public class ActionService {
                 (int) items.stream().filter(i -> i.reason().equals("PO_ENDING_SOON")).count(), items,
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_CANT_COVER_NEXT_MONTH")).count(),
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_RUNNING_OUT")).count(), lines,
-                poId == null ? newIds(today) : List.of());
+                poId == null ? newIds(today) : List.of(),
+                poId == null ? noPo(today) : List.of());
+    }
+
+    /** Open positions still waiting for a PO, longest waiting first. */
+    private List<NoPoItem> noPo(LocalDate today) {
+        List<NoPoItem> out = new ArrayList<>();
+        for (VacantPosition v : vacancies.findAllWithDetails()) {
+            if (v.getStatus() != VacancyStatus.OPEN || v.hasPo()) continue;
+            Project p = v.effectiveProject();
+            LocalDate opened = v.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+            out.add(new NoPoItem(v.getId(), v.getRole(), p == null ? null : p.getId(), p == null ? null : p.getName(),
+                    v.getAvailableFrom(), opened, Math.max(0, ChronoUnit.DAYS.between(opened, today)), v.getMonthlyRate(), v.getNotes()));
+        }
+        out.sort(Comparator.comparing(NoPoItem::openedOn).thenComparing(NoPoItem::vacancyId));
+        return out;
     }
 
     private static String reason(PurchaseOrder po, LocalDate today) {

@@ -291,12 +291,17 @@ public class ExcelImportService {
         rows.removeIf(r -> r.kind == null);
         for (Row r : rows) {
             if ((r.kind == Kind.VACANT || r.kind == Kind.CANCELLED) && r.po == null) {
-                warnings.add(new ImportWarning(r.n, "Vacancy \"" + Objects.requireNonNullElse(r.title, "?") + "\" (" + Objects.requireNonNullElse(r.project, "no project")
-                        + ") has no PO / line - not imported. Add it once the PO exists."));
-                skipped++;
+                if (r.project == null) {
+                    warnings.add(new ImportWarning(r.n, "Vacancy \"" + Objects.requireNonNullElse(r.title, "?")
+                            + "\" has no project and no PO / line - not imported."));
+                    skipped++;
+                } else if (r.kind == Kind.VACANT) {
+                    warnings.add(new ImportWarning(r.n, "Vacancy \"" + Objects.requireNonNullElse(r.title, "?") + "\" (" + r.project
+                            + ") has no PO / line - imported as \"PO missing\"; assign its PO once it arrives."));
+                }
             }
         }
-        rows.removeIf(r -> (r.kind == Kind.VACANT || r.kind == Kind.CANCELLED) && r.po == null);
+        rows.removeIf(r -> (r.kind == Kind.VACANT || r.kind == Kind.CANCELLED) && r.po == null && r.project == null);
         byLine.values().forEach(l -> l.removeIf(r -> !rows.contains(r)));
         byPo.values().forEach(l -> l.removeIf(r -> !rows.contains(r)));
 
@@ -480,11 +485,12 @@ public class ExcelImportService {
                         .filter(o -> nameMatches(o, needle)).findFirst().orElse(null);
             }
             Employee vacatedBy = leaver == null ? null : saved.get(leaver);
-            VacantPosition v = new VacantPosition(li, r.price != null ? r.price : li.getMonthlyRate(),
-                    trim(Objects.requireNonNullElse(r.title, li.getDescription()), 255), vacatedBy,
+            // no PO in the sheet: the position is kept on its project as "PO missing"
+            VacantPosition v = new VacantPosition(li, r.price != null ? r.price : li == null ? null : li.getMonthlyRate(),
+                    trim(Objects.requireNonNullElse(r.title, li == null ? "Open position" : li.getDescription()), 255), vacatedBy,
                     vacatedBy != null && vacatedBy.getLastWorkingDay() != null ? vacatedBy.getLastWorkingDay().plusDays(1) : null);
             v.setPositionBudget(r.budget);
-            if (r.project != null && !r.project.equalsIgnoreCase(poProject.get(r.po))) v.setProject(projectByName.get(r.project));
+            if (li == null || (r.project != null && !r.project.equalsIgnoreCase(poProject.get(r.po)))) v.setProject(projectByName.get(r.project));
             boolean candidate = r.hr != null || r.email != null || r.phone != null;
             v.setNotes(trim(join(" · ",
                     r.status != null && !r.status.equalsIgnoreCase("vacant") ? r.status : null,

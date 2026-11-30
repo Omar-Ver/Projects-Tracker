@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { FileStack, Plus, Search, FilterX } from 'lucide-react'
+import { FileStack, Plus, Search, FilterX, Briefcase } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
 import { Empty, PageHeader, Spinner, Tabs, useDebounced } from '../components/ui'
 import { NewPoModal, PoCard } from '../components/po'
+import { AssignPoModal, OpenPositionsList, PoMissingBadge, PositionModal } from '../components/Positions'
 
 export default function PurchaseOrders() {
   const { version, refresh } = useSystem()
@@ -26,9 +27,14 @@ export default function PurchaseOrders() {
   useEffect(() => {
     api.get('/api/dashboard' + qs({ q: dq, project, spoc })).then(setData).catch((e) => toast.error('Could not load POs', e.message))
   }, [dq, project, spoc, version]) // eslint-disable-line
+  const [waiting, setWaiting] = useState([]) // open positions with no PO yet
+  const [newPosition, setNewPosition] = useState(false)
+  const [assigning, setAssigning] = useState(null)
   useEffect(() => {
-    Promise.all([api.get('/api/projects'), api.get('/api/purchase-orders')]).then(([p, o]) => { setProjects(p); setFullPos(o) }).catch(() => {})
+    Promise.all([api.get('/api/projects'), api.get('/api/purchase-orders'), api.get('/api/vacancies?status=OPEN')])
+      .then(([p, o, v]) => { setProjects(p); setFullPos(o); setWaiting(v.filter((x) => x.poMissing)) }).catch(() => {})
   }, [version])
+  const waitingShown = project ? waiting.filter((v) => v.projectName === project) : waiting
 
   const list = useMemo(() => (data?.purchaseOrders || []).filter((p) => status === 'ALL' || p.status === status), [data, status])
   const count = (s) => (data?.purchaseOrders || []).filter((p) => s === 'ALL' || p.status === s).length
@@ -36,7 +42,20 @@ export default function PurchaseOrders() {
   return (
     <div>
       <PageHeader title="Purchase Orders" subtitle="POs, their line items (billable slots), assigned staff and open vacancies"
-        actions={can.pos && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New PO</button>} />
+        actions={can.pos && <>
+          <button className="btn-secondary" onClick={() => setNewPosition(true)}><Briefcase className="h-4 w-4" />Open position</button>
+          <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New PO</button>
+        </>} />
+
+      {waitingShown.length > 0 && (
+        <div className="card mb-5 border-amber-300 p-4 dark:border-amber-500/40">
+          <h2 className="mb-1 flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <PoMissingBadge />Positions waiting for a PO ({waitingShown.length})
+          </h2>
+          <p className="mb-3 text-xs text-slate-500">Opened before their PO arrived. When the PO comes in, create it here, then <b>Assign PO</b> to put the position on its line so you can hire and bill on it.</p>
+          <OpenPositionsList rows={waitingShown} onAssign={setAssigning} />
+        </div>
+      )}
 
       <div className="card mb-5 flex flex-col gap-3 p-4 md:flex-row md:items-center">
         <div className="relative flex-1">
@@ -72,6 +91,8 @@ export default function PurchaseOrders() {
         {data && list.length === 0 && <div className="card"><Empty icon={FileStack} title="No purchase orders found">{can.pos ? 'Create a PO, or change the filters.' : 'Change the filters.'}</Empty></div>}
       </div>
 
+      <PositionModal open={newPosition} onClose={() => setNewPosition(false)} />
+      <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
       <NewPoModal open={creating} onClose={() => setCreating(false)} projects={projects} onCreated={refresh} />
     </div>
   )

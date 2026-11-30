@@ -81,6 +81,22 @@ public final class PoDtos {
     public record AssignmentStartRequest(@NotNull(message = "Start date is required") LocalDate startDate) {}
 
     /** Change an open vacancy's monthly rate (what the replacement will be billed). */
+    /**
+     * Open a vacant position on a project. lineItemId is optional: leave it out when the PO hasn't arrived yet and
+     * the position is marked "PO missing" until one is assigned. monthlyRate defaults to the line's rate.
+     */
+    public record VacancyCreateRequest(
+            @NotNull(message = "Choose the project") Long projectId,
+            @NotBlank(message = "Job title is required") @Size(max = 150) String role,
+            Long lineItemId,
+            @PositiveOrZero BigDecimal monthlyRate,
+            LocalDate availableFrom,
+            @PositiveOrZero BigDecimal positionBudget,
+            @Size(max = 500) String notes) {}
+
+    /** Put a "PO missing" position on a PO line once the PO arrives. monthlyRate defaults to the line's rate. */
+    public record VacancyPoRequest(@NotNull(message = "Choose the PO line") Long lineItemId, @PositiveOrZero BigDecimal monthlyRate) {}
+
     public record VacancyRateRequest(@NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate) {}
 
     public record StatusRequest(@NotBlank String status) {}

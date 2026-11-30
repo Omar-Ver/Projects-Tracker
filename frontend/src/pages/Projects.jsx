@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { FolderKanban, Plus, Search, Pencil, Trash2, History as HistoryIcon, ArrowRight } from 'lucide-react'
+import { FolderKanban, Plus, Search, Pencil, Trash2, History as HistoryIcon, ArrowRight, Briefcase } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, Spinner, StatusBadge } from '../components/ui'
 import { ProjectModal } from '../components/po'
 import HistoryTimeline from '../components/History'
+import { AssignPoModal, OpenPositionsList, PoMissingBadge, PositionModal } from '../components/Positions'
 
 export default function Projects() {
   const { version, refresh } = useSystem()
@@ -21,10 +22,14 @@ export default function Projects() {
   const [deleting, setDeleting] = useState(null)
   const [viewing, setViewing] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [openPos, setOpenPos] = useState([]) // open vacancies, incl. ones waiting for a PO
+  const [newPosition, setNewPosition] = useState(null) // '' = any project, or a project id
+  const [assigning, setAssigning] = useState(null)
 
   useEffect(() => {
-    Promise.all([api.get('/api/projects'), api.get('/api/dashboard'), api.get('/api/purchase-orders')])
-      .then(([p, d, o]) => {
+    Promise.all([api.get('/api/projects'), api.get('/api/dashboard'), api.get('/api/purchase-orders'), api.get('/api/vacancies?status=OPEN')])
+      .then(([p, d, o, v]) => {
+        setOpenPos(v)
         setProjects(p)
         setMetrics(Object.fromEntries(d.projects.map((r) => [r.projectId, r.metrics])))
         setPos(o)
@@ -42,6 +47,9 @@ export default function Projects() {
     return cs.length === 1 ? cs[0] : undefined
   }
 
+  const positionsOf = (id) => openPos.filter((v) => v.projectId === id)
+  const missingPo = (id) => positionsOf(id).filter((v) => v.poMissing).length
+
   const remove = async () => {
     setBusy(true)
     try {
@@ -56,7 +64,10 @@ export default function Projects() {
   return (
     <div>
       <PageHeader title="Projects" subtitle="Client projects and the purchase orders that fund them"
-        actions={can.projects && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New project</button>} />
+        actions={<>
+          {can.pos && <button className="btn-secondary" onClick={() => setNewPosition('')}><Briefcase className="h-4 w-4" />Open position</button>}
+          {can.projects && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New project</button>}
+        </>} />
 
       <div className="card overflow-hidden">
         <div className="border-b border-slate-200 p-4 dark:border-slate-800">
@@ -82,7 +93,10 @@ export default function Projects() {
                     <td className="td text-right tabular-nums">{m ? money(m.totalValue, cur) : '—'}</td>
                     <td className="td">{m ? <><ProgressBar value={m.utilizationPct} /><span className="text-xs text-slate-500">{money(m.utilized, cur)} · {m.utilizationPct}%</span></> : '—'}</td>
                     <td className="td text-center">{m?.activeEmployees ?? 0}</td>
-                    <td className="td text-center">{m?.openVacancies ?? 0}</td>
+                    <td className="td text-center">
+                      {(m?.openVacancies ?? 0) + missingPo(p.id)}
+                      {missingPo(p.id) > 0 && <p className="mt-1"><PoMissingBadge /> <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">×{missingPo(p.id)}</span></p>}
+                    </td>
                     <td className="td">
                       <div className="flex justify-end gap-0.5">
                         <IconButton icon={HistoryIcon} label="Change history" onClick={() => setViewing(p)} />
@@ -133,6 +147,13 @@ export default function Projects() {
               )}
             </section>
             <section>
+              <div className="mb-2 flex items-center gap-2">
+                <h3 className="text-sm font-semibold">Open positions ({positionsOf(viewing.id).length})</h3>
+                {can.pos && <button className="btn-secondary ml-auto px-2.5 py-1.5 text-xs" onClick={() => setNewPosition(viewing.id)}><Plus className="h-3.5 w-3.5" />Open position</button>}
+              </div>
+              <OpenPositionsList rows={positionsOf(viewing.id)} onAssign={setAssigning} compact />
+            </section>
+            <section>
               <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold"><HistoryIcon className="h-4 w-4 text-indigo-500" />Change history</h3>
               <HistoryTimeline type="Project" id={viewing.id} compact />
             </section>
@@ -140,6 +161,8 @@ export default function Projects() {
         )}
       </Modal>
 
+      <PositionModal open={newPosition !== null} projectId={newPosition || undefined} onClose={() => setNewPosition(null)} />
+      <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
       <ProjectModal open={creating} onClose={() => setCreating(false)} onSaved={refresh} />
       <ProjectModal open={!!editing} project={editing} onClose={() => setEditing(null)} onSaved={() => { refresh(); setViewing(null) }} />
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} busy={busy} title="Delete project?" confirmLabel="Delete project" requireText={deleting?.name}>

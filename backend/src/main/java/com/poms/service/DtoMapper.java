@@ -20,15 +20,18 @@ public final class DtoMapper {
     public static VacancyDto vacancy(VacantPosition v) {
         if (v == null) return null;
         PoLineItem li = v.getLineItem();
-        PurchaseOrder po = li.getPurchaseOrder();
+        PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
         Employee from = v.getVacatedBy();
         Employee by = v.getFilledBy();
-        return new VacancyDto(v.getId(), v.getStatus().name(), v.getRole(), v.getMonthlyRate(), li.getId(),
-                po.getPoNumber(), v.effectiveProject().getName(), li.getLineNumber(), li.getDescription(),
+        Project p = v.effectiveProject();
+        return new VacancyDto(v.getId(), v.getStatus().name(), v.getRole(), v.getMonthlyRate(), li == null ? null : li.getId(),
+                po == null ? null : po.getPoNumber(), p == null ? null : p.getName(), li == null ? null : li.getLineNumber(),
+                li == null ? null : li.getDescription(),
                 from == null ? null : from.getEmployeeId(), from == null ? null : from.getFullName(),
                 v.getAvailableFrom(),
-                by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(), po.getCurrency(),
-                v.getPositionBudget(), v.getNotes(), v.effectiveProject().getId());
+                by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(),
+                po == null ? null : po.getCurrency(),
+                v.getPositionBudget(), v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt());
     }
 
     public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) {

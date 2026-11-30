@@ -129,6 +129,8 @@ public class EmployeeService {
                     Map.of("allocation", "Selected vacant position does not exist.")));
             if (vacancy.getStatus() != VacancyStatus.OPEN)
                 throw ApiException.rule("Vacancy is no longer open.", Map.of("allocation", "This vacant position has already been " + vacancy.getStatus().name().toLowerCase() + "."));
+            if (!vacancy.hasPo())
+                throw ApiException.rule("This position has no PO yet.", Map.of("allocation", "Assign a PO line to vacancy #" + vacancy.getId() + " first (Projects or Purchase orders)."));
             lineItem = vacancy.getLineItem();
             rate = vacancy.getMonthlyRate();
         } else if (req.lineItemId() != null) {
@@ -396,6 +398,8 @@ public class EmployeeService {
                     Map.of("lineItemId", "Selected vacant position does not exist.")));
             if (vacancy.getStatus() != VacancyStatus.OPEN)
                 throw ApiException.rule("Vacancy is no longer open.", Map.of("lineItemId", "This vacant position is " + vacancy.getStatus().name().toLowerCase() + "."));
+            if (!vacancy.hasPo())
+                throw ApiException.rule("This position has no PO yet.", Map.of("lineItemId", "Assign a PO line to vacancy #" + vacancy.getId() + " first."));
             target = vacancy.getLineItem();
             rate = vacancy.getMonthlyRate();
         } else if (req.lineItemId() != null) {
@@ -481,8 +485,12 @@ public class EmployeeService {
         if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only open vacancies can be cancelled.");
         v.setStatus(VacancyStatus.CANCELLED);
         if (v.getVacatedBy() != null) v.getVacatedBy().setReplacementRequested(false);
-        audit.record("VACANCY_CANCELLED", "PurchaseOrder", v.getLineItem().getPurchaseOrder().getId(), "vacancy #" + v.getId(), v.getLineItem().getPurchaseOrder().getPoNumber()
-                + " / line " + v.getLineItem().getLineNumber());
+        if (v.hasPo())
+            audit.record("VACANCY_CANCELLED", "PurchaseOrder", v.getLineItem().getPurchaseOrder().getId(), "vacancy #" + v.getId(), v.getLineItem().getPurchaseOrder().getPoNumber()
+                    + " / line " + v.getLineItem().getLineNumber());
+        else
+            audit.record("VACANCY_CANCELLED", "Project", v.getProject() == null ? null : v.getProject().getId(), "vacancy #" + v.getId(),
+                    (v.getProject() == null ? "" : v.getProject().getName() + " / ") + v.getRole() + " (no PO)");
         return DtoMapper.vacancy(v);
     }
 

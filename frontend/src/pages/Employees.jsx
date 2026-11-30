@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp } from 'lucide-react'
+import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp, Link2, Plus } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
@@ -8,6 +8,7 @@ import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced } from '../
 import ReallocateModal from '../components/ReallocateModal'
 import AnnualIncreaseModal from '../components/AnnualIncrease'
 import Renewals from '../components/Renewals'
+import { AssignPoModal, PoMissingBadge, PositionModal } from '../components/Positions'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -181,6 +182,8 @@ function VacancyTable() {
   const [project, setProject] = useState('')
   const dq = useDebounced(q, 200)
   const [rows, setRows] = useState(null)
+  const [assigning, setAssigning] = useState(null)
+  const [opening, setOpening] = useState(false)
 
   useEffect(() => {
     api.get('/api/vacancies' + qs({ status })).then(setRows).catch(() => setRows([]))
@@ -197,10 +200,11 @@ function VacancyTable() {
   }, [rows, dq, project])
 
   const cancel = async (v) => {
-    if (!window.confirm(`Cancel vacancy #${v.id} on ${v.poNumber} line ${v.lineNumber}? The slot will be released.`)) return
+    const where = v.poMissing ? `${v.projectName} (no PO yet)` : `${v.poNumber} line ${v.lineNumber}`
+    if (!window.confirm(`Cancel vacancy #${v.id} on ${where}?${v.poMissing ? '' : ' The slot will be released.'}`)) return
     try {
       await api.post(`/api/vacancies/${v.id}/cancel`)
-      toast.success('Vacancy cancelled', `#${v.id} on ${v.poNumber}`)
+      toast.success('Vacancy cancelled', `#${v.id} on ${where}`)
       refresh()
     } catch (e) { toast.error('Could not cancel', e.message) }
   }
@@ -215,6 +219,7 @@ function VacancyTable() {
         <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
         </select>
+        {can.pos && <button className="btn-secondary shrink-0" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
         <div className="flex gap-1.5">
           {['OPEN', 'FILLED', 'CANCELLED', ''].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
@@ -241,8 +246,12 @@ function VacancyTable() {
                   <p className="break-words font-semibold">{v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
                   {v.notes && <p className="break-words text-xs text-slate-500">{v.notes}</p>}
                 </td>
-                <td className="px-4 py-3 text-sm"><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.projectName} · {v.lineDescription}</p></td>
-                <td className="px-4 py-3 text-right text-sm tabular-nums">{money(v.monthlyRate, v.currency)}{v.positionBudget != null && <p className="text-xs text-slate-500">{money(v.positionBudget, v.currency)}</p>}</td>
+                <td className="px-4 py-3 text-sm">
+                  {v.poMissing
+                    ? <><PoMissingBadge /><p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">{v.projectName}</p></>
+                    : <><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.projectName} · {v.lineDescription}</p></>}
+                </td>
+                <td className="px-4 py-3 text-right text-sm tabular-nums">{v.monthlyRate != null ? money(v.monthlyRate, v.currency) : '—'}{v.positionBudget != null && <p className="text-xs text-slate-500">{money(v.positionBudget, v.currency)}</p>}</td>
                 <td className="hidden px-4 py-3 text-sm md:table-cell">
                   {v.vacatedByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Replacing</span> {v.vacatedByName} <span className="font-mono text-slate-400">{v.vacatedByEmployeeId}</span></p>}
                   {v.availableFrom && <p className="text-xs text-slate-500">from {fmtDate(v.availableFrom)}</p>}
@@ -253,7 +262,9 @@ function VacancyTable() {
                   <StatusBadge status={v.status} />
                   {v.status === 'OPEN' && (can.employees || can.pos) && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
+                      {v.poMissing
+                        ? can.pos && <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
+                        : can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
                       {can.pos && <button onClick={() => cancel(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
                     </div>
                   )}
@@ -263,8 +274,10 @@ function VacancyTable() {
           </tbody>
         </table>
         {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
-        {rows && shown.length === 0 && <Empty icon={Briefcase} title={rows.length ? "No matching vacancies" : "No vacancies"}>{rows.length ? "Change the search, project or status filter." : "Vacancies are created when a departing employee needs a replacement."}</Empty>}
+        {rows && shown.length === 0 && <Empty icon={Briefcase} title={rows.length ? "No matching vacancies" : "No vacancies"}>{rows.length ? "Change the search, project or status filter." : "Vacancies are created when a departing employee needs a replacement, or with Open position."}</Empty>}
       </div>
+      <PositionModal open={opening} onClose={() => setOpening(false)} />
+      <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
     </div>
   )
 }

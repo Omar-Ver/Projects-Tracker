@@ -108,6 +108,19 @@ public class PurchaseOrderController {
         return service.changeAssignmentStart(id, assignmentId, req.startDate());
     }
 
+    @PostMapping("/vacancies")
+    @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    @Operation(summary = "Open a vacant position on a project; the PO line is optional (PO not received yet)")
+    public com.poms.web.dto.EmployeeDtos.VacancyDto createVacancy(@Valid @RequestBody VacancyCreateRequest req) {
+        return service.createVacancy(req);
+    }
+
+    @PutMapping("/vacancies/{id}/po")
+    @Operation(summary = "Put a position that is missing its PO on a PO line")
+    public com.poms.web.dto.EmployeeDtos.VacancyDto assignVacancyPo(@PathVariable Long id, @Valid @RequestBody VacancyPoRequest req) {
+        return service.assignVacancyPo(id, req);
+    }
+
     @PutMapping("/purchase-orders/{id}/vacancies/{vacancyId}/rate")
     public PurchaseOrderDto vacancyRate(@PathVariable Long id, @PathVariable Long vacancyId, @Valid @RequestBody VacancyRateRequest req) {
         return service.changeVacancyRate(id, vacancyId, req);

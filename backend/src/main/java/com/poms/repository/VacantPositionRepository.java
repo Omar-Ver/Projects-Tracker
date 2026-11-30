@@ -19,7 +19,7 @@ public interface VacantPositionRepository extends JpaRepository<VacantPosition, 
     List<VacantPosition> findByLineItemId(Long lineItemId);
     List<VacantPosition> findByLineItemPurchaseOrderId(Long purchaseOrderId);
 
-    @EntityGraph(attributePaths = {"lineItem", "lineItem.purchaseOrder", "lineItem.purchaseOrder.project", "vacatedBy", "filledBy"})
+    @EntityGraph(attributePaths = {"lineItem", "lineItem.purchaseOrder", "lineItem.purchaseOrder.project", "vacatedBy", "filledBy", "project"})
     @Query("select v from VacantPosition v order by v.createdAt desc")
     List<VacantPosition> findAllWithDetails();
 }

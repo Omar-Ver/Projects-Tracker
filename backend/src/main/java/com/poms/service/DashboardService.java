@@ -56,7 +56,7 @@ public class DashboardService {
         Map<Long, List<PoAssignment>> byLine = assignments.findAllWithDetails().stream()
                 .collect(Collectors.groupingBy(a -> a.getLineItem().getId()));
         Map<Long, List<VacantPosition>> openByLine = vacancies.findAllWithDetails().stream()
-                .filter(v -> v.getStatus() == VacancyStatus.OPEN)
+                .filter(v -> v.getStatus() == VacancyStatus.OPEN && v.hasPo())
                 .collect(Collectors.groupingBy(v -> v.getLineItem().getId()));
         Map<Long, PurchaseOrderService.SlotUsage> usage = poService.slotUsage();
 

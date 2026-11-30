@@ -129,7 +129,7 @@ class ExcelImportIntegrationTest {
         assertThat(c.get("upcoming").asInt()).isEqualTo(1);
         assertThat(c.get("resigning").asInt()).isEqualTo(1);
         assertThat(c.get("resigned").asInt()).isEqualTo(1);
-        assertThat(c.get("vacant").asInt()).isEqualTo(2);
+        assertThat(c.get("vacant").asInt()).isEqualTo(3); // incl. Gamma's Analyst, kept as "PO missing"
         String warnings = preview.get("warnings").toString();
         assertThat(warnings).contains("Zombie").contains("Test Person Two has status").contains("but a last working day of 2025-08-11 (already passed)").contains("has no PO / line").contains("NEW-R6").contains("Phone 01011111111 is used by another employee");
         assertThat(fetch("/api/employees").size()).isEqualTo(before);
@@ -140,6 +140,15 @@ class ExcelImportIntegrationTest {
         JsonNode done = upload(Map.of("mode", "replace", "confirm", "REPLACE", "poEndDate", TODAY.plusYears(1).toString()), 200);
         assertThat(done.get("applied").asBoolean()).isTrue();
         assertThat(fetch("/api/employees").size()).isEqualTo(6);
+
+        // a vacancy without a PO in the sheet is kept on its project, marked "PO missing" and listed for action
+        JsonNode gamma = null;
+        for (JsonNode v : fetch("/api/vacancies?status=OPEN")) if ("Gamma".equals(v.get("projectName").asText())) gamma = v;
+        assertThat(gamma).isNotNull();
+        assertThat(gamma.get("poMissing").asBoolean()).isTrue();
+        assertThat(gamma.get("poNumber").isNull()).isTrue();
+        assertThat(gamma.get("role").asText()).isEqualTo("Analyst");
+        assertThat(fetch("/api/actions").get("noPo").toString()).contains("Analyst").contains("Gamma");
 
         // searching by a number must work although some imported people have no phone (5004 has none)
         JsonNode found = fetch("/api/employees?q=5001");
@@ -166,7 +175,7 @@ class ExcelImportIntegrationTest {
         assertThat(alpha2Invoice).contains("\"sharedProjectNames\":[\"Alpha 2\"]");
 
         JsonNode open = fetch("/api/vacancies?status=OPEN");
-        assertThat(open.size()).isEqualTo(2);
+        assertThat(open.size()).isEqualTo(3); // 2 on POs + Gamma's "PO missing" one
         JsonNode replacement = null;
         for (JsonNode v : open) if ("9000001".equals(v.get("poNumber").asText())) replacement = v;
         assertThat(replacement).isNotNull();
@@ -188,7 +197,7 @@ class ExcelImportIntegrationTest {
         JsonNode history = fetch("/api/history?type=Employee&id=" + moverPk);
         assertThat(history.toString()).contains("project Beta → Alpha").contains("Client request");
         JsonNode openAfter = fetch("/api/vacancies?status=OPEN");
-        assertThat(openAfter.size()).isEqualTo(2); // the Alpha one is filled, a backfill opened on 9000002 line 1
+        assertThat(openAfter.size()).isEqualTo(3); // the Alpha one is filled, a backfill opened on 9000002 line 1, Gamma's still waits for a PO
         assertThat(openAfter.toString()).contains("Backfill after re-allocation of 5005");
 
         // ---- an imported temporary ID can be replaced by the real HR code

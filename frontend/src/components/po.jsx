@@ -9,6 +9,7 @@ import { money, fmtDate, defaultCurrency, plainAmount, fmtHc, lineUnits, lineBud
 import { ConfirmDialog, Field, IconButton, Modal, ProgressBar, StatusBadge, Toggle } from './ui'
 import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
+import { PositionModal } from './Positions'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
@@ -22,6 +23,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [actionsOpen, setActionsOpen] = useState(false)
   const [budgetLine, setBudgetLine] = useState(null) // line id whose position budget is being set
   const [budgetAll, setBudgetAll] = useState(false)
+  const [positionLine, setPositionLine] = useState(null) // line id to open a position on
   const needBudget = po.lineItems.filter((li) => li.positionBudget == null)
   const [openLines, setOpenLines] = useState(() => new Set()) // lines showing "Who used this line"
   const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
@@ -208,6 +210,12 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         </Link>
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}
+                      {can.pos && !closed && li.availableSlots > 0 && fullPo && (
+                        <button type="button" onClick={() => setPositionLine(li.lineItemId)} title="Open a vacant position on this line's free slot"
+                          className="inline-flex items-center gap-0.5 rounded-lg border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 hover:border-sky-400 hover:text-sky-700 dark:border-slate-600 dark:hover:text-sky-300">
+                          <Plus className="h-3 w-3" />Position
+                        </button>
+                      )}
                     </div>
                     {(li.users?.length > 0 || li.vacancies.length > 0) && (
                       <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
@@ -257,6 +265,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           </>)}
       </ConfirmDialog>
       {budgetLine && <PositionBudgetsModal po={po} onlyLineId={budgetLine} onClose={() => setBudgetLine(null)} onSaved={onChanged} />}
+      {fullPo && <PositionModal open={!!positionLine} onClose={() => setPositionLine(null)} onSaved={onChanged}
+        projectId={fullPo.projectId} poId={fullPo.id} lineItemId={positionLine} />}
       {budgetAll && <PositionBudgetsModal po={po} onClose={() => setBudgetAll(false)} onSaved={onChanged} />}
       {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} poId={po.poId} poNumber={po.poNumber} />}
     </div>

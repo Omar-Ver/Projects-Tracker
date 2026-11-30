@@ -90,7 +90,9 @@ public final class EmployeeDtos {
                              String poNumber, String projectName, String lineNumber, String lineDescription,
                              String vacatedByEmployeeId, String vacatedByName, LocalDate availableFrom,
                              String filledByEmployeeId, String filledByName, LocalDate filledAt, String currency,
-                             BigDecimal positionBudget, String notes, Long projectId) {}
+                             BigDecimal positionBudget, String notes, Long projectId,
+                             /* opened before its PO arrived: no PO line yet */
+                             boolean poMissing, java.time.Instant createdAt) {}
 
     public record EmployeeDetail(Long id, String employeeId, String fullName, String email, String phone, String role,
                                  LocalDate hireDate, LocalDate lastWorkingDay, String status, BigDecimal monthlySalary,

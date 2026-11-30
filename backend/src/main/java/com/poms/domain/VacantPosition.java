@@ -5,16 +5,20 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** An open slot on a PO line item, created when a departing employee needs a replacement. */
+/**
+ * An open slot on a PO line item, created when a departing employee needs a replacement, or opened by hand.
+ * A position opened before its PO arrives has no line item yet ("PO missing"): it belongs to its project only
+ * until a PO line is assigned.
+ */
 @Entity
 @Table(name = "vacant_positions")
 public class VacantPosition {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "line_item_id")
     private PoLineItem lineItem;
-    @Column(nullable = false, precision = 14, scale = 2)
+    @Column(precision = 14, scale = 2)
     private BigDecimal monthlyRate;
     @Column(name = "job_role", nullable = false)
     private String role;
@@ -44,7 +48,14 @@ public class VacantPosition {
     public String getNotes() { return notes; }
     public Project getProject() { return project; }
     public void setProject(Project project) { this.project = project; }
-    public Project effectiveProject() { return project != null ? project : lineItem.getPurchaseOrder().getProject(); }
+    public Project effectiveProject() {
+        if (project != null) return project;
+        return lineItem == null ? null : lineItem.getPurchaseOrder().getProject();
+    }
+    /** False while the position is waiting for its PO. */
+    public boolean hasPo() { return lineItem != null; }
+    /** Puts the position on a PO line (when its PO arrives). */
+    public void setLineItem(PoLineItem lineItem) { this.lineItem = lineItem; }
     public void setNotes(String v) { this.notes = v; }
 
     protected VacantPosition() {}
