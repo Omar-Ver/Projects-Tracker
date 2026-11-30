@@ -79,3 +79,24 @@ export function lineUnits(headcount, months) {
 export function lineBudgetOf(rate, headcount, months) {
   return Number(rate || 0) * lineUnits(headcount, months)
 }
+
+/**
+ * Contract end from the hire date (same rule as the server): one-year terms renewed yearly, so the end of the
+ * term in progress today (joined 1 Feb 2025 -> 31 Jan 2026, then 31 Jan 2027 …). A 29 Feb hire ends on 28 Feb.
+ */
+export function contractEndFromHire(hireIso, todayIsoStr) {
+  if (!hireIso) return ''
+  const [y, m, d] = hireIso.split('-').map(Number)
+  const leap = (yr) => (yr % 4 === 0 && yr % 100 !== 0) || yr % 400 === 0
+  const termEnd = (n) => {
+    let ay = y + n, am = m, ad = d
+    if (m === 2 && d === 29 && !leap(ay)) { am = 3; ad = 1 }
+    const dt = new Date(Date.UTC(ay, am - 1, ad))
+    dt.setUTCDate(dt.getUTCDate() - 1)
+    return dt.toISOString().slice(0, 10)
+  }
+  const today = todayIsoStr || hireIso
+  let n = 1, end = termEnd(1)
+  while (end < today && n < 100) end = termEnd(++n)
+  return end
+}

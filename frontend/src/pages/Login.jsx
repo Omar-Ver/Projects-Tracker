@@ -60,29 +60,29 @@ export default function Login() {
                   : <span className="relative grid h-24 w-24 place-items-center rounded-2xl border border-cyan-300/30 bg-gradient-to-br from-cyan-400/20 to-blue-500/10 text-4xl font-black text-cyan-200">{name.charAt(0)}</span>}
               </div>
               <h1 className="mt-6 text-[26px] font-semibold tracking-tight text-white">{name}</h1>
-              <p className="mt-2 whitespace-nowrap font-mono text-[9px] uppercase tracking-[0.28em] text-cyan-300/70 sm:text-[10px] sm:tracking-[0.32em]">Precision · Intelligence · Engineering</p>
+              <p className="mt-2 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.28em] text-cyan-300/70 sm:text-xs sm:tracking-[0.32em]">Precision · Intelligence · Engineering</p>
             </div>
 
             <form onSubmit={submit} className="mt-8 space-y-5" noValidate>
               {expired && !error && (
-                <p className="login-item flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-3.5 py-3 text-[12px] text-amber-200" style={{ animationDelay: '0.35s' }}>
+                <p className="login-item flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/10 px-3.5 py-3 text-sm text-amber-200" style={{ animationDelay: '0.35s' }}>
                   <Clock size={15} className="shrink-0" />Your session ended. Please sign in again.
                 </p>
               )}
               {error && (
-                <p className="flex items-start gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3.5 py-3 text-[12px] text-rose-200" role="alert">
+                <p className="flex items-start gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3.5 py-3 text-sm text-rose-200" role="alert">
                   <AlertCircle size={15} className="mt-px shrink-0" />{error}
                 </p>
               )}
 
               <div className="login-item" style={{ animationDelay: '0.4s' }}>
-                <label htmlFor="login-user" className="mb-2 block font-mono text-[10px] uppercase tracking-[0.28em] text-slate-400">Username or email</label>
+                <label htmlFor="login-user" className="mb-2 block font-mono text-xs uppercase tracking-[0.28em] text-slate-400">Username or email</label>
                 <input id="login-user" ref={userInput} className={FIELD} autoComplete="username" placeholder="you@company.com"
                   value={username} onChange={(e) => setUsername(e.target.value)} />
               </div>
 
               <div className="login-item" style={{ animationDelay: '0.5s' }}>
-                <label htmlFor="login-pass" className="mb-2 block font-mono text-[10px] uppercase tracking-[0.28em] text-slate-400">Password</label>
+                <label htmlFor="login-pass" className="mb-2 block font-mono text-xs uppercase tracking-[0.28em] text-slate-400">Password</label>
                 <div className="relative">
                   <input id="login-pass" className={`${FIELD} pr-12`} type={showPw ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••"
                     value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -100,16 +100,16 @@ export default function Login() {
                   <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 skew-x-[-18deg] bg-white/30 opacity-0 transition-all duration-700 group-hover:left-[120%] group-hover:opacity-100 group-disabled:hidden" />
                   {busy ? <Spinner className="h-4 w-4" /> : <LogIn size={16} />}Sign in
                 </button>
-                <p className="mt-4 text-center text-[11px] text-slate-500">Forgot your password? Ask an administrator to reset it.</p>
+                <p className="mt-4 text-center text-[13px] text-slate-500">Forgot your password? Ask an administrator to reset it.</p>
               </div>
             </form>
 
             {demo.length > 0 && (
               <div className="login-item mt-6" style={{ animationDelay: '0.7s' }}>
-                <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.3em] text-slate-600">
+                <div className="flex items-center gap-3 font-mono text-xs uppercase tracking-[0.3em] text-slate-600">
                   <span className="h-px flex-1 bg-white/10" />or<span className="h-px flex-1 bg-white/10" />
                 </div>
-                <p className="mt-4 flex items-center justify-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.25em] text-emerald-300/90">
+                <p className="mt-4 flex items-center justify-center gap-1.5 font-mono text-xs uppercase tracking-[0.25em] text-emerald-300/90">
                   <Zap size={12} />Demo access
                 </p>
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -117,19 +117,19 @@ export default function Login() {
                     <button key={d.username} disabled={busy} onClick={() => run(() => demoLogin(d.username))}
                       className="flex items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-400/[.06] px-3 py-2.5 text-left transition hover:border-emerald-300/50 hover:bg-emerald-400/[.12] disabled:opacity-50">
                       <span className="min-w-0">
-                        <span className="block truncate text-[12px] font-semibold text-emerald-100">{d.roleLabel}</span>
-                        <span className="block truncate font-mono text-[10px] text-emerald-300/60">{d.username}</span>
+                        <span className="block truncate text-sm font-semibold text-emerald-100">{d.roleLabel}</span>
+                        <span className="block truncate font-mono text-xs text-emerald-300/60">{d.username}</span>
                       </span>
                       <LogIn size={14} className="shrink-0 text-emerald-300" />
                     </button>
                   ))}
                 </div>
-                <p className="mt-3 text-center text-[10px] text-slate-600">Shown only while the server runs with DEMO_LOGINS=true. Turn it off for real use.</p>
+                <p className="mt-3 text-center text-xs text-slate-600">Shown only while the server runs with DEMO_LOGINS=true. Turn it off for real use.</p>
               </div>
             )}
           </div>
 
-          <div className="login-item mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[10px] text-slate-600" style={{ animationDelay: '0.85s' }}>
+          <div className="login-item mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-600" style={{ animationDelay: '0.85s' }}>
             <span className="inline-flex items-center gap-1.5"><ShieldCheck size={12} />Secure sign-in · role-based access</span>
             <span>© {new Date().getFullYear()} {name}</span>
             {!reducedMotion() && (

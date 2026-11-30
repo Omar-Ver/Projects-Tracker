@@ -11,14 +11,14 @@ export default function BrandMark({ subtitle, size = 'md', onDark = false, compa
       {settings?.logoDataUrl ? (
         <img src={settings.logoDataUrl} alt="" className={`${box} shrink-0 rounded-xl bg-white object-contain p-0.5`} />
       ) : (
-        <span className={`grid ${box} shrink-0 place-items-center rounded-xl border border-cyan-300/30 bg-gradient-to-br from-cyan-400/20 to-blue-500/10 font-black tracking-tight text-cyan-600 shadow-[0_0_24px_rgba(14,165,233,.12)] ${onDark ? 'text-cyan-200' : 'dark:text-cyan-200'}`}>
+        <span className={`grid ${box} shrink-0 place-items-center rounded-xl border border-cyan-300/30 bg-gradient-to-br from-cyan-400/20 to-blue-500/10 font-black tracking-tight text-cyan-600 shadow-[0_0_24px_rgba(14,165,233,.12)] dark:text-cyan-200`}>
           {monogram}
         </span>
       )}
       {/* compact: logo only on desktop (minimized sidebar) */}
       <div className={`min-w-0 flex-1 ${compact ? 'lg:hidden' : ''}`}>
-        <p className={`truncate font-bold tracking-tight ${size === 'lg' ? 'text-lg' : 'text-[13px]'} ${onDark ? 'text-white' : ''}`}>{name}</p>
-        {subtitle && <p className={`truncate text-[10px] ${onDark ? 'text-slate-500' : 'text-slate-500 dark:text-slate-400'}`}>{subtitle}</p>}
+        <p className={`truncate font-bold tracking-tight ${size === 'lg' ? 'text-lg' : 'text-[13px]'} text-slate-900 dark:text-white`}>{name}</p>
+        {subtitle && <p className={`truncate text-xs text-slate-500 dark:text-slate-400`}>{subtitle}</p>}
       </div>
     </div>
   )

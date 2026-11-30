@@ -14,7 +14,9 @@ export default {
         indigo: Object.fromEntries(shades.map((s) => [s, brand(s)])),
         // Command-center dark surfaces: page #060B14, primary #0F172A, secondary #111E32
         slate: {
-          50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 300: '#cbd5e1', 400: '#94a3b8', 500: '#64748b',
+          50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 300: '#cbd5e1',
+          // secondary text shades follow the theme: darker on light backgrounds, lighter on dark ones (src/index.css)
+          400: 'rgb(var(--slate-400) / <alpha-value>)', 500: 'rgb(var(--slate-500) / <alpha-value>)',
           600: '#475569', 700: '#334155', 800: '#111e32', 900: '#0f172a', 950: '#060b14',
         },
       },

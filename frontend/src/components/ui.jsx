@@ -29,9 +29,9 @@ export function PageHeader({ title, subtitle, actions, eyebrow }) {
   return (
     <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        {eyebrow && <div className="mb-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-cyan-600 dark:text-cyan-300/80"><span className="h-px w-5 bg-cyan-400" />{eyebrow}</div>}
+        {eyebrow && <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-[.18em] text-cyan-600 dark:text-cyan-300/80"><span className="h-px w-5 bg-cyan-400" />{eyebrow}</div>}
         <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white sm:text-[25px]">{title}</h1>
-        {subtitle && <p className="mt-1 text-[11px] text-slate-500">{subtitle}</p>}
+        {subtitle && <p className="mt-1 text-[13px] text-slate-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2 print:hidden">{actions}</div>}
     </div>
@@ -136,7 +136,7 @@ export function Tabs({ tabs, active, onChange }) {
         <button
           key={t.key}
           onClick={() => onChange(t.key)}
-          className={`rounded-lg border px-3 py-2 text-[11px] font-semibold transition ${
+          className={`rounded-lg border px-3 py-2 text-[13px] font-semibold transition ${
             active === t.key
               ? 'border-transparent bg-white text-slate-900 shadow-sm dark:border-cyan-300/15 dark:bg-cyan-400/10 dark:text-cyan-200 dark:shadow-none'
               : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[.04] dark:hover:text-slate-100'
@@ -229,11 +229,30 @@ export function MultiSelect({ value = [], onChange, options, allLabel = 'All', l
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef(null)
+  const pop = useRef(null)
+  const [pos, setPos] = useState(null)
+  // The list is rendered at the end of <body> (fixed, under the button) so no card or panel can cover it.
   useEffect(() => {
     if (!open) return
-    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (!r) return
+      const below = window.innerHeight - r.bottom - 8, above = r.top - 8
+      const up = below < 260 && above > below
+      setPos({ left: Math.min(r.left, window.innerWidth - Math.max(r.width, 224) - 8), width: Math.max(r.width, 224),
+        ...(up ? { bottom: window.innerHeight - r.top + 4, maxH: Math.min(360, above) } : { top: r.bottom + 4, maxH: Math.min(360, below) }) })
+    }
+    place()
+    const close = (e) => { if (!ref.current?.contains(e.target) && !pop.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('keydown', esc)
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc)
+      window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place)
+    }
   }, [open])
   const toggle = (v) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
   const shown = options.filter((o) => !q || `${o.label} ${o.hint || ''}`.toLowerCase().includes(q.toLowerCase()))
@@ -251,15 +270,17 @@ export function MultiSelect({ value = [], onChange, options, allLabel = 'All', l
         )}
         <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
       </button>
-      {open && (
-        <div className="card absolute left-0 z-30 mt-1 w-full min-w-[14rem] overflow-hidden p-1 shadow-lg">
+      {open && pos && createPortal(
+        <div ref={pop} role="listbox" aria-label={label}
+          className="fixed z-[80] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-white/10 dark:bg-[#101c30]"
+          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxH }}>
           {options.length > 8 && (
             <div className="relative p-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input autoFocus className="input h-8 pl-7 text-xs" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
           )}
-          <div className="max-h-64 overflow-y-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
             {shown.map((o) => {
               const on = value.includes(o.value)
               return (
@@ -278,7 +299,8 @@ export function MultiSelect({ value = [], onChange, options, allLabel = 'All', l
           {value.length > 0 && (
             <button type="button" onClick={() => onChange([])} className="mt-1 w-full border-t border-slate-100 px-2 py-1.5 text-left text-xs font-semibold text-indigo-600 dark:border-slate-800">Clear selection</button>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   )

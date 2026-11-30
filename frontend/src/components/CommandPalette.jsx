@@ -95,26 +95,26 @@ export default function CommandPalette({ open, onClose, groups }) {
           <button onClick={onClose} className="text-slate-500 hover:text-slate-900 dark:hover:text-white" aria-label="Close"><X size={16} /></button>
         </div>
         <ul ref={list} id="cmdk-list" role="listbox" className="max-h-[52vh] overflow-y-auto p-3">
-          {items.length === 0 && <li className="px-3 py-8 text-center text-[11px] text-slate-500">No matches for "{q}"</li>}
+          {items.length === 0 && <li className="px-3 py-8 text-center text-[13px] text-slate-500">No matches for "{q}"</li>}
           {items.map((it, i) => {
             const header = it.section !== lastSection ? (lastSection = it.section) : null
             const Icon = it.icon
             return (
               <li key={it.key}>
-                {header && <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-600">{header}</div>}
+                {header && <div className="px-2 py-1 text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-600">{header}</div>}
                 <button id={`cmdk-${it.key}`} data-index={i} role="option" aria-selected={i === active}
                   onMouseMove={() => setActive(i)} onClick={() => choose(i)}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[11px] transition ${i === active ? 'bg-cyan-400/10 text-cyan-800 dark:text-cyan-100' : 'text-slate-600 dark:text-slate-300'}`}>
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-cyan-600 dark:bg-white/[.05] dark:text-cyan-200"><Icon size={13} /></span>
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] transition ${i === active ? 'bg-cyan-400/10 text-cyan-800 dark:text-cyan-100' : 'text-slate-600 dark:text-slate-300'}`}>
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-cyan-600 dark:bg-white/[.05] dark:text-cyan-200"><Icon size={15} /></span>
                   <span className={`truncate ${it.mono ? 'font-mono' : ''}`}>{it.label}</span>
-                  {it.hint && <span className="ml-auto truncate pl-3 text-[10px] text-slate-500">{it.hint}</span>}
-                  <ChevronRight size={13} className={`shrink-0 text-slate-400 dark:text-slate-600 ${it.hint ? '' : 'ml-auto'}`} />
+                  {it.hint && <span className="ml-auto truncate pl-3 text-xs text-slate-500">{it.hint}</span>}
+                  <ChevronRight size={15} className={`shrink-0 text-slate-400 dark:text-slate-600 ${it.hint ? '' : 'ml-auto'}`} />
                 </button>
               </li>
             )
           })}
         </ul>
-        <div className="flex items-center gap-4 border-t border-slate-200 px-4 py-2 text-[9px] text-slate-500 dark:border-white/10">
+        <div className="flex items-center gap-4 border-t border-slate-200 px-4 py-2 text-[11px] text-slate-500 dark:border-white/10">
           <span><kbd className="font-mono">↑ ↓</kbd> move</span><span><kbd className="font-mono">Enter</kbd> open</span><span><kbd className="font-mono">Esc</kbd> close</span><span className="ml-auto">Type 2+ letters to search people and POs</span>
         </div>
       </div>

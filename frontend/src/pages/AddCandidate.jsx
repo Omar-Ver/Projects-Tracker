@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw } from 'lucide-react'
 import { api, qs } from '../api'
 import { useSystem, useToast } from '../context'
-import { fmtDate, money } from '../format'
+import { contractEndFromHire, fmtDate, money } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
 
 const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', noticePeriod: '', positionBudget: '', contractEndDate: '' }
@@ -24,6 +24,13 @@ export default function AddCandidate() {
   const { date, refresh } = useSystem()
   const [params] = useSearchParams()
   const [form, setForm] = useState(EMPTY)
+  const endByHand = useRef(false)   // contract end typed in by hand: stop following the hire date
+  // contract end follows the hire date (including the default hire date and resume parsing)
+  useEffect(() => {
+    if (endByHand.current || !form.hireDate) return
+    const end = contractEndFromHire(form.hireDate, date?.systemDate)
+    setForm((f) => (f.contractEndDate === end ? f : { ...f, contractEndDate: end }))
+  }, [form.hireDate, date?.systemDate])
   const [autoId, setAutoId] = useState(true)
   const [conflicts, setConflicts] = useState({})
   const [serverErrors, setServerErrors] = useState({})
@@ -165,6 +172,7 @@ export default function AddCandidate() {
   }
 
   const reset = () => {
+    endByHand.current = false
     setForm({ ...EMPTY, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({})
     if (autoId) loadNextId()
   }
@@ -278,8 +286,11 @@ export default function AddCandidate() {
             <Field label="Role" required error={errorFor('role')}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Senior Java Developer" /></Field>
             <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
             <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
-            <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate} onChange={set('hireDate')} /></Field>
-            <Field label="Contract end date" hint="Leave empty for one year from the hire date (joined 1 Feb → ends 31 Jan next year)"><input type="date" className="input" value={form.contractEndDate} onChange={set('contractEndDate')} /></Field>
+            <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate}
+              onChange={(e) => { const hireDate = e.target.value; setForm((f) => ({ ...f, hireDate, ...(endByHand.current || !hireDate ? {} : { contractEndDate: contractEndFromHire(hireDate, date?.systemDate) }) })) }} /></Field>
+            <Field label="Contract end date" hint={endByHand.current ? 'Set by hand' : 'Follows the hire date (one year from joining); change it if needed'}>
+              <input type="date" className="input" value={form.contractEndDate} onChange={(e) => { endByHand.current = true; set('contractEndDate')(e) }} />
+            </Field>
             <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
             <Field label="Position budget" hint={budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
               <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />

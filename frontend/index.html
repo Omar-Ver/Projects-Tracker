@@ -9,8 +9,9 @@
     <script>
       // Apply the saved theme before first paint (no flash).
       try {
-        const t = localStorage.getItem('poms-theme')
-        const dark = t ? t === "dark" : true
+        // light by default; dark only when the user picks it (new key so earlier automatic choices don't carry over)
+        const t = localStorage.getItem('poms-theme-choice')
+        const dark = t === "dark"
         if (dark) document.documentElement.classList.add('dark')
         const brand = JSON.parse(localStorage.getItem('poms-brand-vars') || 'null')
         if (brand) Object.keys(brand).forEach(function (k) { document.documentElement.style.setProperty(k, brand[k]) })

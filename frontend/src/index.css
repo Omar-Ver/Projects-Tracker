@@ -5,6 +5,14 @@
 @layer base {
   /* Default brand palette (Advansys ESC); replaced at runtime from Settings → Company. */
   :root {
+    --slate-400: 110 124 145;   /* light mode: a step darker than stock so hints and icons read clearly */
+    --slate-500: 82 96 118;
+  }
+  .dark {
+    --slate-400: 178 191 208;   /* dark mode: a step lighter */
+    --slate-500: 148 163 184;
+  }
+  :root {
     --brand-50: 230 246 252; --brand-100: 196 235 249; --brand-200: 143 216 243; --brand-300: 56 189 248;
     --brand-400: 20 173 230; --brand-500: 0 163 224; --brand-600: 0 134 189; --brand-700: 0 107 153;
     --brand-800: 11 80 121; --brand-900: 11 58 94; --brand-950: 10 34 64;
@@ -50,7 +58,7 @@
   }
   /* KPI card: translucent surface with a thin coloured top edge (set --edge). */
   .chip {
-    @apply inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[9px] text-slate-600 dark:bg-white/[0.06] dark:text-slate-400;
+    @apply inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-white/[0.08] dark:text-slate-300;
   }
   .input {
     @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400

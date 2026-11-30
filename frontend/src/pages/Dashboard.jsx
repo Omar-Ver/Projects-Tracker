@@ -110,7 +110,7 @@ export default function Dashboard() {
       />
 
       {/* Search + filters */}
-      <div className="card mb-6 p-4">
+      <div className="card relative z-20 mb-6 p-4">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search PO #, project, client, line item, employee ID or name…" value={filters.q} onChange={set('q')} />

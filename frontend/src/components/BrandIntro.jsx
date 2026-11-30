@@ -229,7 +229,7 @@ export default function BrandIntro({ name = 'Advansys ESC', logo, onLeave, onDon
           {sound ? <Volume2 size={15} /> : <VolumeX size={15} />}
         </button>
         <button onClick={() => leave(true)}
-          className="h-9 rounded-full border border-white/15 bg-white/[.04] px-4 font-mono text-[10px] uppercase tracking-[0.25em] text-slate-300 backdrop-blur transition hover:border-cyan-300/40 hover:text-cyan-100">
+          className="h-9 rounded-full border border-white/15 bg-white/[.04] px-4 font-mono text-xs uppercase tracking-[0.25em] text-slate-300 backdrop-blur transition hover:border-cyan-300/40 hover:text-cyan-100">
           Skip intro
         </button>
       </div>

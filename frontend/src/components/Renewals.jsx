@@ -30,9 +30,9 @@ async function copyText(text) {
 
 // design tokens (dark values from the command-center design; light values keep light mode usable)
 const groupBox = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:backdrop-blur'
-const pillSelect = 'rounded-lg bg-slate-100 px-3 py-2 text-[11px] text-slate-700 outline-none focus:ring-1 focus:ring-cyan-400 dark:bg-[#17253a] dark:text-slate-200'
-const field = 'h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white text-[11px] text-slate-800 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50 focus:ring-2 focus:ring-cyan-400/10 dark:border-white/[.1] dark:bg-[#17253a]/90 dark:text-slate-200'
-const toolBtn = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[10px] font-semibold text-slate-600 transition disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[.12] dark:bg-white/[.025] dark:text-slate-300'
+const pillSelect = 'rounded-lg bg-slate-100 px-3 py-2 text-[13px] text-slate-700 outline-none focus:ring-1 focus:ring-cyan-400 dark:bg-[#17253a] dark:text-slate-200'
+const field = 'h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white text-[13px] text-slate-800 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50 focus:ring-2 focus:ring-cyan-400/10 dark:border-white/[.1] dark:bg-[#17253a]/90 dark:text-slate-200'
+const toolBtn = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 transition disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[.12] dark:bg-white/[.025] dark:text-slate-300'
 
 /** "Upcoming renewals" tab: who is due, select people, renew / not renewed in bulk, SPOC renewal list PDF. */
 export default function Renewals() {
@@ -132,30 +132,30 @@ export default function Renewals() {
           <div className={groupBox} role="tablist" aria-label="Renewal type">
             {[['CONTRACT', 'Contracts ending'], ['PO', 'POs ending']].map(([k, label]) => (
               <button key={k} role="tab" aria-selected={view === k && !late} onClick={() => switchView(k)}
-                className={cx('rounded-lg border px-3 py-2 text-[11px] font-semibold transition',
+                className={cx('rounded-lg border px-3 py-2 text-[13px] font-semibold transition',
                   view === k && !late ? 'border-cyan-300/15 bg-cyan-400/10 text-cyan-700 dark:text-cyan-200' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[.04] dark:hover:text-slate-100')}>
                 {label}
               </button>
             ))}
           </div>
           {late && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-1.5 text-[10px] font-semibold text-rose-600 dark:text-rose-200">
-              <CircleAlert size={12} />Overdue from earlier months
-              <button onClick={() => switchView(view)} className="rounded-full p-0.5 hover:bg-rose-400/20" aria-label="Back to the month list"><X size={11} /></button>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-200">
+              <CircleAlert size={14} />Overdue from earlier months
+              <button onClick={() => switchView(view)} className="rounded-full p-0.5 hover:bg-rose-400/20" aria-label="Back to the month list"><X size={13} /></button>
             </span>
           )}
         </div>
         <div className={groupBox} aria-label="Month">
-          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft size={14} /></button>
+          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft size={16} /></button>
           <select className={pillSelect} value={mon} onChange={(e) => pick(year, Number(e.target.value))} aria-label="Month">
             {MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
           </select>
           <select className={pillSelect} value={year} onChange={(e) => pick(Number(e.target.value), mon)} aria-label="Year">
             {(years.includes(year) ? years : [...years, year].sort()).map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
-          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(1)} aria-label="Next month"><ChevronRight size={14} /></button>
+          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(1)} aria-label="Next month"><ChevronRight size={16} /></button>
           <button onClick={() => { setMonth(null); setLate(false); clear() }} disabled={shownMonth === thisMonth && !late}
-            className="whitespace-nowrap rounded-lg border border-cyan-300/15 bg-cyan-400/10 px-3 py-2 text-[10px] font-semibold text-cyan-700 transition hover:bg-cyan-400/15 disabled:opacity-50 dark:text-cyan-200">This month</button>
+            className="whitespace-nowrap rounded-lg border border-cyan-300/15 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-400/15 disabled:opacity-50 dark:text-cyan-200">This month</button>
         </div>
       </div>
 
@@ -182,7 +182,7 @@ export default function Renewals() {
         {/* filters */}
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-white/[.08] xl:flex-row xl:items-center">
           <div className="relative min-w-0 flex-1">
-            <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
+            <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, HR code, title, team, project, PO or SPOC…"
               className={`${field} pl-10 pr-4`} aria-label="Search renewals" />
           </div>
@@ -198,7 +198,7 @@ export default function Renewals() {
 
         {/* status + bulk actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-white/[.08]">
-          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-500" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500" aria-live="polite">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
             <span className="font-mono">{shown.length}</span> records <span className="text-slate-300 dark:text-slate-700">/</span> Renewal window: {windowLabel}
             {chosen.length > 0 && <>
@@ -210,23 +210,23 @@ export default function Renewals() {
           <div className="flex flex-wrap items-center gap-2">
             {can.employees && <>
               <button onClick={() => bulk('renew')} className={`${toolBtn} hover:border-emerald-400/30 hover:bg-emerald-400/10 hover:text-emerald-700 dark:hover:text-emerald-200`}>
-                <RefreshCw size={12} />Renew{chosen.length ? ` (${chosen.length})` : ''}
+                <RefreshCw size={14} />Renew{chosen.length ? ` (${chosen.length})` : ''}
               </button>
               <button onClick={() => bulk('end')} className={`${toolBtn} hover:border-rose-400/30 hover:bg-rose-400/10 hover:text-rose-700 dark:hover:text-rose-200`}>
-                <UserRound size={12} />Not renewed{chosen.length ? ` (${chosen.length})` : ''}
+                <UserRound size={14} />Not renewed{chosen.length ? ` (${chosen.length})` : ''}
               </button>
             </>}
             <button disabled={!chosen.length && !shown.length} title={chosen.length ? 'PDF or Excel list of the selected people' : 'PDF or Excel list of everyone shown'}
               onClick={() => setDialog({ kind: 'pdf', rows: chosen.length ? chosen : shown })}
-              className="inline-flex h-8 items-center gap-2 rounded-lg bg-gradient-to-r from-[#00b4d8] to-[#0ea5e9] px-3.5 text-[10px] font-bold text-[#03111c] shadow-[0_5px_20px_rgba(14,165,233,.15)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
-              <Download size={13} />Renewal list{chosen.length ? ` (${chosen.length})` : ''}
+              className="inline-flex h-8 items-center gap-2 rounded-lg bg-gradient-to-r from-[#00b4d8] to-[#0ea5e9] px-3.5 text-xs font-bold text-[#03111c] shadow-[0_5px_20px_rgba(14,165,233,.15)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
+              <Download size={15} />Renewal list{chosen.length ? ` (${chosen.length})` : ''}
             </button>
           </div>
         </div>
 
         {!isPo && data?.withoutDate > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-amber-400/15 bg-amber-400/[.06] px-4 py-2.5 text-[10px] text-amber-700 dark:text-amber-200">
-            <AlertTriangle size={12} className="shrink-0" />
+          <div className="flex flex-wrap items-center gap-2 border-b border-amber-400/15 bg-amber-400/[.06] px-4 py-2.5 text-xs text-amber-700 dark:text-amber-200">
+            <AlertTriangle size={14} className="shrink-0" />
             <span className="min-w-0 flex-1">{data.withoutDate} active {data.withoutDate === 1 ? 'person has' : 'people have'} no contract end date, so they can't appear here. Set it on the profile, or from the hire date: one year from joining, renewed yearly (joined 1 Feb 2025 → ends 31 Jan 2026). Dates already set are kept.</span>
             {can.employees && <button className={`${toolBtn} hover:border-amber-400/30`} disabled={filling} onClick={fillDates}>{filling ? 'Setting…' : 'Set from hire dates'}</button>}
           </div>
@@ -236,7 +236,7 @@ export default function Renewals() {
         <div className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[1020px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[9px] font-bold uppercase tracking-[.13em] text-slate-500 dark:border-white/[.08] dark:bg-white/[.018]">
+              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-[.13em] text-slate-500 dark:border-white/[.08] dark:bg-white/[.018]">
                 <th className="w-10 px-4 py-3"><Checkbox checked={allShownSelected} indeterminate={!allShownSelected && someShownSelected} onChange={toggleAll} label="Select all rows" /></th>
                 <th className="px-3 py-3">Employee</th><th className="px-3 py-3">Project / PO line</th><th className="px-3 py-3">SPOC</th>
                 <th className="px-3 py-3">{isPo ? 'PO end' : 'Contract end'}</th><th className="px-3 py-3">Days left</th><th className="px-4 py-3 text-right">Action</th>
@@ -249,16 +249,16 @@ export default function Renewals() {
                   <td className="px-4 py-4"><Checkbox checked={selected.has(r.id)} onChange={() => toggle(r.id)} label={`Select ${r.fullName}`} /></td>
                   <td className="px-3 py-4"><Person r={r} /></td>
                   <td className="px-3 py-4"><PoLine r={r} onCopy={copyPo} /></td>
-                  <td className="px-3 py-4 text-[11px] text-slate-600 dark:text-slate-300">{r.spocName || <span className="text-slate-400 dark:text-slate-600">Not set</span>}</td>
+                  <td className="px-3 py-4 text-[13px] text-slate-600 dark:text-slate-300">{r.spocName || <span className="text-slate-400 dark:text-slate-600">Not set</span>}</td>
                   <td className="px-3 py-4">
-                    <div className="font-mono text-[10px] text-slate-600 dark:text-slate-300">{monoDate(r.dueDate)}</div>
+                    <div className="font-mono text-xs text-slate-600 dark:text-slate-300">{monoDate(r.dueDate)}</div>
                     <EndNote r={r} isPo={isPo} />
                   </td>
                   <td className="px-3 py-4"><StatusBadge daysLeft={r.daysLeft} /></td>
                   <td className="px-4 py-4"><RowActions show={can.employees} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} /></td>
                 </tr>
               ))}
-              {data && shown.length === 0 && <tr><td colSpan="7" className="px-4 py-12 text-center text-[11px] text-slate-500">{rows.length ? 'No employees match the current filters.' : late ? 'Nothing overdue from earlier months.' : `No ${isPo ? 'POs' : 'contracts'} end in ${monthLabel(shownMonth)}.`}</td></tr>}
+              {data && shown.length === 0 && <tr><td colSpan="7" className="px-4 py-12 text-center text-[13px] text-slate-500">{rows.length ? 'No employees match the current filters.' : late ? 'Nothing overdue from earlier months.' : `No ${isPo ? 'POs' : 'contracts'} end in ${monthLabel(shownMonth)}.`}</td></tr>}
               {!data && <tr><td colSpan="7" className="px-4 py-12"><div className="flex justify-center"><Spinner /></div></td></tr>}
             </tbody>
           </table>
@@ -267,7 +267,7 @@ export default function Renewals() {
         {/* phones: one card per person */}
         <div className="divide-y divide-slate-100 md:hidden dark:divide-white/[.065]">
           {shown.length > 0 && (
-            <label className="flex items-center gap-2.5 px-4 py-3 text-[10px] text-slate-500">
+            <label className="flex items-center gap-2.5 px-4 py-3 text-xs text-slate-500">
               <Checkbox checked={allShownSelected} indeterminate={!allShownSelected && someShownSelected} onChange={toggleAll} label="Select all rows" />Select all
             </label>
           )}
@@ -277,7 +277,7 @@ export default function Renewals() {
               <div className="min-w-0 flex-1 space-y-3">
                 <div className="flex items-start justify-between gap-2"><Person r={r} /><StatusBadge daysLeft={r.daysLeft} /></div>
                 <PoLine r={r} onCopy={copyPo} alwaysShowCopy />
-                <div className="flex flex-wrap items-end justify-between gap-2 text-[10px] text-slate-500">
+                <div className="flex flex-wrap items-end justify-between gap-2 text-xs text-slate-500">
                   <div>
                     <div>SPOC <span className="text-slate-700 dark:text-slate-300">{r.spocName || 'not set'}</span></div>
                     <div>{isPo ? 'PO ends' : 'Contract ends'} <span className="font-mono text-slate-700 dark:text-slate-300">{monoDate(r.dueDate)}</span></div>
@@ -288,11 +288,11 @@ export default function Renewals() {
               </div>
             </div>
           ))}
-          {data && shown.length === 0 && <div className="px-4 py-12 text-center text-[11px] text-slate-500">{rows.length ? 'No employees match the current filters.' : `Nothing due in ${windowLabel}.`}</div>}
+          {data && shown.length === 0 && <div className="px-4 py-12 text-center text-[13px] text-slate-500">{rows.length ? 'No employees match the current filters.' : `Nothing due in ${windowLabel}.`}</div>}
           {!data && <div className="flex justify-center py-12"><Spinner /></div>}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-[9px] text-slate-500 dark:border-white/[.08] dark:text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500 dark:border-white/[.08] dark:text-slate-600">
           <span>Showing {shown.length} of {rows.length} records</span>
           <span className="font-mono">ADVANSYS ESC <span className="text-slate-300 dark:text-slate-700">/</span> WORKFORCE CONTROL</span>
         </div>
@@ -322,12 +322,12 @@ function KpiCard({ icon: Icon, label, value, detail, tone = 'cyan', onClick }) {
       <div className={`absolute inset-x-0 top-0 h-px bg-gradient-to-r opacity-80 ${t.line}`} />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
+          <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
           <div className="mt-2 font-mono text-[27px] font-semibold leading-none tracking-tight text-slate-900 dark:text-white">{value}</div>
         </div>
         <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${t.tile}`}><Icon size={16} /></div>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-2 text-[10px] text-slate-500">
+      <div className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-500">
         <span className="min-w-0">{detail}</span>
         <span className="shrink-0 translate-x-1 opacity-0 transition group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100">View details →</span>
       </div>
@@ -348,12 +348,12 @@ const initials = (name) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((p)
 function Person({ r }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-cyan-300/15 bg-gradient-to-br from-[#183d5b] to-[#14243a] text-[10px] font-bold text-cyan-100" aria-hidden="true">
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-cyan-300/15 bg-gradient-to-br from-[#183d5b] to-[#14243a] text-xs font-bold text-cyan-100" aria-hidden="true">
         {initials(r.fullName || '?')}
       </div>
       <div className="min-w-0">
-        <Link to={`/employees/${r.id}`} className="block max-w-[240px] truncate text-[11px] font-semibold text-slate-800 hover:text-cyan-600 dark:text-slate-100 dark:hover:text-cyan-200" title={r.fullName}>{r.fullName}</Link>
-        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[9px] text-slate-500">
+        <Link to={`/employees/${r.id}`} className="block max-w-[240px] truncate text-[13px] font-semibold text-slate-800 hover:text-cyan-600 dark:text-slate-100 dark:hover:text-cyan-200" title={r.fullName}>{r.fullName}</Link>
+        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
           <span className="truncate">{r.role}</span>
           {r.team && <><span className="text-slate-300 dark:text-slate-700">·</span><span className="chip">{r.team}</span></>}
           <span className="text-slate-300 dark:text-slate-700">·</span><span className="font-mono">{r.hrCode}</span>
@@ -366,17 +366,17 @@ function Person({ r }) {
 /** Project, then "PO · line · PO ends …" in mono with a copy button that fades in on row hover. */
 function PoLine({ r, onCopy, alwaysShowCopy = false }) {
   const [copied, setCopied] = useState(false)
-  if (!r.poNumber) return <div><div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">{r.projectName || '—'}</div><div className="mt-1 text-[9px] text-slate-500">Not on a PO</div></div>
+  if (!r.poNumber) return <div><div className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{r.projectName || '—'}</div><div className="mt-1 text-[11px] text-slate-500">Not on a PO</div></div>
   const copy = async () => { await onCopy(r.poNumber); setCopied(true); setTimeout(() => setCopied(false), 1500) }
   return (
     <div className="min-w-0">
-      <div className="text-[11px] font-semibold text-slate-800 dark:text-slate-100">{r.projectName || '—'}</div>
-      <div className="mt-1 flex items-center gap-1 font-mono text-[9px] text-slate-500" title={r.lineDescription ? `Line ${r.lineNumber}: ${r.lineDescription}` : undefined}>
+      <div className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{r.projectName || '—'}</div>
+      <div className="mt-1 flex items-center gap-1 font-mono text-[11px] text-slate-500" title={r.lineDescription ? `Line ${r.lineNumber}: ${r.lineDescription}` : undefined}>
         <span className="whitespace-nowrap">{r.poNumber} · L{r.lineNumber}{r.poEndDate ? ` · PO ends ${monoDate(r.poEndDate)}` : ''}</span>
         <button onClick={copy} title={`Copy PO number ${r.poNumber}`} aria-label={`Copy PO number ${r.poNumber}`}
           className={cx('ml-1 rounded p-1 text-slate-400 transition hover:bg-cyan-400/10 hover:text-cyan-600 focus:opacity-100 dark:text-slate-600 dark:hover:text-cyan-200',
             !alwaysShowCopy && 'opacity-0 group-hover:opacity-100')}>
-          {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
+          {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
         </button>
       </div>
     </div>
@@ -386,9 +386,9 @@ function PoLine({ r, onCopy, alwaysShowCopy = false }) {
 /** The other date: in Contracts, flag a PO that ends first; in POs, show the contract end. */
 function EndNote({ r, isPo }) {
   if (isPo) return r.contractEndDate
-    ? <div className="mt-1 text-[9px] text-slate-500">Contract ends <span className="font-mono">{monoDate(r.contractEndDate)}</span></div>
-    : <div className="mt-1 text-[9px] text-amber-600 dark:text-amber-300">No contract end date</div>
-  if (r.poEndDate && r.poEndDate < r.dueDate) return <div className="mt-1 text-[9px] text-amber-600 dark:text-amber-300" title="The PO ends before the contract: extend the PO or move them">PO ends first: <span className="font-mono">{monoDate(r.poEndDate)}</span></div>
+    ? <div className="mt-1 text-[11px] text-slate-500">Contract ends <span className="font-mono">{monoDate(r.contractEndDate)}</span></div>
+    : <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-300">No contract end date</div>
+  if (r.poEndDate && r.poEndDate < r.dueDate) return <div className="mt-1 text-[11px] text-amber-600 dark:text-amber-300" title="The PO ends before the contract: extend the PO or move them">PO ends first: <span className="font-mono">{monoDate(r.poEndDate)}</span></div>
   return null
 }
 
@@ -401,8 +401,8 @@ function StatusBadge({ daysLeft: d }) {
     : 'border-emerald-400/20 bg-emerald-400/10 text-emerald-700 dark:text-emerald-200'
   const text = late ? `${-d} ${-d === 1 ? 'day' : 'days'} overdue` : d === 0 ? 'Today' : `${d} ${d === 1 ? 'day' : 'days'}`
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold ${cls}`}>
-      {late ? <CircleAlert size={11} /> : <Clock3 size={11} />}{text}
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 font-mono text-xs font-semibold ${cls}`}>
+      {late ? <CircleAlert size={13} /> : <Clock3 size={13} />}{text}
     </span>
   )
 }
@@ -411,8 +411,8 @@ function RowActions({ show, onRenew, onEnd }) {
   if (!show) return null
   return (
     <div className="flex justify-end gap-1.5">
-      <button onClick={onRenew} className="rounded-lg border border-transparent px-2.5 py-1.5 text-[10px] font-semibold text-cyan-700 transition hover:border-emerald-400/20 hover:bg-emerald-400/10 hover:text-emerald-700 dark:text-cyan-200 dark:hover:text-emerald-200">Renew</button>
-      <button onClick={onEnd} className="rounded-lg border border-transparent px-2.5 py-1.5 text-[10px] font-semibold text-slate-500 transition hover:border-rose-400/20 hover:bg-rose-400/10 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-200">End</button>
+      <button onClick={onRenew} className="rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-semibold text-cyan-700 transition hover:border-emerald-400/20 hover:bg-emerald-400/10 hover:text-emerald-700 dark:text-cyan-200 dark:hover:text-emerald-200">Renew</button>
+      <button onClick={onEnd} className="rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-semibold text-slate-500 transition hover:border-rose-400/20 hover:bg-rose-400/10 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-200">End</button>
     </div>
   )
 }
@@ -586,7 +586,7 @@ function PdfModal({ rows, onClose }) {
   }
   return (
     <Modal open onClose={onClose} title={`Renewal list · ${rows.length} ${rows.length === 1 ? 'candidate' : 'candidates'}`}
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><Download size={14} />{busy ? 'Creating…' : format === 'pdf' ? 'Download PDF' : 'Download Excel'}</button></>}>
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><Download size={16} />{busy ? 'Creating…' : format === 'pdf' ? 'Download PDF' : 'Download Excel'}</button></>}>
       <div className="space-y-4 text-sm">
         <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-white/[.03]" role="radiogroup" aria-label="Format">
           {[['pdf', 'PDF'], ['xlsx', 'Excel sheet']].map(([k, label]) => (

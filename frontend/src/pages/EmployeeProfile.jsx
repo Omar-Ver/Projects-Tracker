@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money } from '../format'
+import { contractEndFromHire, fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../components/ui'
 import HistoryTimeline from '../components/History'
 import ReallocateModal from '../components/ReallocateModal'
@@ -310,7 +310,10 @@ function Info({ label, value, icon: Icon, strong }) {
 
 function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   const toast = useToast()
+  const { date } = useSystem()
   const [f, setF] = useState(null)
+  const [endFollows, setEndFollows] = useState(true)   // contract end follows the hire date until typed in by hand
+  const [endChanged, setEndChanged] = useState(false)
   const [errors, setErrors] = useState({})
   useEffect(() => {
     if (open) {
@@ -319,10 +322,20 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
         shortName: emp.shortName ?? '', team: emp.team ?? '', recruiter: emp.recruiter ?? '', noticePeriod: emp.noticePeriod ?? '',
         positionBudget: emp.positionBudget ?? '', resignationReason: emp.resignationReason ?? '', resignedOn: emp.resignedOn ?? '', notes: emp.notes ?? '', contractEndDate: emp.contractEndDate ?? '' })
       setErrors({})
+      setEndFollows(true); setEndChanged(false)
     }
   }, [open, emp])
   if (!f) return null
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  // changing the hire date moves the contract end with it (one-year terms), unless it was set by hand here
+  const setHire = (e) => {
+    const hireDate = e.target.value
+    if (endFollows && hireDate) {
+      const end = contractEndFromHire(hireDate, date?.systemDate)
+      setF({ ...f, hireDate, contractEndDate: end }); setEndChanged(end !== (emp.contractEndDate ?? ''))
+    } else setF({ ...f, hireDate })
+  }
+  const setEnd = (e) => { setEndFollows(false); setEndChanged(false); setF({ ...f, contractEndDate: e.target.value }) }
   const num = (v) => (v === '' ? null : Number(v))
   const save = async () => {
     try {
@@ -350,8 +363,10 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
         <Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field>
         <Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
         <Field label="Team"><input className="input" value={f.team} onChange={set('team')} /></Field>
-        <Field label="Hire date" required error={errors.hireDate}><input type="date" className="input" value={f.hireDate} onChange={set('hireDate')} /></Field>
-        <Field label="Contract end date" hint="Used by Upcoming renewals"><input type="date" className="input" value={f.contractEndDate} onChange={set('contractEndDate')} /></Field>
+        <Field label="Hire date" required error={errors.hireDate}><input type="date" className="input" value={f.hireDate} onChange={setHire} /></Field>
+        <Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
+          <input type="date" className={`input ${endChanged ? 'border-cyan-400 ring-2 ring-cyan-400/20' : ''}`} value={f.contractEndDate} onChange={setEnd} />
+        </Field>
         <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
         <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>
         <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>

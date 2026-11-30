@@ -41,7 +41,7 @@ export function NotificationBell() {
         title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID` : 'Nothing needs action'}>
         <Bell size={16} />
         {total > 0 && (
-          <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[8px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : 'bg-amber-500'}`}>
+          <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : 'bg-amber-500'}`}>
             {total > 99 ? '99+' : total}
           </span>
         )}
