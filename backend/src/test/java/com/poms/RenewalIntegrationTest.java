@@ -174,6 +174,25 @@ class RenewalIntegrationTest {
                     .contains("Renewal date").contains(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy", java.util.Locale.ENGLISH).format(today.plusYears(3)));
         }
 
+        // the same list as an Excel sheet in the HR renewal format
+        byte[] xlsx = mvc.perform(get("/api/employees/renewals/xlsx?ids=" + a + "&businessUnit=Business Solutions&department=Offshoring Services&directManager=Jane Manager"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(xlsx))) {
+            var sh = wb.getSheetAt(0);
+            List<String> head = new ArrayList<>();
+            sh.getRow(0).forEach(cell -> head.add(cell.getStringCellValue()));
+            assertThat(head).containsExactly("Project", "HR Code", "Full Name", "Short Name", "Business Unit", "Department",
+                    "Team", "Direct Manager", "Title", "Hiring Date", "Contract End Date");
+            var row = sh.getRow(1);
+            assertThat(row.getCell(1).getStringCellValue()).isEqualTo(ea.getEmployeeId());
+            assertThat(row.getCell(2).getStringCellValue()).isEqualTo(ea.getFullName());
+            assertThat(row.getCell(4).getStringCellValue()).isEqualTo("Business Solutions");
+            assertThat(row.getCell(7).getStringCellValue()).isEqualTo("Jane Manager");
+            assertThat(row.getCell(9).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(ea.getHireDate());
+            assertThat(row.getCell(10).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(today.plusYears(3));
+            assertThat(row.getCell(10).getCellStyle().getDataFormatString()).isEqualTo("d-mmm-yy");
+        }
+
         // grouped by each PO's SPOC: exactly one section per distinct SPOC (people without one share a section)
         java.util.Set<String> spocs = new java.util.HashSet<>();
         StringBuilder ids = new StringBuilder();

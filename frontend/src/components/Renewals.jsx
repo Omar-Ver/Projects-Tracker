@@ -216,10 +216,10 @@ export default function Renewals() {
                 <UserRound size={12} />Not renewed{chosen.length ? ` (${chosen.length})` : ''}
               </button>
             </>}
-            <button disabled={!chosen.length && !shown.length} title={chosen.length ? 'PDF of the selected people' : 'PDF of everyone shown'}
+            <button disabled={!chosen.length && !shown.length} title={chosen.length ? 'PDF or Excel list of the selected people' : 'PDF or Excel list of everyone shown'}
               onClick={() => setDialog({ kind: 'pdf', rows: chosen.length ? chosen : shown })}
               className="inline-flex h-8 items-center gap-2 rounded-lg bg-gradient-to-r from-[#00b4d8] to-[#0ea5e9] px-3.5 text-[10px] font-bold text-[#03111c] shadow-[0_5px_20px_rgba(14,165,233,.15)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">
-              <Download size={13} />Renewal list PDF{chosen.length ? ` (${chosen.length})` : ''}
+              <Download size={13} />Renewal list{chosen.length ? ` (${chosen.length})` : ''}
             </button>
           </div>
         </div>
@@ -556,40 +556,71 @@ function EndModal({ rows, asOf, onClose, onDone }) {
   )
 }
 
+const XLSX_FIELDS_KEY = 'poms.renewal.xlsx.fields'   // remembered per browser
+const readFields = () => { try { return JSON.parse(localStorage.getItem(XLSX_FIELDS_KEY) || 'null') || {} } catch { return {} } }
+
+/** Renewal list download: PDF (one section per SPOC) or Excel (HR renewal sheet). */
 function PdfModal({ rows, onClose }) {
   const toast = useToast()
+  const [format, setFormat] = useState('pdf')
   const [heading, setHeading] = useState('')
+  const [fields, setFields] = useState(() => ({ businessUnit: '', department: '', directManager: '', ...readFields() }))
   const [busy, setBusy] = useState(false)
   const groups = useMemo(() => {
     const m = new Map()
     rows.forEach((r) => { const k = r.spocName || 'No SPOC set'; m.set(k, (m.get(k) || 0) + 1) })
     return [...m.entries()].sort()
   }, [rows])
+  const ids = rows.map((r) => r.id).join(',')
+  const setField = (k) => (e) => setFields((x) => ({ ...x, [k]: e.target.value }))
   const download = async () => {
     setBusy(true)
     try {
-      await api.download('/api/employees/renewals/pdf' + qs({ ids: rows.map((r) => r.id).join(','), spoc: heading.trim() }))
+      if (format === 'pdf') await api.download('/api/employees/renewals/pdf' + qs({ ids, spoc: heading.trim() }))
+      else {
+        try { localStorage.setItem(XLSX_FIELDS_KEY, JSON.stringify(fields)) } catch { /* not remembered */ }
+        await api.download('/api/employees/renewals/xlsx' + qs({ ids, businessUnit: fields.businessUnit.trim(), department: fields.department.trim(), directManager: fields.directManager.trim() }))
+      }
       onClose()
-    } catch (e) { toast.error('Could not create the PDF', errorText(e)) } finally { setBusy(false) }
+    } catch (e) { toast.error(`Could not create the ${format === 'pdf' ? 'PDF' : 'Excel sheet'}`, errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <Modal open onClose={onClose} title={`Renewal list PDF · ${rows.length} ${rows.length === 1 ? 'candidate' : 'candidates'}`}
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><Download size={14} />{busy ? 'Creating…' : 'Download PDF'}</button></>}>
+    <Modal open onClose={onClose} title={`Renewal list · ${rows.length} ${rows.length === 1 ? 'candidate' : 'candidates'}`}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={download}><Download size={14} />{busy ? 'Creating…' : format === 'pdf' ? 'Download PDF' : 'Download Excel'}</button></>}>
       <div className="space-y-4 text-sm">
-        <p className="text-slate-600 dark:text-slate-300">
-          Columns: project, candidate name, HR code, job title, team and renewal date (when the current contract ends). Each SPOC gets their own section, headed
-          "For SPOC: name", taken from the SPOC on each person's PO.
-        </p>
-        <ul className="rounded-lg border border-slate-200 text-sm dark:border-slate-800">
-          {groups.map(([name, n]) => (
-            <li key={name} className="flex justify-between border-b border-slate-100 px-3 py-1.5 last:border-0 dark:border-slate-800">
-              <span className={name === 'No SPOC set' ? 'text-amber-600' : ''}>{name}</span><span className="text-xs text-slate-500">{n} {n === 1 ? 'person' : 'people'}</span>
-            </li>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-white/10 dark:bg-white/[.03]" role="radiogroup" aria-label="Format">
+          {[['pdf', 'PDF'], ['xlsx', 'Excel sheet']].map(([k, label]) => (
+            <button key={k} type="button" role="radio" aria-checked={format === k} onClick={() => setFormat(k)}
+              className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${format === k ? 'bg-white text-slate-900 shadow-sm dark:bg-cyan-400/10 dark:text-cyan-200 dark:shadow-none' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'}`}>{label}</button>
           ))}
-        </ul>
-        <Field label="Heading SPOC (optional)" hint="Fill in to put everyone in one list for this SPOC instead of grouping by PO SPOC">
-          <input className="input" value={heading} onChange={(e) => setHeading(e.target.value)} placeholder={groups.length === 1 && groups[0][0] !== 'No SPOC set' ? groups[0][0] : 'e.g. Ahmed Ali'} />
-        </Field>
+        </div>
+        {format === 'pdf' ? <>
+          <p className="text-slate-600 dark:text-slate-300">
+            Columns: project, candidate name, HR code, job title, team and renewal date (when the current contract ends). Each SPOC gets their own section, headed
+            "For SPOC: name", taken from the SPOC on each person's PO.
+          </p>
+          <ul className="rounded-lg border border-slate-200 text-sm dark:border-slate-800">
+            {groups.map(([name, n]) => (
+              <li key={name} className="flex justify-between border-b border-slate-100 px-3 py-1.5 last:border-0 dark:border-slate-800">
+                <span className={name === 'No SPOC set' ? 'text-amber-600' : ''}>{name}</span><span className="text-xs text-slate-500">{n} {n === 1 ? 'person' : 'people'}</span>
+              </li>
+            ))}
+          </ul>
+          <Field label="Heading SPOC (optional)" hint="Fill in to put everyone in one list for this SPOC instead of grouping by PO SPOC">
+            <input className="input" value={heading} onChange={(e) => setHeading(e.target.value)} placeholder={groups.length === 1 && groups[0][0] !== 'No SPOC set' ? groups[0][0] : 'e.g. Ahmed Ali'} />
+          </Field>
+        </> : <>
+          <p className="text-slate-600 dark:text-slate-300">
+            One sheet in the HR renewal format: Project, HR Code, Full Name, Short Name, Business Unit, Department, Team, Direct Manager,
+            Title, Hiring Date and Contract End Date, in hiring-date order.
+          </p>
+          <p className="text-xs text-slate-500">Business unit, department and direct manager aren't stored per person, so they're filled in for every row from here (remembered on this computer).</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label="Business unit"><input className="input" value={fields.businessUnit} onChange={setField('businessUnit')} placeholder="e.g. Business Solutions" /></Field>
+            <Field label="Department"><input className="input" value={fields.department} onChange={setField('department')} placeholder="e.g. Offshoring Services" /></Field>
+            <Field label="Direct manager"><input className="input" value={fields.directManager} onChange={setField('directManager')} placeholder="e.g. Ahmed Osman" /></Field>
+          </div>
+        </>}
       </div>
     </Modal>
   )

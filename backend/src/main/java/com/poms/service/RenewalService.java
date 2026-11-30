@@ -132,7 +132,8 @@ public class RenewalService {
                 po == null ? null : EmployeeService.blankToNull(po.getSpocEmail()));
     }
 
-    private Map<Long, RenewalRow> rowsFor(Collection<Long> ids) {
+    /** Rows for the given people (contract end as the due date, PO end when none). Needs a transaction. */
+    Map<Long, RenewalRow> rowsFor(Collection<Long> ids) {
         LocalDate today = clock.today();
         Set<Long> wanted = new HashSet<>(ids);
         Map<Long, PoAssignment> current = assignments.findAllWithDetails().stream().filter(PoAssignment::isActive)

@@ -19,8 +19,9 @@ import java.util.List;
 public class RenewalController {
 
     private final RenewalService service;
+    private final com.poms.service.RenewalExcelService excel;
 
-    public RenewalController(RenewalService service) { this.service = service; }
+    public RenewalController(RenewalService service, com.poms.service.RenewalExcelService excel) { this.service = service; this.excel = excel; }
 
     @GetMapping
     @Operation(summary = "Contracts (type=CONTRACT) or POs (type=PO) ending in a month (month=yyyy-MM, default this month)")
@@ -49,5 +50,16 @@ public class RenewalController {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
                 .body(service.pdf(ids, spoc));
+    }
+
+    @GetMapping("/xlsx")
+    @Operation(summary = "Renewal list as an Excel sheet (HR format); business unit, department and direct manager apply to every row")
+    public ResponseEntity<byte[]> xlsx(@RequestParam List<Long> ids, @RequestParam(required = false) String businessUnit,
+                                       @RequestParam(required = false) String department, @RequestParam(required = false) String directManager) {
+        String name = "Renewal list " + java.time.LocalDate.now() + ".xlsx";
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
+                .body(excel.xlsx(ids, businessUnit, department, directManager));
     }
 }
