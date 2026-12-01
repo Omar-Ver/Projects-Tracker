@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Mail, Phone, CalendarDays, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2,
-  Users, StickyNote, Clock, IdCard,
+  Users, StickyNote, Clock, IdCard, Plus,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
@@ -11,6 +11,7 @@ import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../com
 import HistoryTimeline from '../components/History'
 import ReallocateModal from '../components/ReallocateModal'
 import { RewardsSection } from '../components/Rewards'
+import PastWorkModal from '../components/PastWork'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -25,6 +26,12 @@ export default function EmployeeProfile() {
   const [lwd, setLwd] = useState('')
   const [askReplacement, setAskReplacement] = useState(false)
   const [dupVacancy, setDupVacancy] = useState(null) // { message } : the PO line already has an open vacancy
+  const [pastOpen, setPastOpen] = useState(false)
+  const removePast = async (a) => {
+    if (!window.confirm(`Remove ${a.poNumber} line ${a.lineNumber} (${a.startDate} to ${a.endDate}) from the history?`)) return
+    try { await api.del(`/api/employees/${id}/past-assignments/${a.id}`); toast.success('Removed from the PO history'); refresh() }
+    catch (e) { toast.error('Could not remove it', errorText(e)) }
+  }
   const [saving, setSaving] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [focusId, setFocusId] = useState(false)
@@ -176,7 +183,10 @@ export default function EmployeeProfile() {
 
           {/* History */}
           <section className="card overflow-hidden">
-            <h2 className="flex items-center gap-2 p-5 pb-3 font-semibold"><History className="h-4 w-4 text-indigo-500" />PO history log <span className="text-xs font-normal text-slate-400">(read-only)</span></h2>
+            <div className="flex flex-wrap items-center gap-2 p-5 pb-3">
+              <h2 className="flex flex-1 items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />PO history log</h2>
+              {can.employees && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setPastOpen(true)} title="Record PO work that wasn't entered at the time"><Plus className="h-3.5 w-3.5" />Add past PO</button>}
+            </div>
             {emp.poHistory.length ? (
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
@@ -187,7 +197,12 @@ export default function EmployeeProfile() {
                         <td className="td font-semibold">{a.poNumber}</td><td className="td">{a.lineNumber} · {a.lineDescription}</td>
                         <td className="td">{a.projectName}</td><td className="td">{fmtDate(a.startDate)}</td><td className="td">{fmtDate(a.endDate)}</td>
                         <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}</td>
-                        <td className="td"><span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason || '—'}</span></td>
+                        <td className="td">
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason || '—'}</span>
+                          {a.endReason === 'ADDED_LATER' && can.del.employees && (
+                            <button className="ml-2 text-xs text-rose-600 hover:underline" onClick={() => removePast(a)} title="Remove this entry (added by mistake)">Remove</button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -310,6 +325,7 @@ export default function EmployeeProfile() {
         <p>If they filled a vacancy, that vacancy is re-opened.</p>
         <p className="text-xs">For someone who is leaving, set a <b>last working day</b> instead. Employees who appear on an issued invoice can’t be deleted.</p>
       </ConfirmDialog>
+      {pastOpen && <PastWorkModal employee={emp} onClose={() => setPastOpen(false)} onSaved={() => { setPastOpen(false); refresh() }} />}
       <EditModal open={editOpen} onClose={() => { setEditOpen(false); setFocusId(false) }} emp={emp} onSaved={refresh} focusId={focusId} />
       <ReallocateModal open={transferOpen} onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />
     </div>
@@ -394,7 +410,10 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
         <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>
         <Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field>
         <Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field>
-        <Field label="Resignation submitted on"><input type="date" className="input" value={f.resignedOn} onChange={set('resignedOn')} /></Field>
+        <Field label="Resignation date" hint="The last working day: Resigned once it has passed (Resigning until then); the contract ends on it">
+          <input type="date" className="input" min={f.hireDate || undefined} value={f.resignedOn}
+            onChange={(e) => { const d = e.target.value; if (d) { setEndFollows(false); setEndChanged(false) } setF({ ...f, resignedOn: d, contractEndDate: d || f.contractEndDate }) }} />
+        </Field>
         <Field label="Resignation reason" className="sm:col-span-2"><input className="input" value={f.resignationReason} onChange={set('resignationReason')} /></Field>
         <Field label="Skills" className="sm:col-span-3"><input className="input" value={f.skills} onChange={set('skills')} /></Field>
         <Field label="Notes" className="sm:col-span-3"><textarea rows={3} className="input" value={f.notes} onChange={set('notes')} /></Field>

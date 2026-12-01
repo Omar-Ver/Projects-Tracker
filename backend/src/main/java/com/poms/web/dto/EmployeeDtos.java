@@ -70,6 +70,12 @@ public final class EmployeeDtos {
                                             @NotNull(message = "Choose the last working day") LocalDate lastWorkingDay,
                                             Boolean requireReplacement, @Size(max = 500) String reason) {}
 
+    /** Past PO work entered later: the line, the period (ended before today) and the monthly rate (default: the line's). */
+    public record PastAssignmentRequest(@NotNull(message = "Choose the PO line") Long lineItemId,
+                                        @NotNull(message = "Choose the start date") LocalDate startDate,
+                                        @NotNull(message = "Choose the end date") LocalDate endDate,
+                                        @PositiveOrZero BigDecimal monthlyRate, Long projectId) {}
+
     /** Merge two records: everything of {@code removeId} moves into {@code keepId}, which is kept. */
     public record MergeRequest(@NotNull(message = "Choose the record to keep") Long keepId,
                                @NotNull(message = "Choose the record to merge in") Long removeId) {}

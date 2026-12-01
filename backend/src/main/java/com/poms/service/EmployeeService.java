@@ -230,6 +230,96 @@ public class EmployeeService {
                 + lineItem.getLineNumber() + " from " + poStart + (vacancy != null ? " (fills vacancy #" + vacancy.getId() + ")" : ""));
         audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + lineItem.getLineNumber(),
                 code + " " + e.getFullName() + " billed from " + poStart + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : ""));
+        // entered with a resignation date (e.g. someone who already left): record it as their last working day
+        if (e.getResignedOn() != null) {
+            assignments.flush();
+            applyResignationDate(e, e.getResignedOn());
+        }
+        return detail(e);
+    }
+
+    /**
+     * A resignation date typed into the add / edit form becomes the last working day (no replacement is opened;
+     * use the Resignation panel for that). For someone already resigned (administrators), the date is corrected.
+     */
+    private void applyResignationDate(Employee e, LocalDate date) {
+        if (date.isBefore(e.getHireDate()))
+            throw ApiException.rule("Resignation date before hire date.", Map.of("resignedOn", "The resignation date can't be before the hire date (" + e.getHireDate() + ")."));
+        if (e.getStatus() != EmployeeStatus.RESIGNED) {
+            setLastWorkingDay(e.getId(), new LastWorkingDayRequest(date, e.getReplacementRequested() == null ? false : null));
+            return;
+        }
+        if (date.isAfter(clock.today()))
+            throw ApiException.rule("Date in the future.", Map.of("resignedOn", e.getEmployeeId()
+                    + " has already resigned: the corrected date must be today or earlier."));
+        LocalDate old = e.getLastWorkingDay();
+        assignments.findByEmployeeIdOrderByStartDateDesc(e.getId()).stream()
+                .filter(a -> !a.isActive() && "RESIGNED".equals(a.getEndReason()) && Objects.equals(a.getEndDate(), old)).findFirst()
+                .ifPresent(a -> a.setEndDate(date.isBefore(a.getStartDate()) ? a.getStartDate() : date));
+        e.setLastWorkingDay(date);
+        e.setContractEndDate(date);
+        audit.record("LWD_SET", "Employee", e.getId(), e.getEmployeeId(), "Last working day corrected " + old + " → " + date + "; contract end " + date);
+    }
+
+    // ================================================================== past PO work (history added later)
+
+    public static final String ADDED_LATER = "ADDED_LATER";
+
+    /**
+     * Records PO work that wasn't entered at the time: a closed assignment on a PO line for a past period.
+     * It counts like any other history (reports, re-generated invoices for those months).
+     */
+    @Transactional
+    public EmployeeDetail addPastAssignment(Long id, PastAssignmentRequest req) {
+        Employee e = find(id);
+        PoLineItem li = poService.findLineItem(req.lineItemId());
+        PurchaseOrder po = li.getPurchaseOrder();
+        LocalDate from = req.startDate(), to = req.endDate();
+        String where = po.getPoNumber() + " line " + li.getLineNumber();
+        if (to.isBefore(from)) throw ApiException.rule("The period ends before it starts.", Map.of("endDate", "Pick an end date on or after the start."));
+        if (!to.isBefore(clock.today()))
+            throw ApiException.rule("Not a past period.", Map.of("endDate", "This is for work that has ended (before today). For current work use Assign / Re-allocate PO."));
+        if (from.isBefore(po.getStartDate()) || to.isAfter(po.getEndDate()))
+            throw ApiException.rule("Outside the PO period.", Map.of("startDate", where + " runs " + po.getStartDate() + " to " + po.getEndDate() + "."));
+        if (e.getLastWorkingDay() != null && from.isAfter(e.getLastWorkingDay()))
+            throw ApiException.rule("After the last working day.", Map.of("startDate", e.getEmployeeId() + "'s last working day is " + e.getLastWorkingDay() + "."));
+        for (PoAssignment a : assignments.findByEmployeeIdOrderByStartDateDesc(id)) {
+            LocalDate aEnd = a.getEndDate() == null ? LocalDate.MAX : a.getEndDate();
+            if (!from.isAfter(aEnd) && !to.isBefore(a.getStartDate()))
+                throw ApiException.rule("Overlaps other PO work.", Map.of("startDate", "Overlaps " + a.getLineItem().getPurchaseOrder().getPoNumber()
+                        + " line " + a.getLineItem().getLineNumber() + " (" + a.getStartDate() + " to " + (a.getEndDate() == null ? "now" : a.getEndDate())
+                        + "). One person is billed on one line at a time."));
+        }
+        java.math.BigDecimal rate = req.monthlyRate() != null ? req.monthlyRate() : li.getMonthlyRate();
+        PoAssignment a = new PoAssignment(e, li, from, rate);
+        if (req.projectId() != null && !req.projectId().equals(po.getProject().getId()))
+            a.setProject(projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found."))));
+        a.close(to, ADDED_LATER);
+        assignments.save(a);
+        String note = "";
+        if (from.isBefore(e.getHireDate())) { note = "; hire date " + e.getHireDate() + " → " + from; e.setHireDate(from); }
+        audit.record("PO_HISTORY_ADDED", "Employee", id, e.getEmployeeId(), where + " from " + from + " to " + to + " at " + rate + "/mo (added later)" + note);
+        audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
+                e.getEmployeeId() + " " + e.getFullName() + " " + from + " to " + to + " (past work added later)");
+        return detail(e);
+    }
+
+    /** Removes past PO work that was added by hand, unless it has been billed on an issued invoice. */
+    @Transactional
+    public EmployeeDetail removePastAssignment(Long id, Long assignmentId) {
+        Employee e = find(id);
+        PoAssignment a = assignments.findById(assignmentId).filter(x -> x.getEmployee().getId().equals(id))
+                .orElseThrow(() -> ApiException.notFound("PO history entry not found."));
+        if (!ADDED_LATER.equals(a.getEndReason()))
+            throw ApiException.rule("Only PO work that was added later can be removed here.");
+        String poNo = a.getLineItem().getPurchaseOrder().getPoNumber(), line = a.getLineItem().getLineNumber();
+        List<String> billed = invoices.findAll().stream().filter(inv -> inv.getLines().stream().anyMatch(l -> l.getEmployeeCode().equals(e.getEmployeeId())
+                && l.getPoNumber().equals(poNo) && l.getLineNumber().equals(line)
+                && !l.getPeriodTo().isBefore(a.getStartDate()) && !l.getPeriodFrom().isAfter(a.getEndDate()))).map(Invoice::getInvoiceNumber).toList();
+        if (!billed.isEmpty())
+            throw ApiException.rule("Already invoiced.", Map.of("assignment", "This period is billed on issued invoice(s) " + String.join(", ", billed) + "."));
+        assignments.delete(a);
+        audit.record("PO_HISTORY_REMOVED", "Employee", id, e.getEmployeeId(), poNo + " line " + line + " " + a.getStartDate() + " to " + a.getEndDate());
         return detail(e);
     }
 
@@ -293,6 +383,7 @@ public class EmployeeService {
             throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
 
         LocalDate oldHire = e.getHireDate();
+        LocalDate oldResigned = e.getResignedOn();
         if (codeChanged) { e.setEmployeeId(newCode); e.setSystemEmployeeId(false); }
         apply(e, req.fullName(), email, phone, req.role(), req.hireDate(), salary,
                 req.skills(), req.experienceYears());
@@ -306,6 +397,10 @@ public class EmployeeService {
         }
         audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(),
                 e.getFullName() + (codeChanged ? "; Employee ID " + oldCode + " → " + newCode : ""));
+        // A resignation date entered (or changed) here is the last working day: Resigned once it has passed
+        // (Resigning until then), with the contract ending on it.
+        if (e.getResignedOn() != null && !e.getResignedOn().equals(oldResigned) && !e.getResignedOn().equals(e.getLastWorkingDay()))
+            applyResignationDate(e, e.getResignedOn());
         return detail(e);
     }
 
@@ -338,6 +433,9 @@ public class EmployeeService {
         if (lwd == null) {
             e.setLastWorkingDay(null);
             e.setReplacementRequested(null);
+            // no longer leaving: the contract goes back to its yearly term
+            LocalDate term = defaultContractEnd(e.getHireDate(), today);
+            if (!Objects.equals(term, e.getContractEndDate())) { e.setContractEndDate(term); messages.add("Contract end back to " + term + "."); }
             if (e.getStatus() == EmployeeStatus.RESIGNING) {
                 e.setStatus(EmployeeStatus.HIRED);
                 messages.add("Last working day removed - " + e.getEmployeeId() + " is back to HIRED.");
@@ -361,6 +459,8 @@ public class EmployeeService {
             messages.add("Status changed " + before + " -> RESIGNING (last working day " + lwd + ").");
         else
             messages.add("Last working day updated to " + lwd + ".");
+        // someone who resigns: the contract ends on the last working day
+        if (!lwd.equals(e.getContractEndDate())) { e.setContractEndDate(lwd); messages.add("Contract end set to " + lwd + "."); }
 
         // The replacement decision is taken once, when the resignation is first recorded. Moving the date later keeps
         // it; to stop a replacement the vacancy itself is cancelled.

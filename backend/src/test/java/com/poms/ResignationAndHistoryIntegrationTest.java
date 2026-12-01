@@ -1,0 +1,134 @@
+package com.poms;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.poms.domain.AppUser;
+import com.poms.domain.UserRole;
+import com.poms.repository.AppUserRepository;
+import com.poms.service.ClockService;
+import com.poms.service.EmployeeService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** A resignation date sets the status and contract end; past PO work can be added (and removed) later. */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:poms-history-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "poms.lifecycle-cron=-"
+})
+class ResignationAndHistoryIntegrationTest {
+
+    @Autowired WebApplicationContext context;
+    @Autowired ObjectMapper json;
+    @Autowired AppUserRepository users;
+    @Autowired PasswordEncoder encoder;
+    @Autowired ClockService clock;
+    MockMvc mvc;
+    static int seq = 0;
+
+    @BeforeEach
+    void setUp() {
+        if (!users.existsByUsername("qa-history")) {
+            AppUser a = new AppUser("qa-history", "QA", encoder.encode("qa-pass-123"), UserRole.ADMIN);
+            a.setMustChangePassword(false);
+            users.save(a);
+        }
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
+                .defaultRequest(get("/").with(csrf()).with(user("qa-history").authorities(new SimpleGrantedAuthority("PERM_ADMIN")))).build();
+    }
+
+    private JsonNode call(MockHttpServletRequestBuilder req, Object body, int expected) throws Exception {
+        if (body != null) req = req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        String s = mvc.perform(req).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+        return s.isEmpty() ? null : json.readTree(s);
+    }
+
+    private JsonNode hire(String name, long line, LocalDate hired, LocalDate resigned) throws Exception {
+        int n = ++seq;
+        Map<String, Object> b = new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", "hist" + n + "@example.test",
+                "phone", "+20122000" + (100 + n), "role", "Dev", "hireDate", hired.toString(), "lineItemId", line, "additionalHeadcount", true));
+        if (resigned != null) b.put("extra", Map.of("resignedOn", resigned.toString()));
+        return call(post("/api/employees"), b, 201);
+    }
+
+    private static Map<String, Object> edit(JsonNode d, Map<String, Object> extra) {
+        Map<String, Object> b = new HashMap<>();
+        b.put("fullName", d.get("fullName").asText()); b.put("role", d.get("role").asText()); b.put("hireDate", d.get("hireDate").asText());
+        b.put("email", d.get("email").asText()); b.put("phone", d.get("phone").asText());
+        b.put("extra", extra);
+        return b;
+    }
+
+    @Test
+    void resignationDateAndPastPoWork() throws Exception {
+        LocalDate t = clock.today();
+        long projectId = call(get("/api/projects"), null, 200).get(0).get("id").asLong();
+        JsonNode po = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-HIST-1", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(8).toString(), "endDate", t.plusMonths(4).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 4),
+                        Map.of("lineNumber", "20", "description", "QA", "monthlyRate", 20000, "headcount", 2))), 201);
+        long line10 = po.get("lineItems").get(0).get("id").asLong(), line20 = po.get("lineItems").get(1).get("id").asLong();
+
+        // editing in a resignation date that has passed: Resigned, contract ends that day, allocation closed
+        JsonNode a = hire("Ali Edited", line10, t.minusMonths(3), null);
+        long aId = a.get("id").asLong();
+        JsonNode aEd = call(put("/api/employees/" + aId), edit(a, Map.of("resignedOn", t.minusDays(5).toString())), 200);
+        assertThat(aEd.get("status").asText()).isEqualTo("RESIGNED");
+        assertThat(aEd.get("lastWorkingDay").asText()).isEqualTo(t.minusDays(5).toString());
+        assertThat(aEd.get("contractEndDate").asText()).isEqualTo(t.minusDays(5).toString());
+        assertThat(aEd.get("currentAssignment").isNull()).isTrue();
+
+        // entered with a future resignation date: Resigning until then, contract ends that day, no replacement opened
+        JsonNode b = hire("Basma Leaving", line10, t.minusMonths(1), t.plusDays(20));
+        assertThat(b.get("status").asText()).isEqualTo("RESIGNING");
+        assertThat(b.get("contractEndDate").asText()).isEqualTo(t.plusDays(20).toString());
+        assertThat(b.get("replacementRequested").asBoolean()).isFalse();
+
+        // the Resignation panel also moves the contract end, and removing the date restores the yearly term
+        JsonNode c = hire("Cairo Staying", line20, t.minusMonths(2), null);
+        long cId = c.get("id").asLong();
+        String yearly = c.get("contractEndDate").asText();
+        JsonNode set = call(put("/api/employees/" + cId + "/last-working-day"), Map.of("lastWorkingDay", t.plusDays(30).toString(), "requireReplacement", false), 200);
+        assertThat(set.get("employee").get("contractEndDate").asText()).isEqualTo(t.plusDays(30).toString());
+        Map<String, Object> clear = new HashMap<>(); clear.put("lastWorkingDay", null); clear.put("requireReplacement", null);
+        assertThat(call(put("/api/employees/" + cId + "/last-working-day"), clear, 200).get("employee").get("contractEndDate").asText()).isEqualTo(yearly);
+
+        // past PO work for Ali on line 20, before he joined line 10
+        LocalDate from = t.minusMonths(7), to = t.minusMonths(3).minusDays(1);
+        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.plusDays(3).toString()), 422);   // not past
+        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.minusMonths(2).toString()), 422); // overlaps line 10
+        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", t.minusMonths(9).toString(), "endDate", to.toString()), 422);  // before the PO
+        JsonNode withPast = call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
+        JsonNode added = null;
+        for (JsonNode h : withPast.get("poHistory")) if (EmployeeService.ADDED_LATER.equals(h.get("endReason").asText())) added = h;
+        assertThat(added).isNotNull();
+        assertThat(added.get("lineNumber").asText()).isEqualTo("20");
+        assertThat(added.get("monthlyRate").decimalValue()).isEqualByComparingTo("20000");
+        assertThat(withPast.get("hireDate").asText()).isEqualTo(from.toString());   // worked here earlier than the recorded hire date
+        // the line shows him as a past user
+        assertThat(call(get("/api/dashboard"), null, 200).toString()).contains("Ali Edited");
+        // and it can be removed again (added by mistake)
+        JsonNode removed = call(delete("/api/employees/" + aId + "/past-assignments/" + added.get("id").asLong()), null, 200);
+        assertThat(removed.get("poHistory").toString()).doesNotContain(EmployeeService.ADDED_LATER);
+    }
+}

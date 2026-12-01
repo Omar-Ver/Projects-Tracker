@@ -65,6 +65,14 @@ public class EmployeeController {
     @Operation(summary = "Permanently delete an employee entered by mistake (refused once they are on an issued invoice)")
     public void delete(@PathVariable Long id) { service.delete(id); }
 
+    @PostMapping("/employees/{id}/past-assignments")
+    @Operation(summary = "Add past PO work that wasn't recorded at the time (PO line + period)")
+    public EmployeeDetail addPast(@PathVariable Long id, @Valid @RequestBody PastAssignmentRequest req) { return service.addPastAssignment(id, req); }
+
+    @DeleteMapping("/employees/{id}/past-assignments/{assignmentId}")
+    @Operation(summary = "Remove past PO work that was added later (not once invoiced)")
+    public EmployeeDetail removePast(@PathVariable Long id, @PathVariable Long assignmentId) { return service.removePastAssignment(id, assignmentId); }
+
     @PutMapping("/employees/{id}/last-working-day")
     @Operation(summary = "Set / change / remove the Last Working Day, optionally requesting a replacement")
     public LifecycleChange setLastWorkingDay(@PathVariable Long id, @RequestBody LastWorkingDayRequest req) {

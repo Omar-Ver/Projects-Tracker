@@ -10,6 +10,7 @@ import { ConfirmDialog, Field, IconButton, Modal, ProgressBar, StatusBadge, Togg
 import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
 import { PositionModal } from './Positions'
+import PastWorkModal from './PastWork'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
@@ -217,7 +218,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         </button>
                       )}
                     </div>
-                    {(li.users?.length > 0 || li.vacancies.length > 0) && (
+                    {(li.users?.length > 0 || li.vacancies.length > 0 || can.employees) && (
                       <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                         onClick={() => toggleLine(li.lineItemId)} aria-expanded={openLines.has(li.lineItemId)}>
                         {openLines.has(li.lineItemId) ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -229,7 +230,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                 {openLines.has(li.lineItemId) && (
                   <tr className="bg-slate-50/70 dark:bg-slate-800/30">
                     <td colSpan={5} className="px-4 pb-3 pt-1">
-                      <LineUsers li={li} po={po} canEdit={can.pos} onChanged={onChanged} />
+                      <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.employees} onChanged={onChanged} />
                     </td>
                   </tr>
                 )}
@@ -274,10 +275,19 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
 }
 
 /** Per-person usage of one PO line: billed to date, still to come, and share of what the line has used. */
-function LineUsers({ li, po, canEdit, onChanged }) {
+function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
   const [editing, setEditing] = useState(null) // { kind: 'person' | 'vacancy', ... }
+  const [addPast, setAddPast] = useState(false)
   return (
     <div className="rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+      {canAddPast && (
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 text-xs dark:border-slate-800">
+          <span className="text-slate-500">Someone worked on this line but isn't listed?</span>
+          <button className="btn-secondary px-2 py-1 text-xs" onClick={() => setAddPast(true)}><Plus className="h-3 w-3" />Add past person</button>
+        </div>
+      )}
+      {addPast && <PastWorkModal line={{ lineItemId: li.lineItemId, lineNumber: li.lineNumber, description: li.description, monthlyRate: li.monthlyRate, poNumber: po.poNumber }}
+        onClose={() => setAddPast(false)} onSaved={() => { setAddPast(false); onChanged() }} />}
       <table className="w-full table-fixed text-xs">
         <colgroup><col className="w-[30%]" /><col className="w-[24%]" /><col className="w-[15%]" /><col className="w-[15%]" /><col className="w-[16%]" /></colgroup>
         <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
@@ -910,7 +920,7 @@ export function periodLength(start, end) {
 }
 
 /** Start date, duration and end date: changing the start or the duration sets the end; typing an end updates the duration. */
-function PoPeriodFields({ start, end, errors, onChange }) {
+export function PoPeriodFields({ start, end, errors, onChange }) {
   const [dur, setDur] = useState(() => periodLength(start, end))
   // the form can be filled from elsewhere (a PO file): keep the duration in step with the dates it receives
   useEffect(() => {
