@@ -52,6 +52,10 @@ public class BulkController {
     @Operation(summary = "Merge two employee records into the one kept")
     public MergeResult mergeEmployees(@Valid @RequestBody MergeRequest req) { return merge.mergeEmployees(req.keepId(), req.removeId()); }
 
+    @PostMapping("/projects/merge")
+    @Operation(summary = "Merge two projects into the one kept")
+    public MergeResult mergeProjects(@Valid @RequestBody MergeRequest req) { return merge.mergeProjects(req.keepId(), req.removeId()); }
+
     @PostMapping("/purchase-orders/merge")
     @Operation(summary = "Merge two purchase orders into the one kept")
     public MergeResult mergeOrders(@Valid @RequestBody MergeRequest req) { return merge.mergeOrders(req.keepId(), req.removeId()); }

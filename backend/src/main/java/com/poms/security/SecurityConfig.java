@@ -98,6 +98,7 @@ public class SecurityConfig {
                     // merging removes one of the two records
                     .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES"))
                     .requestMatchers(HttpMethod.POST, "/api/purchase-orders/merge").access(allOf("DELETE", "POS"))
+                    .requestMatchers(HttpMethod.POST, "/api/projects/merge").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").access(allOf("DELETE", "INVOICES"))
                     .requestMatchers(HttpMethod.DELETE, "/api/**").denyAll()
                     // everyone signed in can view

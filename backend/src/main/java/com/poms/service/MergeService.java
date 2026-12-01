@@ -22,6 +22,7 @@ public class MergeService {
     public record MergeResult(Long keptId, String kept, String removed, List<String> details) {}
 
     private final PurchaseOrderRepository orders;
+    private final ProjectRepository projects;
     private final PoLineItemRepository lines;
     private final EmployeeRepository employees;
     private final PoAssignmentRepository assignments;
@@ -32,10 +33,10 @@ public class MergeService {
     private final AuditService audit;
     private final EntityManager em;
 
-    public MergeService(PurchaseOrderRepository orders, PoLineItemRepository lines, EmployeeRepository employees,
+    public MergeService(PurchaseOrderRepository orders, ProjectRepository projects, PoLineItemRepository lines, EmployeeRepository employees,
                         PoAssignmentRepository assignments, VacantPositionRepository vacancies, EmployeeRewardRepository rewards,
                         SalaryChangeRepository salaryChanges, InvoiceRepository invoices, AuditService audit, EntityManager em) {
-        this.orders = orders; this.lines = lines; this.employees = employees; this.assignments = assignments;
+        this.orders = orders; this.projects = projects; this.lines = lines; this.employees = employees; this.assignments = assignments;
         this.vacancies = vacancies; this.rewards = rewards; this.salaryChanges = salaryChanges; this.invoices = invoices;
         this.audit = audit; this.em = em;
     }
@@ -107,6 +108,49 @@ public class MergeService {
         audit.record("PO_MERGED", "PurchaseOrder", keepId, keepNo, goneNo + " merged into " + keepNo + ": " + String.join("; ", details));
         audit.record("PO_DELETED", "PurchaseOrder", removeId, goneNo, "merged into " + keepNo);
         return new MergeResult(keepId, keepNo, goneNo, details);
+    }
+
+    // ================================================================== projects
+
+    /** Moves every PO, shared-PO allocation and open position of project {@code removeId} into {@code keepId}, then deletes it. */
+    @Transactional
+    public MergeResult mergeProjects(Long keepId, Long removeId) {
+        if (keepId == null || removeId == null) throw ApiException.rule("Choose the project to keep and the project to merge into it.");
+        if (keepId.equals(removeId)) throw ApiException.rule("Choose two different projects.");
+        Project keep = projects.findById(keepId).orElseThrow(() -> ApiException.notFound("Project " + keepId + " not found."));
+        Project gone = projects.findById(removeId).orElseThrow(() -> ApiException.notFound("Project " + removeId + " not found."));
+        List<String> billed = invoices.findAll().stream().filter(i -> removeId.equals(i.getProjectId())).map(Invoice::getInvoiceNumber).sorted().toList();
+        if (!billed.isEmpty())
+            throw ApiException.rule("Project already invoiced.", Map.of("merge", gone.getName() + " is on issued invoice(s) " + String.join(", ", billed)
+                    + ". Issued invoices never change, so keep " + gone.getName() + " and merge " + keep.getName() + " into it instead."));
+
+        List<String> details = new ArrayList<>();
+        int pos = 0;
+        for (PurchaseOrder po : orders.findAll()) if (po.getProject().getId().equals(removeId)) { po.setProject(keep); pos++; }
+        if (pos > 0) details.add(pos + " PO(s) moved");
+        int people = 0;
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (a.getProject() == null || !a.getProject().getId().equals(removeId)) continue;
+            // on a PO that now belongs to the kept project the extra project link adds nothing
+            a.setProject(a.getLineItem().getPurchaseOrder().getProject().getId().equals(keepId) ? null : keep);
+            people++;
+        }
+        if (people > 0) details.add(people + " allocation(s) on shared POs moved");
+        int open = 0;
+        for (VacantPosition v : vacancies.findAllWithDetails())
+            if (v.getProject() != null && v.getProject().getId().equals(removeId)) { v.setProject(keep); open++; }
+        if (open > 0) details.add(open + " position(s) moved");
+        if (keep.getClientName() == null && gone.getClientName() != null) { keep.setClientName(gone.getClientName()); details.add("client name filled in"); }
+        if (gone.getDescription() != null && !gone.getDescription().isBlank()) {
+            String d = (keep.getDescription() == null || keep.getDescription().isBlank() ? "" : keep.getDescription() + "\n") + "[from " + gone.getName() + "] " + gone.getDescription();
+            keep.setDescription(d.length() > 1000 ? d.substring(0, 1000) : d);
+        }
+        em.flush();
+        projects.delete(gone);
+        em.flush();
+        audit.record("PROJECT_MERGED", "Project", keepId, keep.getName(), gone.getName() + " merged in" + (details.isEmpty() ? "" : ": " + String.join("; ", details)));
+        audit.record("PROJECT_DELETED", "Project", removeId, gone.getName(), "merged into " + keep.getName());
+        return new MergeResult(keepId, keep.getName(), gone.getName(), details);
     }
 
     // ================================================================== employees

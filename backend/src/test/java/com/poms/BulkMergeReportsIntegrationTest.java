@@ -42,7 +42,7 @@ class BulkMergeReportsIntegrationTest {
     @Autowired PasswordEncoder encoder;
     @Autowired ClockService clock;
     MockMvc admin;
-    int seq = 0;
+    static int seq = 0;   // shared by both tests: they use the same database, emails must stay unique
 
     @BeforeEach
     void setUp() {
@@ -84,6 +84,34 @@ class BulkMergeReportsIntegrationTest {
         Map<String, Object> b = new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", "bulk" + n + "@example.test",
                 "phone", "+20111000" + (100 + n), "role", "Dev", "hireDate", hired.toString(), "lineItemId", line, "additionalHeadcount", true));
         return call(admin, post("/api/employees"), b, 201);
+    }
+
+    @Test
+    void mergeTwoProjects() throws Exception {
+        LocalDate t = clock.today();
+        long keep = call(admin, post("/api/projects"), Map.of("name", "Merge Keep Project", "clientName", "ACME"), 201).get("id").asLong();
+        long gone = call(admin, post("/api/projects"), Map.of("name", "Merge Gone Project", "description", "old name for the same work"), 201).get("id").asLong();
+        long po = call(admin, post("/api/purchase-orders"), Map.of("poNumber", "PO-PRJ-MERGE", "projectId", gone, "currency", "EGP",
+                "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(11).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 2))), 201).get("id").asLong();
+        long line = call(admin, get("/api/purchase-orders/" + po), null, 200).get("lineItems").get(0).get("id").asLong();
+        long person = hire("Pia Project", line, t.minusDays(10)).get("id").asLong();
+        call(admin, post("/api/vacancies"), Map.of("projectId", gone, "role", "Waiting for a PO"), 201);   // position with no PO yet
+
+        call(as("qa-bulk-editor"), post("/api/projects/merge"), Map.of("keepId", keep, "removeId", gone), 403);   // needs Delete + Projects
+        call(admin, post("/api/projects/merge"), Map.of("keepId", keep, "removeId", keep), 422);
+        JsonNode r = call(admin, post("/api/projects/merge"), Map.of("keepId", keep, "removeId", gone), 200);
+        assertThat(r.get("details").toString()).contains("1 PO(s) moved").contains("1 position(s) moved");
+
+        List<String> names = new ArrayList<>();
+        call(admin, get("/api/projects"), null, 200).forEach(p -> names.add(p.get("name").asText()));
+        assertThat(names).contains("Merge Keep Project").doesNotContain("Merge Gone Project");
+        assertThat(call(admin, get("/api/purchase-orders/" + po), null, 200).get("projectName").asText()).isEqualTo("Merge Keep Project");
+        assertThat(call(admin, get("/api/employees/" + person), null, 200).get("currentAssignment").get("projectName").asText()).isEqualTo("Merge Keep Project");
+        boolean moved = false;
+        for (JsonNode v : call(admin, get("/api/vacancies?status=OPEN"), null, 200))
+            if (v.get("role").asText().equals("Waiting for a PO")) moved = v.get("projectName").asText().equals("Merge Keep Project");
+        assertThat(moved).isTrue();
     }
 
     @Test
