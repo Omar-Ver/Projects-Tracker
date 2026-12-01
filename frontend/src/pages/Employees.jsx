@@ -106,15 +106,17 @@ function EmployeeTable() {
                 </p>
               </td>
               <td className="hidden px-4 py-3 text-sm xl:table-cell">
-                <p className="truncate" title={e.email || ''}>{e.email || '—'}</p>
-                <p className="truncate text-xs text-slate-500">{e.phone}</p>
+                {can.see.contacts ? <>
+                  <p className="truncate" title={e.email || ''}>{e.email || '—'}</p>
+                  <p className="truncate text-xs text-slate-500">{e.phone}</p>
+                </> : <p className="text-xs text-slate-400">Hidden</p>}
               </td>
               <td className="px-4 py-3 text-sm">
                 {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p></> : <span className="text-slate-400">No PO</span>}
               </td>
               <td className="px-4 py-3 text-right text-sm tabular-nums">
                 <p>{e.billingRate ? money(e.billingRate, e.currency) : '—'}</p>
-                <p className="text-xs text-slate-500">{e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</p>
+                <p className="text-xs text-slate-500">{!can.see.salaries ? '' : e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</p>
               </td>
               <td className="px-4 py-3 text-sm">
                 <p className="whitespace-nowrap">{fmtDate(e.hireDate)}</p>

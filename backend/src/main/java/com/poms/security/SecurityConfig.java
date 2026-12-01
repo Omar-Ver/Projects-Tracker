@@ -82,7 +82,11 @@ public class SecurityConfig {
                     .requestMatchers("/api/saved-filters", "/api/saved-filters/**").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
-                    .requestMatchers("/api/users/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
+                    .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
+                    // sections and fields a role may see (administrators always can)
+                    .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority("PERM_SEE_INVOICES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/rewards", "/api/employees/*/rewards").hasAnyAuthority("PERM_SEE_REWARDS", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/employees/*/salary-changes").hasAnyAuthority("PERM_SEE_SALARIES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
                     .requestMatchers("/api/audit/**").hasAuthority("PERM_AUDIT")
                     // deletes: "Delete Records" plus the permission for that area

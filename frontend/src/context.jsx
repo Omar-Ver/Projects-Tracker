@@ -122,6 +122,11 @@ export function AuthProvider({ children }) {
     return {
       projects: has('PROJECTS'), pos: has('POS'), employees: has('EMPLOYEES'), invoices: has('INVOICES'),
       delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
+      // what the user's role lets them see (administrators see everything): sections, then sensitive fields
+      see: Object.fromEntries([
+        ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
+        ['invoices', 'SEE_INVOICES'], ['rewards', 'SEE_REWARDS'], ['salaries', 'SEE_SALARIES'], ['contacts', 'SEE_CONTACTS'],
+      ].map(([k, perm]) => [k, has('ADMIN') || has(perm)])),
       // deleting needs "Delete Records" plus the permission for that area
       del: {
         projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('POS'),

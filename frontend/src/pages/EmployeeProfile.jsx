@@ -114,10 +114,11 @@ export default function EmployeeProfile() {
         </div>
         {(can.employees || can.del.employees) && (
           <div className="flex flex-wrap gap-2">
-            {can.employees && !resigned && <>
-              <button className="btn-secondary" onClick={() => setEditOpen(true)}><Pencil className="h-4 w-4" />Edit</button>
-              <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />{cur ? 'Re-allocate PO' : 'Assign to PO'}</button>
-            </>}
+            {can.employees && (!resigned || can.admin) &&
+              <button className="btn-secondary" onClick={() => setEditOpen(true)} title={resigned ? 'Administrators can correct a resigned profile' : undefined}>
+                <Pencil className="h-4 w-4" />{resigned ? 'Edit (admin)' : 'Edit'}</button>}
+            {can.employees && !resigned &&
+              <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />{cur ? 'Re-allocate PO' : 'Assign to PO'}</button>}
             {can.del.employees && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleteOpen(true)} title="Delete this record permanently"><Trash2 className="h-4 w-4" />Delete</button>}
           </div>
         )}
@@ -142,7 +143,8 @@ export default function EmployeeProfile() {
       {resigned && (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-slate-300 bg-slate-100 p-4 text-sm dark:border-slate-700 dark:bg-slate-800/60">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
-          <p>Resigned on <b>{fmtDate(emp.lastWorkingDay)}</b>. The profile, Employee ID, contact details and PO history are retained read-only for auditing; the email, phone and ID can never be reused.</p>
+          <p>Resigned on <b>{fmtDate(emp.lastWorkingDay)}</b>. The profile, Employee ID, contact details and PO history are retained read-only for auditing; the email, phone and ID can never be reused.
+            {can.admin && <> As an administrator you can still correct the profile with <b>Edit (admin)</b>; changes are recorded in the history.</>}</p>
         </div>
       )}
 
@@ -170,7 +172,7 @@ export default function EmployeeProfile() {
             )}
           </section>
 
-          <RewardsSection emp={emp} />
+          {can.see.rewards && <RewardsSection emp={emp} />}
 
           {/* History */}
           <section className="card overflow-hidden">
@@ -218,8 +220,10 @@ export default function EmployeeProfile() {
         <div className="space-y-6">
           <section className="card space-y-4 p-5">
             <h2 className="font-semibold">Personal & contact</h2>
-            <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} />
-            <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} />
+            {can.see.contacts ? <>
+              <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} />
+              <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} />
+            </> : <Info icon={Lock} label="Email & phone" value="Hidden by your role" />}
             <Info icon={CalendarDays} label="Hire date" value={fmtDate(emp.hireDate)} />
             <Info icon={CalendarDays} label="Contract end" value={emp.contractEndDate ? fmtDate(emp.contractEndDate) : 'Not set'} />
             {emp.team && <Info icon={Users} label="Team" value={emp.team} />}
@@ -244,11 +248,13 @@ export default function EmployeeProfile() {
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4 text-indigo-500" />Financials</h2>
             <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
-            <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} />
-            <Info label="Margin (unit price − budget)" value={margin(emp.positionBudget)} />
-            <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />
-            <Info label="Margin after net (unit price − salary)" value={margin(emp.monthlySalary)} />
-            <SalaryChanges empId={emp.id} currency={cur?.currency} />
+            {can.see.salaries ? <>
+              <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} />
+              <Info label="Margin (unit price − budget)" value={margin(emp.positionBudget)} />
+              <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />
+              <Info label="Margin after net (unit price − salary)" value={margin(emp.monthlySalary)} />
+              <SalaryChanges empId={emp.id} currency={cur?.currency} />
+            </> : <Info icon={Lock} label="Salary, budget & margins" value="Hidden by your role" />}
           </section>
 
           {!resigned && can.employees && (
@@ -321,6 +327,7 @@ function Info({ label, value, icon: Icon, strong }) {
 
 function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   const toast = useToast()
+  const { can } = useAuth()   // fields the role can't see aren't shown; the server keeps their stored values
   const { date } = useSystem()
   const [f, setF] = useState(null)
   const [endFollows, setEndFollows] = useState(true)   // contract end follows the hire date until typed in by hand
@@ -370,16 +377,20 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
         <Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} autoFocus={focusId} onFocus={(e) => focusId && e.target.select()} /></Field>
         <Field label="Full name" required error={errors.fullName} className="sm:col-span-2"><input className="input" value={f.fullName} onChange={set('fullName')} /></Field>
         <Field label="Short name"><input className="input" value={f.shortName} onChange={set('shortName')} /></Field>
-        <Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field>
-        <Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field>
+        {can.see.contacts && <>
+          <Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field>
+          <Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field>
+        </>}
         <Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
         <Field label="Team"><input className="input" value={f.team} onChange={set('team')} /></Field>
         <Field label="Hire date" required error={errors.hireDate}><input type="date" className="input" value={f.hireDate} onChange={setHire} /></Field>
         <Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
           <input type="date" className={`input ${endChanged ? 'border-cyan-400 ring-2 ring-cyan-400/20' : ''}`} value={f.contractEndDate} onChange={setEnd} />
         </Field>
-        <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
-        <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>
+        {can.see.salaries && <>
+          <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
+          <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>
+        </>}
         <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>
         <Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field>
         <Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field>

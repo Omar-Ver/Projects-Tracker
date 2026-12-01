@@ -26,6 +26,13 @@ public class AppUser {
     /** Comma-separated {@link Permission} names. */
     @Column(nullable = false, length = 500)
     private String permissions = "";
+    /** The role this user has; null = permissions picked by hand ("Custom"). Its permissions are copied to the user. */
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "role_id")
+    private AppRole appRole;
+
+    public AppRole getAppRole() { return appRole; }
+    public void setAppRole(AppRole appRole) { this.appRole = appRole; }
 
     protected AppUser() {}
     public AppUser(String username, String fullName, String passwordHash, UserRole role) {

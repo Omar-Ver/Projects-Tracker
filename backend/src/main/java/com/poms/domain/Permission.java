@@ -1,21 +1,56 @@
 package com.poms.domain;
 
-/** What a user may change. Every signed-in user can view all data; permissions only unlock changes. */
-public enum Permission {
-    PROJECTS("Projects", "Create and edit projects"),
-    POS("POs & Vacancies", "Create and edit purchase orders, line items and vacancies"),
-    EMPLOYEES("Employees", "Onboard candidates, edit profiles, set last working days, transfers"),
-    INVOICES("Invoices", "Issue invoices"),
-    DELETE("Delete Records", "Permanently delete records in the areas above"),
-    AUDIT("Audit Log", "View the global audit log"),
-    ADMIN("Admin RBAC", "Manage users, permissions, company settings and the system date");
+import java.util.EnumSet;
+import java.util.Set;
 
+/**
+ * What a user may do, grouped by kind:
+ * <ul>
+ *   <li>SECTION - which parts of the app they can open (the Dashboard is always open);</li>
+ *   <li>FIELD - which sensitive fields they can see (hidden fields come back empty from the server);</li>
+ *   <li>CHANGE - what they may create, edit or delete, plus the audit log and administration.</li>
+ * </ul>
+ * Administrators can always see everything.
+ */
+public enum Permission {
+    // ---- what they may change
+    PROJECTS(Kind.CHANGE, "Projects", "Create and edit projects"),
+    POS(Kind.CHANGE, "POs & Vacancies", "Create and edit purchase orders, line items and vacancies"),
+    EMPLOYEES(Kind.CHANGE, "Employees", "Onboard candidates, edit profiles, set last working days, transfers"),
+    INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
+    DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
+    AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),
+    ADMIN(Kind.CHANGE, "Administration", "Manage users, roles, permissions, company settings and the system date"),
+
+    // ---- sections they can open
+    SEE_PROJECTS(Kind.SECTION, "Projects", "Projects page"),
+    SEE_POS(Kind.SECTION, "Purchase Orders", "Purchase orders, line items and open positions"),
+    SEE_EMPLOYEES(Kind.SECTION, "Employees | Candidates", "Employee list, profiles and vacancies"),
+    SEE_SPOC(Kind.SECTION, "Project SPOC", "Project SPOC page"),
+    SEE_INVOICES(Kind.SECTION, "Monthly Invoices", "Invoices, billing sheets and their amounts"),
+    SEE_REWARDS(Kind.SECTION, "Rewards", "One-time rewards"),
+
+    // ---- sensitive fields they can see
+    SEE_SALARIES(Kind.FIELD, "Salaries & budgets", "Current salary, position budget, margins and salary increases"),
+    SEE_CONTACTS(Kind.FIELD, "Contact details", "Employee email and phone number");
+
+    public enum Kind { CHANGE, SECTION, FIELD }
+
+    private final Kind kind;
     private final String label;
     private final String description;
 
-    Permission(String label, String description) { this.label = label; this.description = description; }
+    Permission(Kind kind, String label, String description) { this.kind = kind; this.label = label; this.description = description; }
 
+    public Kind kind() { return kind; }
     public String label() { return label; }
     public String description() { return description; }
     public String authority() { return "PERM_" + name(); }
+
+    /** Every section and field: what each built-in preset sees (they differ only in what they may change). */
+    public static Set<Permission> seeEverything() {
+        Set<Permission> out = EnumSet.noneOf(Permission.class);
+        for (Permission p : values()) if (p.kind != Kind.CHANGE) out.add(p);
+        return out;
+    }
 }

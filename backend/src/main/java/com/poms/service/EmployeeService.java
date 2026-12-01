@@ -228,6 +228,9 @@ public class EmployeeService {
     @Transactional
     public EmployeeDetail update(Long id, UpdateEmployeeRequest req) {
         Employee e = find(id);
+        if (e.getStatus() == EmployeeStatus.RESIGNED && !com.poms.security.Access.can(Permission.ADMIN))
+            throw ApiException.rule("Resigned profiles are read-only.", Map.of("employee",
+                    e.getEmployeeId() + " has resigned: only an administrator can correct the profile."));
         String oldCode = e.getEmployeeId();
         String newCode = Normalizer.isBlank(req.employeeId()) ? oldCode : Normalizer.employeeId(req.employeeId());
         boolean codeChanged = !newCode.equals(oldCode);
@@ -239,16 +242,24 @@ public class EmployeeService {
                 throw ApiException.rule("Employee ID is on issued invoices.", Map.of("employeeId",
                         oldCode + " already appears on issued invoice(s) " + String.join(", ", billed) + ", so the ID can't change."));
         }
-        UniquenessResult u = checkUnique(codeChanged ? newCode : null, req.email(), req.phone(), id);
+        // Fields this user's role can't see come back empty, so keep what's stored instead of saving the blanks.
+        boolean seesContacts = com.poms.security.Access.seesContacts(), seesSalaries = com.poms.security.Access.seesSalaries();
+        String email = seesContacts ? req.email() : e.getEmail();
+        String phone = seesContacts ? req.phone() : e.getPhone();
+        java.math.BigDecimal salary = seesSalaries ? req.monthlySalary() : e.getMonthlySalary();
+        java.math.BigDecimal budget = e.getPositionBudget();
+
+        UniquenessResult u = checkUnique(codeChanged ? newCode : null, email, phone, id);
         if (!u.available()) throw ApiException.conflict("Duplicate employee data detected.", u.conflicts());
         if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(req.hireDate()))
             throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
 
         LocalDate oldHire = e.getHireDate();
         if (codeChanged) { e.setEmployeeId(newCode); e.setSystemEmployeeId(false); }
-        apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
+        apply(e, req.fullName(), email, phone, req.role(), req.hireDate(), salary,
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
+        if (!seesSalaries) e.setPositionBudget(budget);
         // Keep the first assignment aligned with a corrected hire date.
         if (!oldHire.equals(req.hireDate())) {
             assignments.findByEmployeeIdOrderByStartDateDesc(id).stream()

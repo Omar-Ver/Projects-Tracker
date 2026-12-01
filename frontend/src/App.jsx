@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
-  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, History,
+  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, History, UserCog,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -22,25 +22,33 @@ import Rewards from './pages/Rewards'
 import Spocs from './pages/Spocs'
 import AuditLog from './pages/AuditLog'
 import Admin from './pages/Settings'
+import Administration from './pages/Administration'
 import Login from './pages/Login'
 
+// `needs`: a key of `can` ('admin', 'audit') or of `can.see` ('see.projects') - the item shows only when it's true.
 export const NAV_GROUPS = [
+  { label: 'Administration', items: [
+    { to: '/administration', label: 'Users & Roles', icon: UserCog, needs: 'admin' },
+    { to: '/admin', label: 'System Settings', icon: ShieldCheck, needs: 'admin' },
+  ] },
   { label: 'Operations', items: [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/projects', label: 'Projects', icon: FolderKanban },
-    { to: '/purchase-orders', label: 'Purchase Orders', icon: ClipboardList },
+    { to: '/projects', label: 'Projects', icon: FolderKanban, needs: 'see.projects' },
+    { to: '/purchase-orders', label: 'Purchase Orders', icon: ClipboardList, needs: 'see.pos' },
   ] },
   { label: 'Talent', items: [
-    { to: '/spocs', label: 'Project SPOC', icon: UserRoundCog },
-    { to: '/employees', label: 'Employees | Candidates', icon: Users },
+    { to: '/spocs', label: 'Project SPOC', icon: UserRoundCog, needs: 'see.spoc' },
+    { to: '/employees', label: 'Employees | Candidates', icon: Users, needs: 'see.employees' },
   ] },
   { label: 'Finance & System', items: [
-    { to: '/invoices', label: 'Monthly Invoices', icon: FileText },
-    { to: '/rewards', label: 'Rewards', icon: Gift },
+    { to: '/invoices', label: 'Monthly Invoices', icon: FileText, needs: 'see.invoices' },
+    { to: '/rewards', label: 'Rewards', icon: Gift, needs: 'see.rewards' },
     { to: '/audit', label: 'Audit Log', icon: History, needs: 'audit' },
-    { to: '/admin', label: 'Admin & Permissions', icon: ShieldCheck, needs: 'admin' },
   ] },
 ]
+
+/** Does `can` allow this `needs` key ('admin' or 'see.projects')? */
+export const allows = (can, needs) => !needs || needs.split('.').reduce((o, k) => (o == null ? o : o[k]), can) === true
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '')
 
@@ -71,7 +79,8 @@ function Shell() {
   const [peek, setPeek] = useState(false)          // desktop: minimized rail expanded while hovered
   const [paletteOpen, setPaletteOpen] = useState(false)
   const peekTimer = useRef(null)
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => !n.needs || can[n.needs]) })).filter((g) => g.items.length)
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => allows(can, n.needs)) })).filter((g) => g.items.length)
+  const only = (ok, el) => (ok ? el : <Navigate to="/dashboard" replace />)
   const expanded = pinned || peek                   // desktop only; the drawer is always full width
   const compact = !expanded                         // desktop rail: icons only
 
@@ -189,16 +198,17 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/projects" element={<Projects />} />
-          <Route path="/purchase-orders" element={<PurchaseOrders />} />
-          <Route path="/employees" element={<Employees />} />
-          <Route path="/employees/:id" element={<EmployeeProfile />} />
-          <Route path="/add" element={can.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
-          <Route path="/invoices" element={<Invoices />} />
-          <Route path="/rewards" element={<Rewards />} />
-          <Route path="/spocs" element={<Spocs />} />
-          <Route path="/audit" element={can.audit ? <AuditLog /> : <Navigate to="/dashboard" replace />} />
-          <Route path="/admin" element={can.admin ? <Admin /> : <Navigate to="/dashboard" replace />} />
+          <Route path="/projects" element={only(can.see.projects, <Projects />)} />
+          <Route path="/purchase-orders" element={only(can.see.pos, <PurchaseOrders />)} />
+          <Route path="/employees" element={only(can.see.employees, <Employees />)} />
+          <Route path="/employees/:id" element={only(can.see.employees, <EmployeeProfile />)} />
+          <Route path="/add" element={can.employees && can.see.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
+          <Route path="/invoices" element={only(can.see.invoices, <Invoices />)} />
+          <Route path="/rewards" element={only(can.see.rewards, <Rewards />)} />
+          <Route path="/spocs" element={only(can.see.spoc, <Spocs />)} />
+          <Route path="/audit" element={only(can.audit, <AuditLog />)} />
+          <Route path="/administration" element={only(can.admin, <Administration />)} />
+          <Route path="/admin" element={only(can.admin, <Admin />)} />
           <Route path="/settings" element={<Navigate to="/admin" replace />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

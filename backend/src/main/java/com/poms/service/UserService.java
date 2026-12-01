@@ -1,9 +1,11 @@
 package com.poms.service;
 
 import com.poms.common.ApiException;
+import com.poms.domain.AppRole;
 import com.poms.domain.AppUser;
 import com.poms.domain.Permission;
 import com.poms.domain.UserRole;
+import com.poms.repository.AppRoleRepository;
 import com.poms.repository.AppUserRepository;
 import com.poms.web.dto.AuthDtos.*;
 import org.springframework.http.HttpStatus;
@@ -37,11 +39,12 @@ public class UserService implements UserDetailsService {
             new String[]{"auditor@advansys-esc.com", "Demo Compliance Auditor", "AUDITOR"});
 
     private final AppUserRepository users;
+    private final AppRoleRepository roles;
     private final PasswordEncoder encoder;
     private final AuditService audit;
 
-    public UserService(AppUserRepository users, PasswordEncoder encoder, AuditService audit) {
-        this.users = users; this.encoder = encoder; this.audit = audit;
+    public UserService(AppUserRepository users, AppRoleRepository roles, PasswordEncoder encoder, AuditService audit) {
+        this.users = users; this.roles = roles; this.encoder = encoder; this.audit = audit;
     }
 
     // ------------------------------------------------------------------ Spring Security lookup
@@ -101,11 +104,13 @@ public class UserService implements UserDetailsService {
 
     // ------------------------------------------------------------------ administration
 
+    @Transactional(readOnly = true)
     public Catalog catalog() {
         return new Catalog(
                 Arrays.stream(UserRole.values()).map(r -> new RoleInfo(r.name(), r.label(),
                         r.defaults().stream().map(Enum::name).toList())).toList(),
-                Arrays.stream(Permission.values()).map(p -> new PermissionInfo(p.name(), p.label(), p.description())).toList());
+                Arrays.stream(Permission.values()).map(p -> new PermissionInfo(p.name(), p.label(), p.description(), p.kind().name())).toList(),
+                listRoles());
     }
 
     @Transactional(readOnly = true)
@@ -118,22 +123,25 @@ public class UserService implements UserDetailsService {
         String username = normalize(req.username());
         if (users.existsByUsername(username))
             throw ApiException.conflict("Username already taken.", Map.of("username", "A user called " + username + " already exists."));
-        UserRole role = role(req.role());
-        Set<Permission> perms = permissions(req.permissions(), role);
+        Resolved res = resolve(req.roleId(), req.role(), req.permissions());
+        UserRole role = res.preset();
+        Set<Permission> perms = res.permissions();
         String password = req.password() == null || req.password().isBlank() ? generatePassword() : req.password();
         checkStrength(password, username, "password");
         AppUser u = new AppUser(username, req.fullName().trim(), encoder.encode(password), role);
         u.setPermissionSet(perms);
+        u.setAppRole(res.appRole());
         users.save(u);
-        audit.record("USER_CREATED", "User", u.getId(), username, role.label() + "; permissions: " + names(perms));
+        audit.record("USER_CREATED", "User", u.getId(), username, dto(u).roleLabel() + "; permissions: " + names(perms));
         return new UserWithPassword(dto(u), password);
     }
 
     @Transactional
     public UserDto update(Long id, UpdateUserRequest req, String actingUser) {
         AppUser u = find(id);
-        UserRole role = role(req.role());
-        Set<Permission> perms = permissions(req.permissions(), role);
+        Resolved res = resolve(req.roleId(), req.role(), req.permissions());
+        UserRole role = res.preset();
+        Set<Permission> perms = res.permissions();
         boolean self = u.getUsername().equals(actingUser);
         if (self && (!req.enabled() || !perms.contains(Permission.ADMIN)))
             throw ApiException.rule("You can't disable your own account or remove your own Admin permission. Ask another administrator.");
@@ -142,7 +150,13 @@ public class UserService implements UserDetailsService {
             throw ApiException.rule("This is the last active administrator. Give someone else the Admin RBAC permission first.");
 
         List<String> changes = new ArrayList<>();
-        if (u.getRole() != role) changes.add("role " + u.getRole().label() + " → " + role.label());
+        String oldLabel = dto(u).roleLabel();
+        AppRole oldRole = u.getAppRole();
+        u.setAppRole(res.appRole());
+        u.setRole(role);
+        String newLabel = dto(u).roleLabel();
+        if (!Objects.equals(oldRole == null ? null : oldRole.getId(), res.appRole() == null ? null : res.appRole().getId()) || !oldLabel.equals(newLabel))
+            changes.add("role " + oldLabel + " → " + newLabel);
         Set<Permission> before = u.getPermissionSet();
         Set<Permission> added = EnumSet.noneOf(Permission.class); added.addAll(perms); added.removeAll(before);
         Set<Permission> removed = EnumSet.noneOf(Permission.class); removed.addAll(before); removed.removeAll(perms);
@@ -186,6 +200,7 @@ public class UserService implements UserDetailsService {
         String password = configuredPassword == null || configuredPassword.isBlank() ? generatePassword() : configuredPassword;
         AppUser u = new AppUser(normalize(username), "Administrator", encoder.encode(password), UserRole.ADMIN);
         u.setMustChangePassword(true);
+        u.setAppRole(roles.findFirstByPreset(UserRole.ADMIN).orElse(null));
         users.save(u);
         audit.record("USER_CREATED", "User", u.getId(), u.getUsername(), "initial administrator");
         return password;
@@ -200,6 +215,7 @@ public class UserService implements UserDetailsService {
         u.setPasswordHash(encoder.encode(password));
         u.setRole(UserRole.ADMIN);
         u.setPermissionSet(UserRole.ADMIN.defaults());
+        u.setAppRole(roles.findFirstByPreset(UserRole.ADMIN).orElse(null));
         u.setEnabled(true);
         u.setMustChangePassword(true);
         audit.recordSystem("ADMIN_RECOVERED", "User", u.getId(), name, "access restored with ADMIN_RESET");
@@ -213,6 +229,7 @@ public class UserService implements UserDetailsService {
             UserRole role = UserRole.valueOf(d[2]);
             AppUser u = new AppUser(d[0], d[1], encoder.encode(generatePassword()), role);
             u.setMustChangePassword(false);
+            u.setAppRole(roles.findFirstByPreset(role).orElse(null));
             users.save(u);
             audit.recordSystem("USER_CREATED", "User", u.getId(), d[0], "demo account (" + role.label() + ")");
         }
@@ -223,7 +240,7 @@ public class UserService implements UserDetailsService {
         List<DemoAccount> out = new ArrayList<>();
         for (String[] d : DEMO_USERS)
             users.findByUsername(d[0]).filter(AppUser::isEnabled)
-                    .ifPresent(u -> out.add(new DemoAccount(u.getUsername(), u.getFullName(), u.getRole().label())));
+                    .ifPresent(u -> out.add(new DemoAccount(u.getUsername(), u.getFullName(), dto(u).roleLabel())));
         return out;
     }
 
@@ -287,8 +304,119 @@ public class UserService implements UserDetailsService {
     }
 
     static UserDto dto(AppUser u) {
-        return new UserDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(), u.getRole().label(),
+        AppRole r = u.getAppRole();
+        return new UserDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(),
+                r != null ? r.getName() : u.getRole().label(),
                 u.getPermissionSet().stream().map(Enum::name).toList(), u.isEnabled(),
-                u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt());
+                u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt(), r == null ? null : r.getId());
+    }
+
+    // ------------------------------------------------------------------ roles
+
+    @Transactional(readOnly = true)
+    public List<RoleDto> listRoles() {
+        Map<Long, Long> counts = new HashMap<>();
+        for (AppUser u : users.findAll()) if (u.getAppRole() != null) counts.merge(u.getAppRole().getId(), 1L, Long::sum);
+        return roles.findAllByOrderByIdAsc().stream().map(r -> roleDto(r, counts.getOrDefault(r.getId(), 0L))).toList();
+    }
+
+    @Transactional
+    public RoleDto createRole(RoleRequest req) {
+        String name = req.name().trim().replaceAll("\\s+", " ");
+        if (roles.existsByNameIgnoreCase(name))
+            throw ApiException.conflict("Role already exists.", Map.of("name", "A role called " + name + " already exists."));
+        Set<Permission> perms = permissions(req.permissions() == null ? List.of() : req.permissions(), UserRole.CUSTOM);
+        AppRole r = roles.save(new AppRole(name, blankToNull(req.description()), perms));
+        audit.record("ROLE_CREATED", "Role", r.getId(), name, names(perms));
+        return roleDto(r, 0);
+    }
+
+    /** Rename / re-describe a role and change its permissions; everyone with the role gets the new permissions at once. */
+    @Transactional
+    public RoleDto updateRole(Long id, RoleRequest req, String actingUser) {
+        AppRole r = findRole(id);
+        String name = req.name().trim().replaceAll("\\s+", " ");
+        roles.findByNameIgnoreCase(name).filter(x -> !x.getId().equals(id)).ifPresent(x -> {
+            throw ApiException.conflict("Role already exists.", Map.of("name", "A role called " + name + " already exists."));
+        });
+        Set<Permission> perms = r.isAdministrator() ? EnumSet.allOf(Permission.class)
+                : permissions(req.permissions() == null ? List.of() : req.permissions(), UserRole.CUSTOM);
+        List<AppUser> members = users.findAll().stream().filter(u -> u.getAppRole() != null && u.getAppRole().getId().equals(id)).toList();
+        if (!perms.contains(Permission.ADMIN)) {
+            if (members.stream().anyMatch(u -> u.getUsername().equals(actingUser)))
+                throw ApiException.rule("You have this role: removing Administration from it would lock you out. Ask another administrator.");
+            long adminsLeft = users.findAll().stream().filter(u -> u.isEnabled() && u.has(Permission.ADMIN) && !members.contains(u)).count();
+            if (adminsLeft == 0)
+                throw ApiException.rule("Removing Administration from this role would leave no active administrator.");
+        }
+        Set<Permission> before = r.getPermissionSet();
+        List<String> changes = new ArrayList<>();
+        if (!r.getName().equals(name)) changes.add("renamed " + r.getName() + " → " + name);
+        Set<Permission> added = EnumSet.noneOf(Permission.class); added.addAll(perms); added.removeAll(before);
+        Set<Permission> removed = EnumSet.noneOf(Permission.class); removed.addAll(before); removed.removeAll(perms);
+        if (!added.isEmpty()) changes.add("granted " + labels(added));
+        if (!removed.isEmpty()) changes.add("revoked " + labels(removed));
+        r.setName(name);
+        r.setDescription(blankToNull(req.description()));
+        r.setPermissionSet(perms);
+        for (AppUser u : members) u.setPermissionSet(perms);
+        audit.record("ROLE_UPDATED", "Role", r.getId(), name, (changes.isEmpty() ? "no permission changes" : String.join("; ", changes))
+                + (members.isEmpty() ? "" : "; applied to " + members.size() + " user(s)"));
+        return roleDto(r, members.size());
+    }
+
+    @Transactional
+    public void deleteRole(Long id) {
+        AppRole r = findRole(id);
+        if (r.isAdministrator()) throw ApiException.rule("The Administrator role can't be deleted.");
+        long assigned = users.findAll().stream().filter(u -> u.getAppRole() != null && u.getAppRole().getId().equals(id)).count();
+        if (assigned > 0)
+            throw ApiException.rule(assigned + " user(s) have the role " + r.getName() + ". Give them another role first.");
+        roles.delete(r);
+        audit.record("ROLE_DELETED", "Role", id, r.getName(), names(r.getPermissionSet()));
+    }
+
+    /** Deactivate or reactivate an account (deactivated users are signed out on their next click). */
+    @Transactional
+    public UserDto setEnabled(Long id, boolean enabled, String actingUser) {
+        AppUser u = find(id);
+        if (u.isEnabled() == enabled) return dto(u);
+        if (!enabled) {
+            if (u.getUsername().equals(actingUser)) throw ApiException.rule("You can't deactivate your own account.");
+            if (u.has(Permission.ADMIN) && activeAdmins() <= 1) throw ApiException.rule("This is the last active administrator.");
+        }
+        u.setEnabled(enabled);
+        audit.record(enabled ? "USER_ENABLED" : "USER_DISABLED", "User", u.getId(), u.getUsername(), enabled ? "account reactivated" : "account deactivated");
+        return dto(u);
+    }
+
+    private AppRole findRole(Long id) {
+        return roles.findById(id).orElseThrow(() -> ApiException.rule("Role not found.", Map.of("roleId", "That role no longer exists.")));
+    }
+
+    private static RoleDto roleDto(AppRole r, long members) {
+        return new RoleDto(r.getId(), r.getName(), r.getDescription(), r.getPermissionSet().stream().map(Enum::name).toList(),
+                r.isBuiltIn(), r.isAdministrator(), members, r.getCreatedAt());
+    }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
+    /**
+     * Resolves what a create/update request asks for: a role (roleId -> its permissions) or a preset plus
+     * hand-picked permissions. A preset whose permissions match its built-in role is linked to that role.
+     */
+    private record Resolved(AppRole appRole, UserRole preset, Set<Permission> permissions) {}
+
+    private Resolved resolve(Long roleId, String preset, List<String> requested) {
+        if (roleId != null) {
+            AppRole r = findRole(roleId);
+            return new Resolved(r, r.getPreset() != null ? r.getPreset() : UserRole.CUSTOM, r.getPermissionSet());
+        }
+        if (preset == null || preset.isBlank()) throw ApiException.rule("Choose a role.", Map.of("roleId", "Choose a role."));
+        UserRole p = role(preset);
+        Set<Permission> perms = permissions(requested, p);
+        AppRole linked = p == UserRole.CUSTOM ? null
+                : roles.findFirstByPreset(p).filter(r -> r.getPermissionSet().equals(perms)).orElse(null);
+        return new Resolved(linked, linked == null && requested != null && !perms.equals(p.defaults()) ? UserRole.CUSTOM : p, perms);
     }
 }

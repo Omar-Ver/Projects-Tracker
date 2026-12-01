@@ -25,6 +25,9 @@ public final class H2ToPostgresTransfer {
 
     public static final String COMMAND = "transfer-from-h2";
 
+    /** Tables the Flyway scripts fill with reference rows (V15: the built-in roles). */
+    private static final List<String> SEEDED_BY_MIGRATIONS = List.of("roles");
+
     private H2ToPostgresTransfer() {}
 
     public static int run(String[] args) {
@@ -74,8 +77,13 @@ public final class H2ToPostgresTransfer {
                 List<String> ordered = fkOrder(dst, tables);
                 boolean postgres = dst.getMetaData().getDatabaseProductName().toLowerCase(Locale.ROOT).contains("postgres");
 
+                // Rows the migrations themselves insert (the built-in roles) aren't "existing data": the source has
+                // its own copy of them, so they are cleared and copied like everything else.
                 long existing = 0;
-                for (String t : ordered) existing += count(dst, t);
+                for (String t : ordered) if (!SEEDED_BY_MIGRATIONS.contains(t)) existing += count(dst, t);
+                if (existing == 0)
+                    for (String t : SEEDED_BY_MIGRATIONS)
+                        if (ordered.contains(t)) try (Statement st = dst.createStatement()) { st.executeUpdate("DELETE FROM " + t); }
                 if (existing > 0) {
                     if (!replace) {
                         System.err.println("The target already has " + existing + " row(s). Nothing was copied."

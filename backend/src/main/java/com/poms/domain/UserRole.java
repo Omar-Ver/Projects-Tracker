@@ -23,5 +23,11 @@ public enum UserRole {
     UserRole(String label, Set<Permission> defaults) { this.label = label; this.defaults = defaults; }
 
     public String label() { return label; }
-    public Set<Permission> defaults() { return EnumSet.copyOf(defaults.isEmpty() ? EnumSet.noneOf(Permission.class) : defaults); }
+    /** The preset's change permissions; every preset except Custom also sees every section and field. */
+    public Set<Permission> defaults() {
+        Set<Permission> out = EnumSet.noneOf(Permission.class);
+        out.addAll(defaults);
+        if (this != CUSTOM) out.addAll(Permission.seeEverything());
+        return out;
+    }
 }

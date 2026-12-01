@@ -37,6 +37,12 @@ public class UserController {
         return users.update(id, req, auth.getName());
     }
 
+    @PutMapping("/{id}/status")
+    @Operation(summary = "Deactivate or reactivate an account")
+    public UserDto status(@PathVariable Long id, @RequestBody UserStatusRequest req, Authentication auth) {
+        return users.setEnabled(id, req.enabled(), auth.getName());
+    }
+
     @PostMapping("/{id}/reset-password")
     @Operation(summary = "Issue a new temporary password (user must change it at next sign-in)")
     public UserWithPassword resetPassword(@PathVariable Long id) { return users.resetPassword(id); }

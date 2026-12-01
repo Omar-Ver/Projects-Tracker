@@ -37,21 +37,23 @@ public final class DtoMapper {
     public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) {
         PoLineItem li = current == null ? null : current.getLineItem();
         PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
-        return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
+        boolean sal = com.poms.security.Access.seesSalaries(), con = com.poms.security.Access.seesContacts();
+        return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? null : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
-                e.getShortName(), e.getTeam(), e.getPositionBudget(), e.getMonthlySalary(), li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
+                e.getShortName(), e.getTeam(), sal ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
     }
 
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today) {
         PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
         List<AssignmentDto> history = assignments.stream().filter(a -> !a.isActive()).map(DtoMapper::assignment).toList();
-        return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), e.getEmail(), e.getPhone(), e.getRole(),
-                e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today), e.getMonthlySalary(), e.getSkills(),
+        boolean sal = com.poms.security.Access.seesSalaries(), con = com.poms.security.Access.seesContacts();
+        return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
+                e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today), sal ? e.getMonthlySalary() : null, e.getSkills(),
                 e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
                 vacancies.stream().map(DtoMapper::vacancy).toList(),
-                e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), e.getPositionBudget(),
+                e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), sal ? e.getPositionBudget() : null,
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId());
     }
 }

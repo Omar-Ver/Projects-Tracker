@@ -15,9 +15,10 @@ public final class AuthDtos {
     public record DemoLoginRequest(@NotBlank String username) {}
 
     /** {@code permissions}: PROJECTS, POS, EMPLOYEES, INVOICES, DELETE, AUDIT, ADMIN. */
+    /** roleId: the role assigned (null = permissions picked by hand); roleLabel is that role's name. */
     public record UserDto(Long id, String username, String fullName, String role, String roleLabel,
                           List<String> permissions, boolean enabled, boolean mustChangePassword,
-                          Instant lastLoginAt, Instant createdAt) {}
+                          Instant lastLoginAt, Instant createdAt, Long roleId) {}
 
     public record MeResponse(boolean authenticated, UserDto user, List<String> permissions) {}
 
@@ -29,25 +30,43 @@ public final class AuthDtos {
             @NotBlank(message = "Username is required")
             @Pattern(regexp = "^[A-Za-z0-9._@-]{3,60}$", message = "3-60 characters: letters, digits, . _ @ -") String username,
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
-            @NotBlank(message = "Role is required") String role,
-            /* optional: defaults to the role's preset */
+            /* legacy preset (ADMIN, PMO, ...) or CUSTOM; not needed when roleId is given */
+            String role,
+            /* used when no roleId is given: hand-picked permissions (defaults to the preset's) */
             List<String> permissions,
             /* optional: leave empty to generate a temporary password */
-            @Size(min = 8, max = 100, message = "Use at least 8 characters") String password) {}
+            @Size(min = 8, max = 100, message = "Use at least 8 characters") String password,
+            /* the role to assign: its permissions are applied (and kept in step when the role changes) */
+            Long roleId) {}
 
     public record UpdateUserRequest(
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
-            @NotBlank(message = "Role is required") String role,
-            /* optional: defaults to the role's preset */
+            String role,
             List<String> permissions,
-            boolean enabled) {}
+            boolean enabled,
+            Long roleId) {}
+
+    /** Switch an account on or off without touching anything else. */
+    public record UserStatusRequest(boolean enabled) {}
+
+    /** Create or edit a role: a name and the permissions it grants (sections, fields, changes). */
+    public record RoleRequest(
+            @NotBlank(message = "Role name is required") @Size(max = 80, message = "At most 80 characters") String name,
+            @Size(max = 300, message = "At most 300 characters") String description,
+            List<String> permissions) {}
+
+    /** builtIn: one of the original presets; administrator: the Administrator role (always every permission). */
+    public record RoleDto(Long id, String name, String description, List<String> permissions, boolean builtIn,
+                          boolean administrator, long users, Instant createdAt) {}
 
     /** Returned once when an admin creates a user or resets a password, so they can pass it on. */
     public record UserWithPassword(UserDto user, String temporaryPassword) {}
 
-    public record PermissionInfo(String key, String label, String description) {}
+    /** kind: SECTION (pages they can open), FIELD (sensitive fields they can see) or CHANGE (what they may change). */
+    public record PermissionInfo(String key, String label, String description, String kind) {}
     public record RoleInfo(String key, String label, List<String> permissions) {}
-    public record Catalog(List<RoleInfo> roles, List<PermissionInfo> permissions) {}
+    /** roles = legacy presets; appRoles = the roles an administrator manages (assign these to users). */
+    public record Catalog(List<RoleInfo> roles, List<PermissionInfo> permissions, List<RoleDto> appRoles) {}
 
     public record DemoAccount(String username, String fullName, String roleLabel) {}
 }
