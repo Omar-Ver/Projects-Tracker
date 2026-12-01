@@ -93,7 +93,7 @@ class JoiningIntegrationTest {
 
         // joined yesterday with a system ID -> Hired, and the reminder lists them
         JsonNode joined = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Fresh Joiner", "email", "fresh.joiner@example.test",
-                "phone", "+201000000402", "role", "Dev", "hireDate", today.minusDays(1).toString(), "lineItemId", line), 201);
+                "phone", "+201000000402", "role", "Dev", "hireDate", today.minusDays(1).toString(), "lineItemId", line, "additionalHeadcount", true), 201);
         long joinedId = joined.get("id").asLong();
         assertThat(joined.get("status").asText()).isEqualTo("HIRED");
         assertThat(inNewIds(joinedId)).isTrue();
@@ -107,7 +107,7 @@ class JoiningIntegrationTest {
 
         // a typed-in ID is never flagged; "keep this ID" clears a flagged one
         JsonNode typed = send(post("/api/employees"), Map.of("employeeId", "HR-9002", "fullName", "Typed Code", "email", "typed.code@example.test",
-                "phone", "+201000000403", "role", "Dev", "hireDate", today.minusDays(3).toString(), "lineItemId", line), 201);
+                "phone", "+201000000403", "role", "Dev", "hireDate", today.minusDays(3).toString(), "lineItemId", line, "additionalHeadcount", true), 201);
         assertThat(typed.get("systemEmployeeId").asBoolean()).isFalse();
         send(put("/api/employees/" + futureId + "/confirm-employee-id"), Map.of(), 200);
         assertThat(fetch("/api/employees/" + futureId).get("systemEmployeeId").asBoolean()).isFalse();

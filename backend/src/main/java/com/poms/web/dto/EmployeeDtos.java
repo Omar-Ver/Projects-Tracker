@@ -31,7 +31,14 @@ public final class EmployeeDtos {
             Long vacancyId,
             /* optional: start date on the PO (billing start); defaults to hireDate */
             LocalDate poStartDate,
-            @Valid Extra extra) {}
+            @Valid Extra extra,
+            /* free-slot hire on a line where people already work: the answer to "is this a replacement?" -
+               replacesEmployeeId = the person leaving (their replacement vacancy is used or opened), or
+               additionalHeadcount = true (an extra person on the line) */
+            Long replacesEmployeeId,
+            /* when the person being replaced has no last working day yet */
+            LocalDate replacedLastWorkingDay,
+            Boolean additionalHeadcount) {}
 
     /** HR-sheet details shared by onboarding and editing (all optional). */
     public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
@@ -53,7 +60,14 @@ public final class EmployeeDtos {
             @Valid Extra extra) {}
 
     /** lastWorkingDay = null removes the LWD (reverts RESIGNING -> HIRED). */
-    public record LastWorkingDayRequest(LocalDate lastWorkingDay, Boolean requireReplacement) {}
+    /**
+     * requireReplacement is the decision taken when the resignation is first recorded. Once recorded, changing the
+     * date keeps it (cancel the vacancy itself to stop a replacement). allowDuplicateVacancy: the PO line already has
+     * another open vacancy and the user confirmed a second one.
+     */
+    public record LastWorkingDayRequest(LocalDate lastWorkingDay, Boolean requireReplacement, Boolean allowDuplicateVacancy) {
+        public LastWorkingDayRequest(LocalDate lastWorkingDay, Boolean requireReplacement) { this(lastWorkingDay, requireReplacement, null); }
+    }
 
     /**
      * Re-allocation: move the employee to a free slot on {@code lineItemId} or into the open vacancy {@code vacancyId}

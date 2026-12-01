@@ -516,6 +516,7 @@ public class PurchaseOrderService {
         Project p = projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.",
                 Map.of("projectId", "Selected project does not exist.")));
         PoLineItem li = req.lineItemId() == null ? null : usableLine(req.lineItemId(), "lineItemId");
+        if (li != null) checkDuplicateVacancy(li, req.allowDuplicate());
         BigDecimal rate = req.monthlyRate() != null ? req.monthlyRate() : li == null ? null : li.getMonthlyRate();
         VacantPosition v = new VacantPosition(li, rate, req.role().trim(), null, req.availableFrom());
         v.setProject(p);
@@ -547,6 +548,41 @@ public class PurchaseOrderService {
         return DtoMapper.vacancy(v);
     }
 
+    /** A second open vacancy on the same PO line needs the user's confirmation (409 with field "duplicateVacancy" otherwise). */
+    public void checkDuplicateVacancy(PoLineItem li, Boolean allowed) {
+        if (Boolean.TRUE.equals(allowed)) return;
+        List<VacantPosition> open = vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).toList();
+        if (open.isEmpty()) return;
+        String list = open.stream().map(v -> "#" + v.getId() + (v.getVacatedBy() != null ? " (replacing " + v.getVacatedBy().getEmployeeId()
+                + " " + v.getVacatedBy().getFullName() + ")" : " (" + v.getRole() + ")")).collect(Collectors.joining(", "));
+        throw ApiException.conflict("This PO line already has an open vacancy.", Map.of("duplicateVacancy",
+                "PO " + li.getPurchaseOrder().getPoNumber() + " line " + li.getLineNumber() + " already has open vacancy " + list
+                        + ". Open another one for the same line?"));
+    }
+
+    /** Who holds a PO line now (people on it and open vacancies). */
+    @Transactional(readOnly = true)
+    public com.poms.web.dto.PoDtos.LineOccupancy lineOccupancy(Long lineItemId) {
+        PoLineItem li = findLineItem(lineItemId);
+        List<VacantPosition> all = vacancies.findByLineItemId(li.getId());
+        List<com.poms.web.dto.PoDtos.LineOccupant> people = new ArrayList<>();
+        for (PoAssignment a : assignments.findByLineItemIdAndActiveTrue(li.getId())) {
+            Employee e = a.getEmployee();
+            List<VacantPosition> mine = vacancies.findByVacatedById(e.getId());
+            Long openId = mine.stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).map(VacantPosition::getId).findFirst().orElse(null);
+            String replacedBy = mine.stream().filter(v -> v.getStatus() == VacancyStatus.FILLED && v.getFilledBy() != null)
+                    .map(v -> v.getFilledBy().getEmployeeId() + " " + v.getFilledBy().getFullName()).findFirst().orElse(null);
+            people.add(new com.poms.web.dto.PoDtos.LineOccupant(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(),
+                    a.getStartDate(), e.getLastWorkingDay(), e.getReplacementRequested(), openId, replacedBy));
+        }
+        List<com.poms.web.dto.PoDtos.LineVacancy> open = all.stream().filter(v -> v.getStatus() == VacancyStatus.OPEN)
+                .map(v -> new com.poms.web.dto.PoDtos.LineVacancy(v.getId(), v.getRole(),
+                        v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(),
+                        v.getVacatedBy() == null ? null : v.getVacatedBy().getFullName(), v.getAvailableFrom())).toList();
+        return new com.poms.web.dto.PoDtos.LineOccupancy(li.getId(), li.getPurchaseOrder().getPoNumber(), li.getLineNumber(), li.getDescription(),
+                slots(li.getHeadcount()), available(li, slotUsage()), people, open);
+    }
+
     /** A line on an active PO with a free slot. */
     private PoLineItem usableLine(Long lineItemId, String field) {
         PoLineItem li = findLineItem(lineItemId);
@@ -561,7 +597,11 @@ public class PurchaseOrderService {
 
     /** Everything a new hire can be allocated to: free slots on active POs and open vacancies. */
     @Transactional(readOnly = true)
-    public List<AllocationOption> allocationOptions() {
+    public List<AllocationOption> allocationOptions() { return allocationOptions(false); }
+
+    /** includeFull: also list full lines (availableSlots 0) - a new hire there can only replace someone on the line. */
+    @Transactional(readOnly = true)
+    public List<AllocationOption> allocationOptions(boolean includeFull) {
         Map<Long, SlotUsage> usage = slotUsage();
         List<AllocationOption> out = new ArrayList<>();
         for (VacantPosition v : vacancies.findAllWithDetails()) {
@@ -578,7 +618,7 @@ public class PurchaseOrderService {
             if (po.getStatus() != PoStatus.ACTIVE) continue;
             for (PoLineItem li : po.getLineItems()) {
                 long free = available(li, usage);
-                if (free > 0) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
+                if (free > 0 || (includeFull && assignments.countByLineItemIdAndActiveTrue(li.getId()) > 0)) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
                         po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
                         free, null, null, po.getCurrency(), li.getPositionBudget(), li.getDescription()));
             }

@@ -101,7 +101,7 @@ class WorkflowIntegrationTest {
         long line = freeLineItem("Senior Java Developer");
         String body = """
             {"autoGenerateId":true,"fullName":"Nina Patel","email":"Nina.Patel@Example.com","phone":"+1 (555) 777-1234",
-             "role":"Senior Java Developer","hireDate":"%s","lineItemId":%d}""".formatted(LocalDate.now(), line);
+             "role":"Senior Java Developer","hireDate":"%s","lineItemId":%d,"additionalHeadcount":true}""".formatted(LocalDate.now(), line);
         mvc.perform(post("/api/employees").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.employeeId").value("EMP-1011"))
@@ -331,7 +331,7 @@ class WorkflowIntegrationTest {
         // hired on the 1st, but billed on the PO only from the 5th
         String body = """
             {"autoGenerateId":true,"fullName":"Rami Saleh","email":"rami.saleh@example.com","phone":"+1 555 333 4444",
-             "role":"Consultant","hireDate":"%s","poStartDate":"%s","lineItemId":%d}"""
+             "role":"Consultant","hireDate":"%s","poStartDate":"%s","lineItemId":%d,"additionalHeadcount":true}"""
                 .formatted(prev.atDay(1), prev.atDay(5), free.get(0));
 
         // a PO start before the hire date is refused

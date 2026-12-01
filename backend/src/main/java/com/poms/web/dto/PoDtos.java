@@ -92,7 +92,19 @@ public final class PoDtos {
             @PositiveOrZero BigDecimal monthlyRate,
             LocalDate availableFrom,
             @PositiveOrZero BigDecimal positionBudget,
-            @Size(max = 500) String notes) {}
+            @Size(max = 500) String notes,
+            /* the line already has an open vacancy: true = the user confirmed a second one */
+            Boolean allowDuplicate) {}
+
+    /** Who holds a PO line right now: used to ask "is this new hire replacing someone?" before onboarding. */
+    public record LineOccupancy(Long lineItemId, String poNumber, String lineNumber, String description, long slots, long freeSlots,
+                                List<LineOccupant> people, List<LineVacancy> openVacancies) {}
+
+    /** openVacancyId: their open replacement vacancy; replacedBy: who already filled their replacement vacancy. */
+    public record LineOccupant(Long employeePk, String employeeId, String name, String status, LocalDate startDate,
+                               LocalDate lastWorkingDay, Boolean replacementRequested, Long openVacancyId, String replacedBy) {}
+
+    public record LineVacancy(Long id, String role, String vacatedByEmployeeId, String vacatedByName, LocalDate availableFrom) {}
 
     /** Put a "PO missing" position on a PO line once the PO arrives. monthlyRate defaults to the line's rate. */
     public record VacancyPoRequest(@NotNull(message = "Choose the PO line") Long lineItemId, @PositiveOrZero BigDecimal monthlyRate) {}

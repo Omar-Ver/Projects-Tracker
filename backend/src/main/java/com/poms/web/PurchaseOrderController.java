@@ -157,5 +157,11 @@ public class PurchaseOrderController {
 
     @GetMapping("/allocation-options")
     @Operation(summary = "Free PO line item slots and open vacancies a new hire can be assigned to")
-    public List<AllocationOption> allocationOptions() { return service.allocationOptions(); }
+    public List<AllocationOption> allocationOptions(@RequestParam(defaultValue = "false") boolean includeFull) {
+        return service.allocationOptions(includeFull);
+    }
+
+    @GetMapping("/po-lines/{lineItemId}/occupancy")
+    @Operation(summary = "People on a PO line and its open vacancies (to ask whether a new hire replaces someone)")
+    public LineOccupancy lineOccupancy(@PathVariable Long lineItemId) { return service.lineOccupancy(lineItemId); }
 }

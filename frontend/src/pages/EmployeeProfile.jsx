@@ -24,6 +24,7 @@ export default function EmployeeProfile() {
   const [error, setError] = useState(null)
   const [lwd, setLwd] = useState('')
   const [askReplacement, setAskReplacement] = useState(false)
+  const [dupVacancy, setDupVacancy] = useState(null) // { message } : the PO line already has an open vacancy
   const [saving, setSaving] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [focusId, setFocusId] = useState(false)
@@ -60,20 +61,23 @@ export default function EmployeeProfile() {
   const rate = cur?.monthlyRate
   const margin = (cost) => (rate != null && cost != null ? `${money(rate - cost, cur.currency)} (${Math.round(((rate - cost) / rate) * 100)}%)` : '—')
 
-  const submitLwd = async (requireReplacement) => {
+  const submitLwd = async (requireReplacement, allowDuplicateVacancy = false) => {
     setSaving(true)
     try {
-      const res = await api.put(`/api/employees/${id}/last-working-day`, { lastWorkingDay: lwd || null, requireReplacement })
+      const res = await api.put(`/api/employees/${id}/last-working-day`, { lastWorkingDay: lwd || null, requireReplacement, allowDuplicateVacancy })
       res.messages.forEach((m, i) => (i === 0 ? toast.success('Resignation updated', m) : toast.info('Workflow', m)))
-      setAskReplacement(false)
+      setAskReplacement(false); setDupVacancy(null)
       refresh()
     } catch (e) {
+      if (e.fieldErrors?.duplicateVacancy) { setAskReplacement(false); setDupVacancy({ message: e.fieldErrors.duplicateVacancy }); return }
       toast.error('Could not save last working day', Object.values(e.fieldErrors || {})[0] || e.message)
     } finally { setSaving(false) }
   }
 
-  // Saving an LWD always triggers the "replacement?" confirmation modal.
-  const onSaveLwd = () => (lwd ? setAskReplacement(true) : submitLwd(null))
+  // The replacement question is asked once, when the resignation is first recorded. Changing the date later keeps
+  // that decision (cancel the vacancy itself to stop a replacement).
+  const decided = emp?.status === 'RESIGNING' && emp?.replacementRequested != null
+  const onSaveLwd = () => (lwd && !decided ? setAskReplacement(true) : submitLwd(null))
 
   const remove = async () => {
     setDeleting(true)
@@ -261,7 +265,8 @@ export default function EmployeeProfile() {
                 {emp.lastWorkingDay && <button className="btn-secondary" disabled={saving} onClick={() => { setLwd(''); submitLwd(null) }}>Remove</button>}
               </div>
               {emp.replacementRequested != null && emp.lastWorkingDay && (
-                <p className="mt-3 text-xs text-slate-500">Replacement requested: <b>{emp.replacementRequested ? 'Yes' : 'No'}</b></p>
+                <p className="mt-3 text-xs text-slate-500">Replacement requested: <b>{emp.replacementRequested ? 'Yes' : 'No'}</b>.
+                  {' '}Changing the date keeps this decision{emp.replacementRequested ? '; to stop the replacement, cancel the vacancy itself.' : '.'}</p>
               )}
             </section>
           )}
@@ -286,6 +291,12 @@ export default function EmployeeProfile() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog open={!!dupVacancy} onClose={() => setDupVacancy(null)} onConfirm={() => submitLwd(true, true)} busy={saving} danger={false}
+        title="This line already has an open vacancy" confirmLabel="Open another vacancy">
+        <p>{dupVacancy?.message}</p>
+        <p className="text-xs">If the existing vacancy is already meant to replace {emp.fullName}, cancel this and fill that one instead.</p>
+      </ConfirmDialog>
 
       <ConfirmDialog open={deleteOpen} onClose={() => setDeleteOpen(false)} onConfirm={remove} busy={deleting}
         title="Delete employee permanently?" confirmLabel="Delete employee" requireText={emp.employeeId}>

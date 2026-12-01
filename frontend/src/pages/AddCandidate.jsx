@@ -55,7 +55,20 @@ export default function AddCandidate() {
   const loadNextId = () => api.get('/api/employees/next-id').then((r) => setForm((f) => ({ ...f, employeeId: r.employeeId }))).catch(() => {})
   useEffect(() => { if (autoId) loadNextId() }, [autoId])
   useEffect(() => { if (date && !form.hireDate) setForm((f) => ({ ...f, hireDate: date.systemDate })) }, [date]) // eslint-disable-line
-  useEffect(() => { api.get('/api/allocation-options').then(setOptions).catch(() => {}) }, [])
+  // full lines are listed too: a new hire there can only replace someone on the line
+  useEffect(() => { api.get('/api/allocation-options?includeFull=true').then(setOptions).catch(() => {}) }, [])
+
+  // ---- one position, one person: a line that already has people (or an open vacancy) asks "is this a replacement?"
+  const [occ, setOcc] = useState(null)          // who holds the chosen line
+  const [replaces, setReplaces] = useState('')  // '' (not answered) | 'extra' | employee pk
+  const [leaverLwd, setLeaverLwd] = useState('')
+  useEffect(() => {
+    setOcc(null); setReplaces(''); setLeaverLwd('')
+    if (allocMode !== 'line' || !lineItemId) return
+    let cancel = false
+    api.get(`/api/po-lines/${lineItemId}/occupancy`).then((r) => !cancel && setOcc(r)).catch(() => {})
+    return () => { cancel = true }
+  }, [allocMode, lineItemId])
 
   // ---- real-time duplicate check (debounced) on Employee ID, email, phone
   const checkInput = useMemo(() => ({ employeeId: form.employeeId, email: form.email, phone: form.phone }),
@@ -135,7 +148,10 @@ export default function AddCandidate() {
   const missing = required.filter((k) => !String(form[k] || '').trim())
   const allocationMissing = !selected
   const hasConflicts = Object.keys(conflicts).length > 0
-  const canSubmit = !missing.length && !allocationMissing && !hasConflicts && !checking && !submitting
+  const occupied = allocMode === 'line' && occ && (occ.people.length > 0 || occ.openVacancies.length > 0)
+  const leaver = occupied && replaces && replaces !== 'extra' ? occ.people.find((p) => String(p.employeePk) === replaces) : null
+  const answerMissing = occupied && (!replaces || (leaver?.status === 'HIRED' && !leaverLwd))
+  const canSubmit = !missing.length && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
 
   // ---- resume upload
   const handleFile = async (file) => {
@@ -167,7 +183,8 @@ export default function AddCandidate() {
     applyParsed({ fileName: `${p.label} (test preset)`, ...p.data, skills: p.data.skills.split(', '), warnings: [] })
     setForm((f) => ({ ...f, monthlySalary: p.data.monthlySalary }))
     // pick a sensible allocation so the only blocker left is the duplicate rule
-    const match = lineOptions.find((o) => o.description === p.data.role) || lineOptions[0]
+    const free = lineOptions.filter((o) => o.availableSlots > 0)
+    const match = free.find((o) => o.description === p.data.role) || free[0]
     if (match && allocMode === 'line' && !lineItemId) { setProject(match.projectName); setPoNumber(match.poNumber); setLineItemId(String(match.lineItemId)) }
   }
 
@@ -191,6 +208,9 @@ export default function AddCandidate() {
         lineItemId: allocMode === 'line' ? Number(lineItemId) : null,
         vacancyId: allocMode === 'vacancy' ? Number(vacancyId) : null,
         poStartDate: poStartDate || null,
+        replacesEmployeeId: leaver ? leaver.employeePk : null,
+        replacedLastWorkingDay: leaver?.status === 'HIRED' ? leaverLwd || null : null,
+        additionalHeadcount: occupied && replaces === 'extra' ? true : null,
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
         extra: {
@@ -203,6 +223,7 @@ export default function AddCandidate() {
       const created = await api.post('/api/employees', body)
       toast.success('Employee onboarded', `${created.employeeId} · ${created.fullName} assigned to ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}`)
       if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position #${vacancyId} is now closed.`)
+      if (leaver) toast.info('Replacement recorded', `${created.fullName} replaces ${leaver.name} (${leaver.employeeId}) on ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}.`)
       refresh()
       navigate(`/employees/${created.id}`)
     } catch (err) {
@@ -320,7 +341,7 @@ export default function AddCandidate() {
                     {projectNames.map((p) => <option key={p} value={p}>{p}</option>)}
                   </select>
                 </Field>
-                <Field label="PO number" required hint={project ? `${projectPos.length} PO${projectPos.length === 1 ? '' : 's'} with free slots` : undefined}>
+                <Field label="PO number" required hint={project ? `${projectPos.length} active PO${projectPos.length === 1 ? '' : 's'}` : undefined}>
                   <select className="input" value={poNumber} disabled={!project} onChange={(e) => { setPoNumber(e.target.value); setLineItemId('') }}>
                     <option value="">{project ? 'Select PO…' : 'Pick a project first'}</option>
                     {projectPos.map((p) => <option key={p} value={p}>{p} ({freeOn(p)} free)</option>)}
@@ -331,7 +352,7 @@ export default function AddCandidate() {
                     <option value="">{poNumber ? 'Select line…' : 'Pick a PO first'}</option>
                     {lineOptions.filter((o) => o.poNumber === poNumber && o.projectName === project)
                       .sort((a, b) => String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
-                      .map((o) => <option key={o.lineItemId} value={o.lineItemId}>{o.title || o.description} · Line {o.lineNumber}</option>)}
+                      .map((o) => <option key={o.lineItemId} value={o.lineItemId}>{o.title || o.description} · Line {o.lineNumber}{o.availableSlots > 0 ? '' : ' · full (replacement only)'}</option>)}
                   </select>
                 </Field>
               </div>
@@ -363,13 +384,20 @@ export default function AddCandidate() {
             {selected && (
               <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
                 Billing <b>{money(selected.monthlyRate, selected.currency)}/mo</b> on <b>{selected.poNumber}</b> line <b>{selected.lineNumber}</b>
-                {selected.type === 'LINE_ITEM' && <> · {selected.availableSlots} free slot{selected.availableSlots === 1 ? '' : 's'}</>}
+                {selected.type === 'LINE_ITEM' && (selected.availableSlots > 0
+                  ? <> · {selected.availableSlots} free slot{selected.availableSlots === 1 ? '' : 's'}</>
+                  : <> · no free slot: only a replacement for someone on this line</>)}
                 {selected.type === 'VACANCY' && <>
                   {selected.vacatedByEmployeeId && <> · replacing <b>{selected.vacatedByEmployeeId}</b></>}
                   {selected.availableFrom && <> · available from {fmtDate(selected.availableFrom)}</>}
                   {' '}· fills vacancy #{selected.vacancyId}
                 </>}
               </p>
+            )}
+            {occupied && (
+              <ReplacementQuestion occ={occ} replaces={replaces} setReplaces={setReplaces} leaverLwd={leaverLwd} setLeaverLwd={setLeaverLwd}
+                hireDate={form.hireDate} canAdd={selected?.availableSlots > 0} error={errorFor('replacesEmployeeId') || errorFor('replacedLastWorkingDay') || errorFor('lineOccupied')}
+                useVacancy={(v) => { setAllocMode('vacancy'); setVacProject(''); setVacancyId(String(v)) }} />
             )}
             {/* billing starts on the hire date; only open this when the PO start is later */}
             {showPoStart || poStartDate ? (
@@ -395,7 +423,8 @@ export default function AddCandidate() {
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
             {!canSubmit && !submitting && (
               <p className="text-xs text-slate-500">
-                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.join(', ')}` : allocationMissing ? 'Select a PO number and line item.' : checking ? 'Checking for duplicates…' : ''}
+                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.join(', ')}` : allocationMissing ? 'Select a PO number and line item.'
+                  : answerMissing ? (replaces ? 'Enter the last working day of the person being replaced.' : 'Say whether this hire replaces someone on the line.') : checking ? 'Checking for duplicates…' : ''}
               </p>
             )}
             <button type="submit" className="btn-primary" disabled={!canSubmit}>
@@ -404,6 +433,67 @@ export default function AddCandidate() {
           </div>
         </form>
       </div>
+    </div>
+  )
+}
+
+/**
+ * The chosen line already has people (or an open vacancy): is the new hire replacing one of them, or an extra person?
+ * A replacement fills the leaver's vacancy (opened now if needed), so the position is never staffed twice. The new hire
+ * may join before the leaver's last day: that overlap is allowed.
+ */
+function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverLwd, hireDate, canAdd, error, useVacancy }) {
+  const loose = occ.openVacancies.filter((v) => !v.vacatedByEmployeeId)   // opened by hand, not tied to a leaver
+  const statusText = (p) => p.status === 'RESIGNING' ? `resigning, last day ${fmtDate(p.lastWorkingDay)}` : p.status === 'HIRED' ? 'working, no last day set' : p.status.toLowerCase()
+  return (
+    <div className={`mt-3 rounded-lg p-3 text-sm ring-1 ring-inset ${error ? 'bg-rose-50 ring-rose-400 dark:bg-rose-500/10' : 'bg-amber-50 ring-amber-500/40 dark:bg-amber-500/10'}`}>
+      <p className="flex items-start gap-2 font-semibold text-amber-900 dark:text-amber-200">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        {occ.poNumber} line {occ.lineNumber} already has {occ.people.length} {occ.people.length === 1 ? 'person' : 'people'}
+        {occ.openVacancies.length > 0 && <> and {occ.openVacancies.length} open vacanc{occ.openVacancies.length === 1 ? 'y' : 'ies'}</>}. Is this new hire replacing one of them?
+      </p>
+      <div className="mt-2 space-y-1.5">
+        {occ.people.map((p) => {
+          const done = !!p.replacedBy
+          return (
+            <label key={p.employeePk} className={`flex items-start gap-2 ${done ? 'opacity-60' : 'cursor-pointer'}`}>
+              <input type="radio" name="replaces" className="mt-1" disabled={done} checked={replaces === String(p.employeePk)} onChange={() => setReplaces(String(p.employeePk))} />
+              <span>Yes, replaces <b>{p.name}</b> <span className="font-mono text-xs">{p.employeeId}</span> ({statusText(p)})
+                {done && <span className="block text-xs">Already replaced by {p.replacedBy}.</span>}
+                {!done && p.openVacancyId && <span className="block text-xs text-slate-600 dark:text-slate-400">Fills their open replacement vacancy #{p.openVacancyId}.</span>}
+                {!done && !p.openVacancyId && p.status === 'RESIGNING' && <span className="block text-xs text-slate-600 dark:text-slate-400">No replacement was planned; a replacement vacancy is opened and filled.</span>}
+              </span>
+            </label>
+          )
+        })}
+        <label className={`flex items-start gap-2 ${canAdd ? 'cursor-pointer' : 'opacity-60'}`}>
+          <input type="radio" name="replaces" className="mt-1" disabled={!canAdd} checked={replaces === 'extra'} onChange={() => setReplaces('extra')} />
+          <span>No, an <b>additional person</b> on this line{!canAdd && <span className="block text-xs">The line is full: raise its headcount first.</span>}</span>
+        </label>
+      </div>
+      {replaces && replaces !== 'extra' && (() => {
+        const p = occ.people.find((x) => String(x.employeePk) === replaces)
+        if (!p) return null
+        const lastDay = p.status === 'HIRED' ? leaverLwd : p.lastWorkingDay
+        return (
+          <div className="mt-3 space-y-2">
+            {p.status === 'HIRED' && (
+              <Field label={`${p.name}'s last working day`} required hint="Records the resignation with a replacement; their vacancy is filled by this hire.">
+                <input type="date" className="input max-w-xs" min={p.startDate || undefined} value={leaverLwd} onChange={(e) => setLeaverLwd(e.target.value)} />
+              </Field>
+            )}
+            {lastDay && hireDate && hireDate <= lastDay && (
+              <p className="text-xs text-slate-600 dark:text-slate-400">Overlap: the new hire joins on {fmtDate(hireDate)}, before {p.name}'s last day ({fmtDate(lastDay)}). That's allowed for a handover.</p>
+            )}
+          </div>
+        )
+      })()}
+      {loose.length > 0 && (
+        <p className="mt-3 text-xs text-slate-700 dark:text-slate-300">Open position{loose.length === 1 ? '' : 's'} on this line:{' '}
+          {loose.map((v, i) => <span key={v.id}>{i > 0 && ', '}<button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => useVacancy(v.id)}>fill #{v.id} ({v.role})</button></span>)}
+          {' '}instead of taking another slot.</p>
+      )}
+      {error && <p className="mt-2 text-xs font-medium text-rose-600">{error}</p>}
     </div>
   )
 }

@@ -78,10 +78,11 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
-  const set = (k, v) => setF((s) => ({ ...s, [k]: v }))
+  const [dup, setDup] = useState(null) // the chosen line already has an open vacancy: ask before opening another
+  const set = (k, v) => { setDup(null); setF((s) => ({ ...s, [k]: v })) }
 
   useEffect(() => {
-    if (open) { setF({ ...blank, projectId: presetProject ? String(presetProject) : '', poId: presetPo ? String(presetPo) : '', lineItemId: presetLine ? String(presetLine) : '' }); setErrors({}) }
+    if (open) { setF({ ...blank, projectId: presetProject ? String(presetProject) : '', poId: presetPo ? String(presetPo) : '', lineItemId: presetLine ? String(presetLine) : '' }); setErrors({}); setDup(null) }
   }, [open]) // eslint-disable-line
   // pre-filled line: take its rate, budget and title once the POs are loaded
   useEffect(() => {
@@ -92,11 +93,11 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
       positionBudget: s.positionBudget || (li.positionBudget != null ? String(li.positionBudget) : ''), role: s.role || li.description }))
   }, [open, pos]) // eslint-disable-line
 
-  const pickLine = (id, li) => setF((s) => ({ ...s, lineItemId: id, monthlyRate: li ? String(li.monthlyRate) : s.monthlyRate,
+  const pickLine = (id, li) => setDup(null) || setF((s) => ({ ...s, lineItemId: id, monthlyRate: li ? String(li.monthlyRate) : s.monthlyRate,
     positionBudget: li && li.positionBudget != null && !s.positionBudget ? String(li.positionBudget) : s.positionBudget, role: s.role || li?.description || '' }))
   const noPo = !f.lineItemId
 
-  const save = async () => {
+  const save = async (allowDuplicate = false) => {
     const e = {}
     if (!f.projectId) e.projectId = 'Choose the project'
     if (!f.role.trim()) e.role = 'Job title is required'
@@ -109,17 +110,29 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
         projectId: Number(f.projectId), role: f.role.trim(), lineItemId: f.lineItemId ? Number(f.lineItemId) : null,
         monthlyRate: f.monthlyRate === '' ? null : Number(f.monthlyRate), availableFrom: f.availableFrom || null,
         positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget), notes: f.notes || null,
+        allowDuplicate,
       })
       toast.success('Position opened', v.poMissing ? `${v.role} · ${v.projectName} · PO missing: you'll be reminded until a PO is assigned` : `${v.role} · PO ${v.poNumber} line ${v.lineNumber}`)
-      onClose(); onSaved?.(v); refresh()
-    } catch (err) { setErrors(err.fieldErrors || {}); toast.error('Could not open position', errorText(err)) } finally { setSaving(false) }
+      setDup(null); onClose(); onSaved?.(v); refresh()
+    } catch (err) {
+      if (err.fieldErrors?.duplicateVacancy) { setDup(err.fieldErrors.duplicateVacancy); return }
+      setErrors(err.fieldErrors || {}); toast.error('Could not open position', errorText(err))
+    } finally { setSaving(false) }
   }
 
   return (
     <Modal open={open} onClose={onClose} title="Open a position" width="max-w-2xl"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn-primary" disabled={saving} onClick={save}><Plus className="h-4 w-4" />{saving ? 'Saving…' : 'Open position'}</button></>}>
+        {dup
+          ? <button className="btn-primary" disabled={saving} onClick={() => save(true)}><Plus className="h-4 w-4" />{saving ? 'Saving…' : 'Open another anyway'}</button>
+          : <button className="btn-primary" disabled={saving} onClick={() => save()}><Plus className="h-4 w-4" />{saving ? 'Saving…' : 'Open position'}</button>}</>}>
       <div className="space-y-4">
+        {dup && (
+          <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{dup} If that vacancy already covers this need, cancel and fill it instead.</span>
+          </p>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Project" required error={errors.projectId}>
             <select className="input" value={f.projectId} onChange={(e) => setF((s) => ({ ...s, projectId: e.target.value, poId: '', lineItemId: '' }))}>

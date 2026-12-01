@@ -124,7 +124,24 @@ public class EmployeeService {
         PoLineItem lineItem;
         VacantPosition vacancy = null;
         java.math.BigDecimal rate;
-        if (req.vacancyId() != null) {
+        // A free-slot hire on a line where people already work (or a vacancy is open): ask whether it replaces
+        // someone, so one position is never staffed twice. A replacement goes through the leaver's vacancy.
+        if (req.vacancyId() == null && req.lineItemId() != null) {
+            PoLineItem li = poService.findLineItem(req.lineItemId());
+            if (req.replacesEmployeeId() != null)
+                vacancy = replacementVacancy(li, req.replacesEmployeeId(), req.replacedLastWorkingDay());
+            else if (!Boolean.TRUE.equals(req.additionalHeadcount())) {
+                String held = lineHolders(li);
+                if (held != null)
+                    throw ApiException.conflict("Is this hire replacing someone on this line?", Map.of("lineOccupied",
+                            "PO " + li.getPurchaseOrder().getPoNumber() + " line " + li.getLineNumber() + " already has " + held
+                                    + ". Say whether the new hire replaces one of them or is an additional person on the line."));
+            }
+        }
+        if (vacancy != null) {
+            lineItem = vacancy.getLineItem();
+            rate = vacancy.getMonthlyRate();
+        } else if (req.vacancyId() != null) {
             vacancy = vacancies.findById(req.vacancyId()).orElseThrow(() -> ApiException.rule("Vacancy not found.",
                     Map.of("allocation", "Selected vacant position does not exist.")));
             if (vacancy.getStatus() != VacancyStatus.OPEN)
@@ -296,20 +313,44 @@ public class EmployeeService {
         else
             messages.add("Last working day updated to " + lwd + ".");
 
-        if (Boolean.TRUE.equals(req.requireReplacement())) {
+        // The replacement decision is taken once, when the resignation is first recorded. Moving the date later keeps
+        // it; to stop a replacement the vacancy itself is cancelled.
+        Boolean decision = req.requireReplacement();
+        boolean decided = before == EmployeeStatus.RESIGNING && e.getReplacementRequested() != null;
+        if (decided) {
+            if (decision != null && !decision.equals(e.getReplacementRequested()))
+                messages.add("Replacement decision kept (" + (e.getReplacementRequested() ? "Yes" : "No") + "): changing the last working day doesn't change it. "
+                        + (e.getReplacementRequested() ? "Cancel the vacancy itself to stop the replacement." : "Open a position on the line if a replacement is needed."));
+            decision = null;
+        }
+
+        if (Boolean.TRUE.equals(decision)) {
             e.setReplacementRequested(true);
-            if (openFromThisEmployee.isEmpty()) {
+            VacantPosition alreadyFilled = vacancies.findByVacatedById(e.getId()).stream()
+                    .filter(v -> v.getStatus() == VacancyStatus.FILLED).findFirst().orElse(null);
+            if (!openFromThisEmployee.isEmpty()) {
+                openFromThisEmployee.forEach(v -> v.setAvailableFrom(lwd.plusDays(1)));
+            } else if (alreadyFilled != null) {
+                messages.add("Replacement already hired: vacancy #" + alreadyFilled.getId() + " was filled by "
+                        + who(alreadyFilled.getFilledBy()) + ", so no new vacancy is opened.");
+            } else {
                 if (active == null)
                     throw ApiException.rule("No active PO allocation to back-fill.", Map.of("lastWorkingDay",
                             e.getEmployeeId() + " has no active PO line item, so no vacancy can be created."));
+                checkDuplicateVacancy(active.getLineItem(), req.allowDuplicateVacancy());
                 created = vacancies.save(new VacantPosition(active.getLineItem(), active.getMonthlyRate(), e.getRole(), e, lwd.plusDays(1)));
+                created.setProject(active.getProject());
                 PurchaseOrder po = active.getLineItem().getPurchaseOrder();
                 messages.add("Vacant position created on " + po.getPoNumber() + " / line " + active.getLineItem().getLineNumber()
                         + " (available from " + lwd.plusDays(1) + ").");
-            } else {
-                openFromThisEmployee.forEach(v -> v.setAvailableFrom(lwd.plusDays(1)));
             }
-        } else if (Boolean.FALSE.equals(req.requireReplacement())) {
+        } else if (decision == null) {
+            // date change (or no decision given): the open replacement vacancy follows the new date
+            for (VacantPosition v : openFromThisEmployee) {
+                v.setAvailableFrom(lwd.plusDays(1));
+                messages.add("Replacement vacancy #" + v.getId() + " kept, now available from " + lwd.plusDays(1) + ".");
+            }
+        } else if (Boolean.FALSE.equals(decision)) {
             e.setReplacementRequested(false);
             for (VacantPosition v : openFromThisEmployee) {
                 v.setStatus(VacancyStatus.CANCELLED);
@@ -492,6 +533,63 @@ public class EmployeeService {
             audit.record("VACANCY_CANCELLED", "Project", v.getProject() == null ? null : v.getProject().getId(), "vacancy #" + v.getId(),
                     (v.getProject() == null ? "" : v.getProject().getName() + " / ") + v.getRole() + " (no PO)");
         return DtoMapper.vacancy(v);
+    }
+
+    // ================================================================== one position, one person
+
+    /** Open vacancies on a PO line. */
+    private List<VacantPosition> openOnLine(PoLineItem li) {
+        return vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).toList();
+    }
+
+    private void checkDuplicateVacancy(PoLineItem li, Boolean allowed) { poService.checkDuplicateVacancy(li, allowed); }
+
+    /** "Sarah (EMP-1001, Resigning, last day 2026-12-31) and open vacancy #4", or null when nobody holds the line. */
+    private String lineHolders(PoLineItem li) {
+        List<String> parts = new ArrayList<>();
+        for (PoAssignment a : assignments.findByLineItemIdAndActiveTrue(li.getId())) {
+            Employee x = a.getEmployee();
+            parts.add(x.getFullName() + " (" + x.getEmployeeId() + ", " + x.getStatus().name().charAt(0) + x.getStatus().name().substring(1).toLowerCase()
+                    + (x.getLastWorkingDay() != null ? ", last day " + x.getLastWorkingDay() : "") + ")");
+        }
+        for (VacantPosition v : openOnLine(li)) parts.add("open vacancy #" + v.getId());
+        return parts.isEmpty() ? null : String.join(", ", parts);
+    }
+
+    /**
+     * The new hire replaces {@code leaverId} on line {@code li}: returns the leaver's open replacement vacancy, opening
+     * it when needed (and recording their last working day if they aren't resigning yet). The new hire may join before
+     * the leaver's last day - an overlap on the same line is allowed.
+     */
+    private VacantPosition replacementVacancy(PoLineItem li, Long leaverId, LocalDate leaverLwd) {
+        Employee leaver = find(leaverId);
+        PoAssignment a = assignments.findFirstByEmployeeIdAndActiveTrue(leaverId).orElse(null);
+        String where = "PO " + li.getPurchaseOrder().getPoNumber() + " line " + li.getLineNumber();
+        if (a == null || !a.getLineItem().getId().equals(li.getId()))
+            throw ApiException.rule("Not on this line.", Map.of("replacesEmployeeId", leaver.getEmployeeId() + " " + leaver.getFullName() + " isn't on " + where + "."));
+        VacantPosition open = vacancies.findByVacatedByIdAndStatus(leaverId, VacancyStatus.OPEN).stream()
+                .filter(v -> v.hasPo() && v.getLineItem().getId().equals(li.getId())).findFirst().orElse(null);
+        if (open != null) return open;
+        VacantPosition filled = vacancies.findByVacatedById(leaverId).stream().filter(v -> v.getStatus() == VacancyStatus.FILLED).findFirst().orElse(null);
+        if (filled != null)
+            throw ApiException.conflict("Already replaced.", Map.of("replacesEmployeeId", leaver.getEmployeeId() + " " + leaver.getFullName()
+                    + " was already replaced by " + who(filled.getFilledBy()) + " (vacancy #" + filled.getId() + "). Choose \"additional person\" if the line really needs one more."));
+        if (leaver.getStatus() == EmployeeStatus.HIRED) {
+            if (leaverLwd == null)
+                throw ApiException.rule("Last working day needed.", Map.of("replacedLastWorkingDay",
+                        "Enter " + leaver.getFullName() + "'s last working day to record the resignation."));
+            setLastWorkingDay(leaverId, new LastWorkingDayRequest(leaverLwd, true, true));
+            return vacancies.findByVacatedByIdAndStatus(leaverId, VacancyStatus.OPEN).stream().findFirst()
+                    .orElseThrow(() -> ApiException.rule("Could not open the replacement vacancy for " + leaver.getEmployeeId() + "."));
+        }
+        // resigning, but no replacement was planned: hiring one now means a replacement is needed after all
+        leaver.setReplacementRequested(true);
+        LocalDate from = leaver.getLastWorkingDay() != null ? leaver.getLastWorkingDay().plusDays(1) : clock.today();
+        VacantPosition v = vacancies.save(new VacantPosition(li, a.getMonthlyRate(), leaver.getRole(), leaver, from));
+        v.setProject(a.getProject());
+        audit.record("VACANCY_CREATED", "PurchaseOrder", li.getPurchaseOrder().getId(), where.substring(3).replace(" line ", " / line "),
+                "vacancy #" + v.getId() + " to replace " + leaver.getEmployeeId() + ", available from " + from);
+        return v;
     }
 
     // ================================================================== helpers
