@@ -116,7 +116,6 @@ class ResignationAndHistoryIntegrationTest {
         // past PO work for Ali on line 20, before he joined line 10
         LocalDate from = t.minusMonths(7), to = t.minusMonths(3).minusDays(1);
         call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.plusDays(3).toString()), 422);   // not past
-        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.minusMonths(2).toString()), 422); // overlaps line 10
         call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", t.minusMonths(9).toString(), "endDate", to.toString()), 422);  // before the PO
         JsonNode withPast = call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
         JsonNode added = null;
@@ -130,5 +129,10 @@ class ResignationAndHistoryIntegrationTest {
         // and it can be removed again (added by mistake)
         JsonNode removed = call(delete("/api/employees/" + aId + "/past-assignments/" + added.get("id").asLong()), null, 200);
         assertThat(removed.get("poHistory").toString()).doesNotContain(EmployeeService.ADDED_LATER);
+
+        // overlaps don't block: history crossing his own line-10 time, and another person on the same line and dates
+        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.minusMonths(2).toString()), 200);
+        JsonNode other = call(post("/api/employees/" + cId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
+        assertThat(other.get("poHistory").toString()).contains(EmployeeService.ADDED_LATER);
     }
 }

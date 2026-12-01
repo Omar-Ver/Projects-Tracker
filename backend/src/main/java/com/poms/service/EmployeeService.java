@@ -283,12 +283,13 @@ public class EmployeeService {
             throw ApiException.rule("Outside the PO period.", Map.of("startDate", where + " runs " + po.getStartDate() + " to " + po.getEndDate() + "."));
         if (e.getLastWorkingDay() != null && from.isAfter(e.getLastWorkingDay()))
             throw ApiException.rule("After the last working day.", Map.of("startDate", e.getEmployeeId() + "'s last working day is " + e.getLastWorkingDay() + "."));
+        // Overlaps are allowed (several people can share a line over the same time, and history may cross other PO
+        // work); they are only noted in the activity log.
+        List<String> overlaps = new ArrayList<>();
         for (PoAssignment a : assignments.findByEmployeeIdOrderByStartDateDesc(id)) {
             LocalDate aEnd = a.getEndDate() == null ? LocalDate.MAX : a.getEndDate();
             if (!from.isAfter(aEnd) && !to.isBefore(a.getStartDate()))
-                throw ApiException.rule("Overlaps other PO work.", Map.of("startDate", "Overlaps " + a.getLineItem().getPurchaseOrder().getPoNumber()
-                        + " line " + a.getLineItem().getLineNumber() + " (" + a.getStartDate() + " to " + (a.getEndDate() == null ? "now" : a.getEndDate())
-                        + "). One person is billed on one line at a time."));
+                overlaps.add(a.getLineItem().getPurchaseOrder().getPoNumber() + " line " + a.getLineItem().getLineNumber());
         }
         java.math.BigDecimal rate = req.monthlyRate() != null ? req.monthlyRate() : li.getMonthlyRate();
         PoAssignment a = new PoAssignment(e, li, from, rate);
@@ -298,6 +299,7 @@ public class EmployeeService {
         assignments.save(a);
         String note = "";
         if (from.isBefore(e.getHireDate())) { note = "; hire date " + e.getHireDate() + " → " + from; e.setHireDate(from); }
+        if (!overlaps.isEmpty()) note += "; overlaps " + String.join(", ", overlaps);
         audit.record("PO_HISTORY_ADDED", "Employee", id, e.getEmployeeId(), where + " from " + from + " to " + to + " at " + rate + "/mo (added later)" + note);
         audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
                 e.getEmployeeId() + " " + e.getFullName() + " " + from + " to " + to + " (past work added later)");
