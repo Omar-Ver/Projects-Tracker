@@ -1,0 +1,184 @@
+package com.poms.service;
+
+import com.poms.common.ApiException;
+import com.poms.domain.*;
+import com.poms.repository.*;
+import com.poms.security.Access;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/**
+ * How a PO's budget has been consumed, month by month, for an executive summary. Uses the same day-based proration
+ * as the dashboard and invoices: consumed = what the people on its lines cost up to today; planned = the rest of
+ * their time to their last day or the PO end, plus open vacancies from when they're available; rewards count in
+ * the month they are billed. Invoiced amounts come from issued invoices (when the user may see invoices).
+ */
+@Service
+public class PoConsumptionService {
+
+    public record MonthRow(String month, int headcount, BigDecimal consumed, BigDecimal planned, BigDecimal rewards,
+                           BigDecimal invoiced, BigDecimal cumulative, double cumulativePct, boolean past) {}
+    public record LineRow(String lineNumber, String description, BigDecimal value, BigDecimal consumed, BigDecimal planned,
+                          BigDecimal remaining, double pctUsed, int people) {}
+    public record PersonRow(Long employeePk, String employeeId, String name, String lineNumber, LocalDate from, LocalDate to,
+                            boolean current, BigDecimal consumed, BigDecimal planned) {}
+    public record Consumption(Long poId, String poNumber, String project, String status, String currency, LocalDate startDate,
+                              LocalDate endDate, LocalDate asOf, BigDecimal value, BigDecimal consumed, BigDecimal planned,
+                              BigDecimal projectedTotal, BigDecimal projectedLeft, BigDecimal remaining, double pctUsed,
+                              double pctTimeElapsed, BigDecimal monthlyRunRate, LocalDate runsOutOn, BigDecimal invoiced,
+                              int monthsTotal, int monthsElapsed, String verdict, List<MonthRow> months, List<LineRow> lines,
+                              List<PersonRow> people) {}
+
+    private final PurchaseOrderRepository orders;
+    private final PoAssignmentRepository assignments;
+    private final VacantPositionRepository vacancies;
+    private final EmployeeRewardRepository rewards;
+    private final InvoiceRepository invoices;
+    private final ClockService clock;
+
+    public PoConsumptionService(PurchaseOrderRepository orders, PoAssignmentRepository assignments, VacantPositionRepository vacancies,
+                                EmployeeRewardRepository rewards, InvoiceRepository invoices, ClockService clock) {
+        this.orders = orders; this.assignments = assignments; this.vacancies = vacancies; this.rewards = rewards;
+        this.invoices = invoices; this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public Consumption consumption(Long poId) {
+        PurchaseOrder po = orders.findById(poId).orElseThrow(() -> ApiException.notFound("Purchase order " + poId + " not found."));
+        LocalDate today = clock.today();
+        LocalDate start = po.getStartDate(), end = po.getEndDate();
+        YearMonth first = YearMonth.from(start), last = YearMonth.from(end);
+        Map<YearMonth, BigDecimal[]> m = new LinkedHashMap<>();   // [consumed, planned, rewards, invoiced]
+        Map<YearMonth, Integer> heads = new HashMap<>();
+        for (YearMonth y = first; !y.isAfter(last); y = y.plusMonths(1)) m.put(y, zeros());
+        Set<Long> lineIds = new HashSet<>();
+        po.getLineItems().forEach(li -> lineIds.add(li.getId()));
+        Map<Long, BigDecimal[]> perLine = new HashMap<>();          // [consumed, planned]
+        Map<Long, Integer> peoplePerLine = new HashMap<>();
+        List<PersonRow> people = new ArrayList<>();
+
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (!lineIds.contains(a.getLineItem().getId())) continue;
+            Employee e = a.getEmployee();
+            LocalDate from = ProRata.max(a.getStartDate(), start);
+            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), end);
+            if (to.isBefore(from)) continue;
+            BigDecimal used = BigDecimal.ZERO, ahead = BigDecimal.ZERO;
+            for (YearMonth y = YearMonth.from(from); !y.isAfter(YearMonth.from(to)); y = y.plusMonths(1)) {
+                LocalDate ms = ProRata.max(y.atDay(1), from), me = ProRata.minOpen(y.atEndOfMonth(), to);
+                BigDecimal[] row = m.get(y);
+                if (row == null) continue;
+                if (!ms.isAfter(today)) {
+                    BigDecimal u = ProRata.amountBetween(a.getMonthlyRate(), ms, ProRata.minOpen(me, today));
+                    row[0] = row[0].add(u); used = used.add(u);
+                }
+                if (me.isAfter(today) && a.isActive()) {
+                    BigDecimal p = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(ms, today.plusDays(1)), me);
+                    row[1] = row[1].add(p); ahead = ahead.add(p);
+                }
+                LocalDate snap = y.atEndOfMonth().isAfter(today) && !y.isAfter(YearMonth.from(today)) ? today : y.atEndOfMonth();
+                if (!from.isAfter(snap) && !to.isBefore(snap)) heads.merge(y, 1, Integer::sum);
+            }
+            BigDecimal[] l = perLine.computeIfAbsent(a.getLineItem().getId(), k -> zeros());
+            l[0] = l[0].add(used); l[1] = l[1].add(ahead);
+            peoplePerLine.merge(a.getLineItem().getId(), 1, Integer::sum);
+            people.add(new PersonRow(e.getId(), e.getEmployeeId(), e.getFullName(), a.getLineItem().getLineNumber(), from, to,
+                    a.isActive(), money(used), money(ahead)));
+        }
+        // open vacancies: planned from when they're available (never before tomorrow)
+        for (VacantPosition v : vacancies.findAllWithDetails()) {
+            if (v.getStatus() != VacancyStatus.OPEN || !v.hasPo() || !lineIds.contains(v.getLineItem().getId()) || v.getMonthlyRate() == null) continue;
+            LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), start), today.plusDays(1));
+            for (YearMonth y = YearMonth.from(from); !from.isAfter(end) && !y.isAfter(last); y = y.plusMonths(1)) {
+                LocalDate ms = ProRata.max(y.atDay(1), from), me = ProRata.minOpen(y.atEndOfMonth(), end);
+                if (me.isBefore(ms)) continue;
+                BigDecimal p = ProRata.amountBetween(v.getMonthlyRate(), ms, me);
+                m.get(y)[1] = m.get(y)[1].add(p);
+                perLine.computeIfAbsent(v.getLineItem().getId(), k -> zeros())[1] = perLine.get(v.getLineItem().getId())[1].add(p);
+            }
+        }
+        // one-time rewards billed on its lines, in their billing month (consumed once that month has started)
+        for (EmployeeReward r : rewards.findAll()) {
+            if (!lineIds.contains(r.getLineItem().getId())) continue;
+            YearMonth y = YearMonth.of(r.getBillingYear(), r.getBillingMonth());
+            BigDecimal[] row = m.get(y);
+            if (row == null) continue;
+            row[2] = row[2].add(r.getAmount());
+            BigDecimal[] l = perLine.computeIfAbsent(r.getLineItem().getId(), k -> zeros());
+            if (y.isAfter(YearMonth.from(today))) { row[1] = row[1].add(r.getAmount()); l[1] = l[1].add(r.getAmount()); }
+            else { row[0] = row[0].add(r.getAmount()); l[0] = l[0].add(r.getAmount()); }
+        }
+        // issued invoices: the lines billed to this PO, by billing month
+        boolean seesInvoices = Access.can(Permission.SEE_INVOICES);
+        BigDecimal invoicedTotal = BigDecimal.ZERO;
+        if (seesInvoices) {
+            for (Invoice inv : invoices.findAll()) {
+                YearMonth y = YearMonth.of(inv.getBillingYear(), inv.getBillingMonth());
+                for (InvoiceLine l : inv.getLines()) {
+                    if (!po.getPoNumber().equalsIgnoreCase(l.getPoNumber())) continue;
+                    BigDecimal[] row = m.get(y);
+                    if (row != null) row[3] = row[3].add(l.getAmount());
+                    invoicedTotal = invoicedTotal.add(l.getAmount());
+                }
+            }
+        }
+
+        BigDecimal value = po.getTotalValue();
+        List<MonthRow> months = new ArrayList<>();
+        BigDecimal cum = BigDecimal.ZERO, consumed = BigDecimal.ZERO, planned = BigDecimal.ZERO;
+        for (Map.Entry<YearMonth, BigDecimal[]> en : m.entrySet()) {
+            BigDecimal[] r = en.getValue();
+            consumed = consumed.add(r[0]); planned = planned.add(r[1]);
+            cum = cum.add(r[0]).add(r[1]);
+            boolean past = !en.getKey().isAfter(YearMonth.from(today));
+            months.add(new MonthRow(en.getKey().toString(), heads.getOrDefault(en.getKey(), 0), money(r[0]), money(r[1]), money(r[2]),
+                    seesInvoices ? money(r[3]) : null, money(cum), pct(cum, value), past));
+        }
+        List<LineRow> lines = new ArrayList<>();
+        for (PoLineItem li : po.getLineItems()) {
+            BigDecimal[] l = perLine.getOrDefault(li.getId(), zeros());
+            lines.add(new LineRow(li.getLineNumber(), li.getDescription(), money(li.getAllocatedAmount()), money(l[0]), money(l[1]),
+                    money(li.getAllocatedAmount().subtract(l[0])), pct(l[0], li.getAllocatedAmount()), peoplePerLine.getOrDefault(li.getId(), 0)));
+        }
+        people.sort(Comparator.comparing(PersonRow::current).reversed().thenComparing(PersonRow::consumed, Comparator.reverseOrder()));
+
+        BigDecimal projected = consumed.add(planned);
+        long totalDays = ChronoUnit.DAYS.between(start, end) + 1;
+        long doneDays = Math.max(0, Math.min(totalDays, ChronoUnit.DAYS.between(start, today) + 1));
+        double pctTime = totalDays <= 0 ? 0 : Math.round(doneDays * 1000.0 / totalDays) / 10.0;
+        double pctUsed = pct(consumed, value);
+        // monthly run rate = what the people on it now cost per month; when that would use up the rest of the budget
+        BigDecimal runRate = BigDecimal.ZERO;
+        for (PoAssignment a : assignments.findAllWithDetails())
+            if (a.isActive() && lineIds.contains(a.getLineItem().getId()) && a.getMonthlyRate() != null) runRate = runRate.add(a.getMonthlyRate());
+        BigDecimal remaining = value.subtract(consumed);
+        LocalDate runsOut = null;
+        if (runRate.signum() > 0 && remaining.signum() > 0 && !today.isAfter(end)) {
+            long days = remaining.multiply(BigDecimal.valueOf(30.4375)).divide(runRate, 0, RoundingMode.DOWN).longValue();
+            runsOut = today.plusDays(days);
+            if (runsOut.isAfter(end)) runsOut = null;   // lasts beyond the PO end: nothing to flag
+        }
+        String verdict = projected.compareTo(value) > 0 ? "OVER"
+                : runsOut != null ? "RUNS_OUT_EARLY"
+                : pctUsed > pctTime + 10 ? "AHEAD" : pctUsed < pctTime - 20 ? "UNDER_USED" : "ON_TRACK";
+        int monthsTotal = m.size();
+        int monthsElapsed = (int) m.keySet().stream().filter(y -> !y.isAfter(YearMonth.from(today))).count();
+        return new Consumption(po.getId(), po.getPoNumber(), po.getProject().getName(), po.getStatus().name(), po.getCurrency(),
+                start, end, today, money(value), money(consumed), money(planned), money(projected), money(value.subtract(projected)),
+                money(remaining), pctUsed, pctTime, money(runRate), runsOut, seesInvoices ? money(invoicedTotal) : null,
+                monthsTotal, monthsElapsed, verdict, months, lines, people);
+    }
+
+    private static BigDecimal[] zeros() { return new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO}; }
+    private static BigDecimal money(BigDecimal v) { return v == null ? null : v.setScale(2, RoundingMode.HALF_UP); }
+    private static double pct(BigDecimal part, BigDecimal whole) {
+        return whole == null || whole.signum() == 0 ? 0 : part.multiply(BigDecimal.valueOf(100)).divide(whole, 1, RoundingMode.HALF_UP).doubleValue();
+    }
+}

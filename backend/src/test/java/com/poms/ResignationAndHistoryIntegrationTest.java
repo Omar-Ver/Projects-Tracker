@@ -135,4 +135,55 @@ class ResignationAndHistoryIntegrationTest {
         JsonNode other = call(post("/api/employees/" + cId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
         assertThat(other.get("poHistory").toString()).contains(EmployeeService.ADDED_LATER);
     }
+
+    @Test
+    void someoneWhoAlreadyLeftCanBeEnteredOnAFullLineOfAClosedPo() throws Exception {
+        LocalDate t = clock.today();
+        long projectId = call(get("/api/projects"), null, 200).get(0).get("id").asLong();
+        JsonNode po = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-HIST-OLD", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(14).toString(), "endDate", t.minusMonths(2).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 1))), 201);
+        long poId = po.get("id").asLong(), line = po.get("lineItems").get(0).get("id").asLong();
+        hire("Fills The Slot", line, t.minusMonths(13), null);                               // the only slot is taken
+        call(patch("/api/purchase-orders/" + poId + "/status"), Map.of("status", "CLOSED"), 200);
+        hireExpect("New Hire Refused", line, t.minusMonths(12), null, 422);                  // a normal hire is still refused
+        JsonNode left = hireExpect("Gone Already", line, t.minusMonths(12), t.minusMonths(6), 201);
+        assertThat(left.get("status").asText()).isEqualTo("RESIGNED");
+        assertThat(left.get("currentAssignment").isNull()).isTrue();
+        assertThat(left.get("poHistory").get(0).get("poNumber").asText()).isEqualTo("PO-HIST-OLD");
+        assertThat(left.get("poHistory").get(0).get("endDate").asText()).isEqualTo(t.minusMonths(6).toString());
+    }
+
+    @Test
+    void poConsumptionMonthByMonth() throws Exception {
+        LocalDate t = clock.today();
+        long projectId = call(get("/api/projects"), null, 200).get(0).get("id").asLong();
+        JsonNode po = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-CONSUME", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(3).withDayOfMonth(1).toString(), "endDate", t.plusMonths(2).withDayOfMonth(1).minusDays(1).plusMonths(1).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 2))), 201);
+        long poId = po.get("id").asLong(), line = po.get("lineItems").get(0).get("id").asLong();
+        hire("Constant Worker", line, t.minusMonths(3).withDayOfMonth(1), null);
+        JsonNode c = call(get("/api/purchase-orders/" + poId + "/consumption"), null, 200);
+        assertThat(c.get("months").size()).isEqualTo(c.get("monthsTotal").asInt());
+        // the first full month is a whole month's rate
+        assertThat(c.get("months").get(0).get("consumed").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(c.get("months").get(0).get("headcount").asInt()).isEqualTo(1);
+        // consumed + planned = what the person costs over the whole PO; the last month is all plan
+        JsonNode lastMonth = c.get("months").get(c.get("months").size() - 1);
+        assertThat(lastMonth.get("consumed").decimalValue()).isEqualByComparingTo("0");
+        assertThat(lastMonth.get("planned").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(c.get("projectedTotal").decimalValue()).isEqualByComparingTo(c.get("consumed").decimalValue().add(c.get("planned").decimalValue()));
+        assertThat(c.get("monthlyRunRate").decimalValue()).isEqualByComparingTo("30000");
+        assertThat(c.get("lines").get(0).get("people").asInt()).isEqualTo(1);
+        assertThat(c.get("people").get(0).get("name").asText()).isEqualTo("Constant Worker");
+        assertThat(c.get("verdict").asText()).isNotBlank();
+    }
+
+    private JsonNode hireExpect(String name, long line, LocalDate hired, LocalDate resigned, int expected) throws Exception {
+        int n = ++seq;
+        Map<String, Object> b = new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", "hist" + n + "@example.test",
+                "phone", "+20122000" + (100 + n), "role", "Dev", "hireDate", hired.toString(), "lineItemId", line, "additionalHeadcount", true));
+        if (resigned != null) b.put("extra", Map.of("resignedOn", resigned.toString()));
+        return call(post("/api/employees"), b, expected);
+    }
 }

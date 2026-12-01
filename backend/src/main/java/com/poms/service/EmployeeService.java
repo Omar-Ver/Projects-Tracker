@@ -158,6 +158,9 @@ public class EmployeeService {
         UniquenessResult u = checkUnique(code, req.email(), req.phone(), null);
         if (!u.available()) throw ApiException.conflict("Duplicate employee data detected.", u.conflicts());
 
+        // Someone entered with a resignation date that has already passed is history: they take no slot now, so the
+        // free-slot, "replacing someone?" and closed-PO checks do not apply to them.
+        boolean pastLeaver = req.extra() != null && req.extra().resignedOn() != null && !req.extra().resignedOn().isAfter(clock.today());
         // Mandatory PO allocation: a free line item slot or an open vacancy.
         PoLineItem lineItem;
         VacantPosition vacancy = null;
@@ -168,7 +171,7 @@ public class EmployeeService {
             PoLineItem li = poService.findLineItem(req.lineItemId());
             if (req.replacesEmployeeId() != null)
                 vacancy = replacementVacancy(li, req.replacesEmployeeId(), req.replacedLastWorkingDay());
-            else if (!Boolean.TRUE.equals(req.additionalHeadcount())) {
+            else if (!pastLeaver && !Boolean.TRUE.equals(req.additionalHeadcount())) {
                 String held = lineHolders(li);
                 if (held != null)
                     throw ApiException.conflict("Is this hire replacing someone on this line?", Map.of("lineOccupied",
@@ -190,7 +193,7 @@ public class EmployeeService {
             rate = vacancy.getMonthlyRate();
         } else if (req.lineItemId() != null) {
             lineItem = poService.findLineItem(req.lineItemId());
-            if (PurchaseOrderService.available(lineItem, poService.slotUsage()) <= 0)
+            if (!pastLeaver && PurchaseOrderService.available(lineItem, poService.slotUsage()) <= 0)
                 throw ApiException.rule("No free slot on this line item.", Map.of("allocation",
                         "PO " + lineItem.getPurchaseOrder().getPoNumber() + " line " + lineItem.getLineNumber()
                                 + " is fully allocated. Pick another line item or an open vacant position."));
@@ -200,7 +203,7 @@ public class EmployeeService {
                     "Every hire must be linked to a PO Number and Line Item (or an open vacant position)."));
         }
         PurchaseOrder po = lineItem.getPurchaseOrder();
-        if (po.getStatus() != PoStatus.ACTIVE)
+        if (po.getStatus() != PoStatus.ACTIVE && !pastLeaver)
             throw ApiException.rule("PO is closed.", Map.of("allocation", "PO " + po.getPoNumber() + " is closed."));
         // PO start date: when billing on this PO starts (defaults to the hire date; may be later, never earlier).
         LocalDate poStart = req.poStartDate() != null ? req.poStartDate() : req.hireDate();

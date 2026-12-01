@@ -87,6 +87,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority("PERM_SEE_INVOICES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/rewards", "/api/employees/*/rewards").hasAnyAuthority("PERM_SEE_REWARDS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/employees/*/salary-changes").hasAnyAuthority("PERM_SEE_SALARIES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/purchase-orders/*/consumption").hasAnyAuthority("PERM_SEE_POS", "PERM_ADMIN")
                     // reports only read data (running one is a POST so the definition can be long)
                     .requestMatchers("/api/reports", "/api/reports/**").hasAnyAuthority("PERM_SEE_REPORTS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")

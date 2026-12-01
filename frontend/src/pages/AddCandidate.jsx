@@ -56,7 +56,11 @@ export default function AddCandidate() {
   useEffect(() => { if (autoId) loadNextId() }, [autoId])
   useEffect(() => { if (date && !form.hireDate) setForm((f) => ({ ...f, hireDate: date.systemDate })) }, [date]) // eslint-disable-line
   // full lines are listed too: a new hire there can only replace someone on the line
-  useEffect(() => { api.get('/api/allocation-options?includeFull=true').then(setOptions).catch(() => {}) }, [])
+  // someone entered after they already left (resignation date passed) can be put on any line, closed POs too
+  const pastLeaver = !!form.resignedOn && !!date?.systemDate && form.resignedOn <= date.systemDate
+  useEffect(() => {
+    api.get('/api/allocation-options?includeFull=true' + (pastLeaver ? '&forHistory=true' : '')).then(setOptions).catch(() => {})
+  }, [pastLeaver])
 
   // ---- one position, one person: a line that already has people (or an open vacancy) asks "is this a replacement?"
   const [occ, setOcc] = useState(null)          // who holds the chosen line
@@ -148,7 +152,7 @@ export default function AddCandidate() {
   const missing = required.filter((k) => !String(form[k] || '').trim())
   const allocationMissing = !selected
   const hasConflicts = Object.keys(conflicts).length > 0
-  const occupied = allocMode === 'line' && occ && (occ.people.length > 0 || occ.openVacancies.length > 0)
+  const occupied = !pastLeaver && allocMode === 'line' && occ && (occ.people.length > 0 || occ.openVacancies.length > 0)
   const leaver = occupied && replaces && replaces !== 'extra' ? occ.people.find((p) => String(p.employeePk) === replaces) : null
   const answerMissing = occupied && (!replaces || (leaver?.status === 'HIRED' && !leaverLwd))
   const canSubmit = !missing.length && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
@@ -222,9 +226,14 @@ export default function AddCandidate() {
       }
       ;['shortName', 'team', 'recruiter', 'noticePeriod', 'positionBudget', 'contractEndDate', 'resignedOn'].forEach((k) => delete body[k])
       const created = await api.post('/api/employees', body)
-      toast.success('Employee onboarded', `${created.employeeId} · ${created.fullName} assigned to ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}`)
+      // someone entered with a past resignation date is already off the PO: their line is in the history
+      const a = created.currentAssignment || created.poHistory?.[0]
+      const where = a ? `${a.poNumber} line ${a.lineNumber}` : 'the PO'
+      toast.success('Employee onboarded', created.status === 'RESIGNED'
+        ? `${created.employeeId} · ${created.fullName} recorded on ${where}, resigned ${created.lastWorkingDay}`
+        : `${created.employeeId} · ${created.fullName} assigned to ${where}`)
       if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position #${vacancyId} is now closed.`)
-      if (leaver) toast.info('Replacement recorded', `${created.fullName} replaces ${leaver.name} (${leaver.employeeId}) on ${created.currentAssignment.poNumber} line ${created.currentAssignment.lineNumber}.`)
+      if (leaver) toast.info('Replacement recorded', `${created.fullName} replaces ${leaver.name} (${leaver.employeeId}) on ${where}.`)
       refresh()
       navigate(`/employees/${created.id}`)
     } catch (err) {
@@ -357,7 +366,7 @@ export default function AddCandidate() {
                     <option value="">{poNumber ? 'Select line…' : 'Pick a PO first'}</option>
                     {lineOptions.filter((o) => o.poNumber === poNumber && o.projectName === project)
                       .sort((a, b) => String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
-                      .map((o) => <option key={o.lineItemId} value={o.lineItemId}>{o.title || o.description} · Line {o.lineNumber}{o.availableSlots > 0 ? '' : ' · full (replacement only)'}</option>)}
+                      .map((o) => <option key={o.lineItemId} value={o.lineItemId}>{o.title || o.description} · Line {o.lineNumber}{o.availableSlots > 0 || pastLeaver ? '' : ' · full (replacement only)'}</option>)}
                   </select>
                 </Field>
               </div>
@@ -389,7 +398,7 @@ export default function AddCandidate() {
             {selected && (
               <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
                 Billing <b>{money(selected.monthlyRate, selected.currency)}/mo</b> on <b>{selected.poNumber}</b> line <b>{selected.lineNumber}</b>
-                {selected.type === 'LINE_ITEM' && (selected.availableSlots > 0
+                {selected.type === 'LINE_ITEM' && !pastLeaver && (selected.availableSlots > 0
                   ? <> · {selected.availableSlots} free slot{selected.availableSlots === 1 ? '' : 's'}</>
                   : <> · no free slot: only a replacement for someone on this line</>)}
                 {selected.type === 'VACANCY' && <>

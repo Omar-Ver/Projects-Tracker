@@ -597,11 +597,24 @@ public class PurchaseOrderService {
 
     /** Everything a new hire can be allocated to: free slots on active POs and open vacancies. */
     @Transactional(readOnly = true)
-    public List<AllocationOption> allocationOptions() { return allocationOptions(false); }
+    public List<AllocationOption> allocationOptions() { return allocationOptions(false, false); }
 
-    /** includeFull: also list full lines (availableSlots 0) - a new hire there can only replace someone on the line. */
+    /**
+     * includeFull: also list full lines (availableSlots 0) - a new hire there can only replace someone on the line.
+     * forHistory: every line of every PO, closed ones too - for someone entered after they already left.
+     */
     @Transactional(readOnly = true)
-    public List<AllocationOption> allocationOptions(boolean includeFull) {
+    public List<AllocationOption> allocationOptions(boolean includeFull, boolean forHistory) {
+        if (forHistory) {
+            List<AllocationOption> all = new ArrayList<>();
+            Map<Long, SlotUsage> usage = slotUsage();
+            for (PurchaseOrder po : orders.findAllWithDetails())
+                for (PoLineItem li : po.getLineItems())
+                    all.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
+                            li.getDescription(), li.getMonthlyRate(), available(li, usage), null, null, po.getCurrency(), li.getPositionBudget(),
+                            li.getDescription() + (po.getStatus() == PoStatus.ACTIVE ? "" : " (PO closed)")));
+            return all;
+        }
         Map<Long, SlotUsage> usage = slotUsage();
         List<AllocationOption> out = new ArrayList<>();
         for (VacantPosition v : vacancies.findAllWithDetails()) {

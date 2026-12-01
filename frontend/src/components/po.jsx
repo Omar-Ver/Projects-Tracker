@@ -2,7 +2,7 @@
 // and edit projects, POs and line items. Used by the Dashboard and the Purchase Orders page.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, FileUp, AlertTriangle } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, FileUp, AlertTriangle, BarChart3 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { money, fmtDate, defaultCurrency, plainAmount, fmtHc, lineUnits, lineBudgetOf } from '../format'
@@ -11,12 +11,14 @@ import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
 import { PositionModal } from './Positions'
 import PastWorkModal from './PastWork'
+import PoConsumption from './PoConsumption'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [consumptionOpen, setConsumptionOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [lineModal, setLineModal] = useState(null) // {} = new line, {line} = edit
   const [confirm, setConfirm] = useState(null) // {kind:'po'} | {kind:'line', line} | {kind:'status'}
@@ -112,6 +114,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
               {closed ? <><Unlock className="h-3.5 w-3.5" />Reopen PO</> : <><Lock className="h-3.5 w-3.5" />Close PO</>}
             </button>
           </>}
+          <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setConsumptionOpen(true)} title="Month-by-month consumption summary"><BarChart3 className="h-3.5 w-3.5" />Consumption</button>
           <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setHistoryOpen(true)}><HistoryIcon className="h-3.5 w-3.5" />History</button>
           {can.del.pos && <button className="btn-ghost ml-auto px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400" onClick={() => setConfirm({ kind: 'po' })}><Trash2 className="h-3.5 w-3.5" />Delete PO</button>}
         </div>
@@ -119,6 +122,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
       <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title={`Change history · ${po.poNumber}`} width="max-w-2xl">
         {historyOpen && <HistoryTimeline type="PurchaseOrder" id={po.poId} />}
       </Modal>
+      {consumptionOpen && <PoConsumption poId={po.poId} onClose={() => setConsumptionOpen(false)} />}
       {expanded && (
         <div className="border-t border-slate-200 dark:border-slate-800">
           {/* Fixed-width wrapping columns (no sideways scroll); amounts in {po.currency}, shown once in the headers */}
