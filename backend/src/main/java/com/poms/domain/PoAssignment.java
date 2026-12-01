@@ -49,6 +49,8 @@ public class PoAssignment {
 
     public Project getProject() { return project; }
     public void setProject(Project project) { this.project = project; }
+    /** Merge: the assignment moves to the employee record that is kept. */
+    public void setEmployee(Employee employee) { this.employee = employee; }
     public Project effectiveProject() { return project != null ? project : lineItem.getPurchaseOrder().getProject(); }
     public Long getId() { return id; }
     public Employee getEmployee() { return employee; }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
-  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, History, UserCog,
+  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, History, UserCog, BarChart3,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -23,6 +23,7 @@ import Spocs from './pages/Spocs'
 import AuditLog from './pages/AuditLog'
 import Admin from './pages/Settings'
 import Administration from './pages/Administration'
+import Reports from './pages/Reports'
 import Login from './pages/Login'
 
 // `needs`: a key of `can` ('admin', 'audit') or of `can.see` ('see.projects') - the item shows only when it's true.
@@ -43,6 +44,7 @@ export const NAV_GROUPS = [
   { label: 'Finance & System', items: [
     { to: '/invoices', label: 'Monthly Invoices', icon: FileText, needs: 'see.invoices' },
     { to: '/rewards', label: 'Rewards', icon: Gift, needs: 'see.rewards' },
+    { to: '/reports', label: 'Reports', icon: BarChart3, needs: 'see.reports' },
     { to: '/audit', label: 'Audit Log', icon: History, needs: 'audit' },
   ] },
 ]
@@ -206,6 +208,7 @@ function Shell() {
           <Route path="/invoices" element={only(can.see.invoices, <Invoices />)} />
           <Route path="/rewards" element={only(can.see.rewards, <Rewards />)} />
           <Route path="/spocs" element={only(can.see.spoc, <Spocs />)} />
+          <Route path="/reports" element={only(can.see.reports, <Reports />)} />
           <Route path="/audit" element={only(can.audit, <AuditLog />)} />
           <Route path="/administration" element={only(can.admin, <Administration />)} />
           <Route path="/admin" element={only(can.admin, <Admin />)} />

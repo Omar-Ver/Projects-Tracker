@@ -36,6 +36,8 @@ public class EmployeeReward {
 
     public Long getId() { return id; }
     public Employee getEmployee() { return employee; }
+    /** Merge: moves to the employee record that is kept. */
+    public void setEmployee(Employee employee) { this.employee = employee; }
     public PoLineItem getLineItem() { return lineItem; }
     public int getBillingYear() { return billingYear; }
     public int getBillingMonth() { return billingMonth; }

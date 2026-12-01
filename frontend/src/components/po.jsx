@@ -530,8 +530,7 @@ export function EditPoModal({ open, onClose, po, projects, onSaved }) {
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Field>
-        <Field label="Start date" required error={errors.startDate}><input type="date" className="input" value={form.startDate} onChange={set('startDate')} /></Field>
-        <Field label="End date" required error={errors.endDate}><input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} value={form.endDate} onChange={set('endDate')} /></Field>
+        <PoPeriodFields start={form.startDate} end={form.endDate} errors={errors} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
         <Field label="Currency" error={errors.currency}><input className="input" maxLength={3} value={form.currency} onChange={set('currency')} /></Field>
         <SpocFields name={form.spocName} email={form.spocEmail} errors={errors}
           onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
@@ -776,8 +775,7 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </Field>
-        <Field label="Start date" required error={errors.startDate}><input type="date" className="input" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></Field>
-        <Field label="End date" required error={errors.endDate} hint={months ? `${months} month(s)` : ''}><input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></Field>
+        <PoPeriodFields start={form.startDate} end={form.endDate} errors={errors} onChange={(p) => setForm((f) => ({ ...f, ...p }))} />
         <Field label="Currency"><input className="input" maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} /></Field>
         <SpocFields name={form.spocName} email={form.spocEmail} errors={errors}
           onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
@@ -825,6 +823,127 @@ export function useSpocNames() {
 }
 
 /** SPOC name + email inputs, with suggestions so the same person is typed the same way. */
+/** Merge two POs: every line of the second (with its people, vacancies and rewards) moves into the first. */
+export function MergePoModal({ open, onClose, pos, onDone }) {
+  const toast = useToast()
+  const [keepId, setKeepId] = useState('')
+  const [goneId, setGoneId] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { if (open) { setKeepId(''); setGoneId(''); setConfirm(false) } }, [open])
+  if (!open) return null
+  const sorted = [...pos].sort((a, b) => a.poNumber.localeCompare(b.poNumber))
+  const keep = pos.find((p) => String(p.id) === keepId), gone = pos.find((p) => String(p.id) === goneId)
+  const clash = keep && gone ? gone.lineItems.filter((l) => keep.lineItems.some((k) => k.lineNumber === l.lineNumber)).map((l) => l.lineNumber) : []
+  const problem = keep && gone && (keep.id === gone.id ? 'Choose two different POs.'
+    : keep.currency !== gone.currency ? `Different currencies (${keep.currency} and ${gone.currency}) can't be merged.` : null)
+  const start = keep && gone ? (keep.startDate < gone.startDate ? keep.startDate : gone.startDate) : null
+  const end = keep && gone ? (keep.endDate > gone.endDate ? keep.endDate : gone.endDate) : null
+  const option = (p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName} · {p.lineItems.length} line{p.lineItems.length === 1 ? '' : 's'} · {p.status.toLowerCase()}</option>
+  const run = async () => {
+    setBusy(true)
+    try {
+      const r = await api.post('/api/purchase-orders/merge', { keepId: keep.id, removeId: gone.id })
+      toast.success('POs merged', `${r.removed} → ${r.kept}: ${r.details.join('; ')}`)
+      onDone(); onClose()
+    } catch (e) { toast.error('Could not merge', errorText(e)); setConfirm(false) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <Modal open={!confirm} onClose={onClose} title="Merge two purchase orders" width="max-w-2xl"
+        footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!keep || !gone || !!problem} onClick={() => setConfirm(true)}>Merge…</button></>}>
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600 dark:text-slate-400">Every line of the second PO moves into the first, with the people, vacancies and rewards on it. The second PO is then deleted.</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="PO to keep" required><select className="input" value={keepId} onChange={(e) => setKeepId(e.target.value)}><option value="">Choose…</option>{sorted.map(option)}</select></Field>
+            <Field label="PO to merge in (then deleted)" required><select className="input" value={goneId} onChange={(e) => setGoneId(e.target.value)}><option value="">Choose…</option>{sorted.filter((p) => String(p.id) !== keepId).map(option)}</select></Field>
+          </div>
+          {problem && <p className="flex items-start gap-2 rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-500/10 dark:text-rose-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{problem}</p>}
+          {keep && gone && !problem && (
+            <ul className="list-disc space-y-1 rounded-lg bg-slate-50 p-3 pl-8 text-sm dark:bg-slate-800/60">
+              <li>{gone.lineItems.length} line{gone.lineItems.length === 1 ? '' : 's'} move from <b>{gone.poNumber}</b> to <b>{keep.poNumber}</b>.</li>
+              {clash.length > 0 && <li>Line number{clash.length === 1 ? '' : 's'} {clash.join(', ')} already exist{clash.length === 1 ? 's' : ''} on {keep.poNumber}: {clash.length === 1 ? 'it gets' : 'they get'} the next free number.</li>}
+              <li>The period becomes <b>{fmtDate(start)} → {fmtDate(end)}</b>; line budgets are recalculated for it.</li>
+              {keep.projectId !== gone.projectId && <li>Different projects: people and positions from {gone.poNumber} stay under <b>{gone.projectName}</b>.</li>}
+              <li>Refused if {gone.poNumber} is on an issued invoice (merge the other way round instead).</li>
+            </ul>
+          )}
+        </div>
+      </Modal>
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={run} busy={busy} title="Merge and delete?" confirmLabel="Merge POs" requireText={gone?.poNumber}>
+        <p><b>{gone?.poNumber}</b> is merged into <b>{keep?.poNumber}</b> and then deleted. This can't be undone from the app.</p>
+      </ConfirmDialog>
+    </>
+  )
+}
+
+// ---- PO period: start + duration -> end date (and the other way round)
+
+const iso = (d) => d.toISOString().slice(0, 10)
+const parseIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)) }
+/** start + n months, the day clamped to the month's length (31 Jan + 1 month -> 28/29 Feb). */
+function addMonths(start, n) {
+  const y = start.getUTCFullYear(), m = start.getUTCMonth() + n, day = start.getUTCDate()
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(y, m, Math.min(day, last)))
+}
+/** End date of a PO that starts on `start` and runs `n` units: 1 Jan + 12 months -> 31 Dec. */
+export function periodEnd(start, n, unit) {
+  const count = Number(n)
+  if (!start || !count || count < 1) return ''
+  const s = parseIso(start)
+  const next = unit === 'days' ? new Date(s.getTime() + count * 86400000)
+    : addMonths(s, unit === 'years' ? count * 12 : count)
+  return iso(new Date(next.getTime() - 86400000))
+}
+/** The duration of an existing period, in whole months when it is, else in days. */
+export function periodLength(start, end) {
+  if (!start || !end || end < start) return { n: '', unit: 'months' }
+  const s = parseIso(start)
+  const afterEnd = iso(new Date(parseIso(end).getTime() + 86400000))
+  for (let m = 1; m <= 240; m++) {
+    const d = iso(addMonths(s, m))
+    if (d === afterEnd) return m % 12 === 0 ? { n: String(m / 12), unit: 'years' } : { n: String(m), unit: 'months' }
+    if (d > afterEnd) break
+  }
+  return { n: String(Math.round((parseIso(end) - s) / 86400000) + 1), unit: 'days' }
+}
+
+/** Start date, duration and end date: changing the start or the duration sets the end; typing an end updates the duration. */
+function PoPeriodFields({ start, end, errors, onChange }) {
+  const [dur, setDur] = useState(() => periodLength(start, end))
+  // the form can be filled from elsewhere (a PO file): keep the duration in step with the dates it receives
+  useEffect(() => {
+    if (!start || !end) return
+    if (periodEnd(start, dur.n, dur.unit) !== end) setDur(periodLength(start, end))
+  }, [start, end]) // eslint-disable-line react-hooks/exhaustive-deps
+  const setStart = (s) => onChange({ startDate: s, endDate: dur.n && s ? periodEnd(s, dur.n, dur.unit) : end })
+  const setDuration = (n, unit) => {
+    setDur({ n, unit })
+    if (start && n) onChange({ startDate: start, endDate: periodEnd(start, n, unit) })
+  }
+  return (
+    <>
+      <Field label="Start date" required error={errors.startDate}>
+        <input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+      </Field>
+      <Field label="Duration" hint={start ? 'Sets the end date' : 'Pick the start date first'}>
+        <div className="flex gap-2">
+          <input type="number" min="1" max="999" className="input w-24" value={dur.n} placeholder="12" aria-label="Duration"
+            onChange={(e) => setDuration(e.target.value, dur.unit)} />
+          <select className="input flex-1" value={dur.unit} onChange={(e) => setDuration(dur.n, e.target.value)} aria-label="Duration unit">
+            <option value="months">months</option><option value="years">years</option><option value="days">days</option>
+          </select>
+        </div>
+      </Field>
+      <Field label="End date" required error={errors.endDate} hint="Filled in from the duration; you can still change it">
+        <input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} min={start || undefined} value={end}
+          onChange={(e) => { onChange({ startDate: start, endDate: e.target.value }); setDur(periodLength(start, e.target.value)) }} />
+      </Field>
+    </>
+  )
+}
+
 function SpocFields({ name, email, errors, onChange }) {
   const names = useSpocNames()
   return (

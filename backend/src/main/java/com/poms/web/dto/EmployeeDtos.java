@@ -60,6 +60,20 @@ public final class EmployeeDtos {
             @Valid Extra extra) {}
 
     /** lastWorkingDay = null removes the LWD (reverts RESIGNING -> HIRED). */
+    /** Bulk edit: only the fields that are sent change (an empty string clears a text field). */
+    public record BulkEditRequest(@NotEmpty(message = "Select at least one person") List<Long> employeeIds,
+                                  @Size(max = 100) String team, @Size(max = 100) String recruiter,
+                                  @Size(max = 30) String noticePeriod, LocalDate contractEndDate) {}
+
+    /** Bulk last working day: the same date and replacement decision for everyone selected. */
+    public record BulkLastWorkingDayRequest(@NotEmpty(message = "Select at least one person") List<Long> employeeIds,
+                                            @NotNull(message = "Choose the last working day") LocalDate lastWorkingDay,
+                                            Boolean requireReplacement, @Size(max = 500) String reason) {}
+
+    /** Merge two records: everything of {@code removeId} moves into {@code keepId}, which is kept. */
+    public record MergeRequest(@NotNull(message = "Choose the record to keep") Long keepId,
+                               @NotNull(message = "Choose the record to merge in") Long removeId) {}
+
     /**
      * requireReplacement is the decision taken when the resignation is first recorded. Once recorded, changing the
      * date keeps it (cancel the vacancy itself to stop a replacement). allowDuplicateVacancy: the PO line already has

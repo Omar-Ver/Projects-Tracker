@@ -87,12 +87,17 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority("PERM_SEE_INVOICES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/rewards", "/api/employees/*/rewards").hasAnyAuthority("PERM_SEE_REWARDS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/employees/*/salary-changes").hasAnyAuthority("PERM_SEE_SALARIES", "PERM_ADMIN")
+                    // reports only read data (running one is a POST so the definition can be long)
+                    .requestMatchers("/api/reports", "/api/reports/**").hasAnyAuthority("PERM_SEE_REPORTS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
                     .requestMatchers("/api/audit/**").hasAuthority("PERM_AUDIT")
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES"))
+                    // merging removes one of the two records
+                    .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES"))
+                    .requestMatchers(HttpMethod.POST, "/api/purchase-orders/merge").access(allOf("DELETE", "POS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").access(allOf("DELETE", "INVOICES"))
                     .requestMatchers(HttpMethod.DELETE, "/api/**").denyAll()
                     // everyone signed in can view

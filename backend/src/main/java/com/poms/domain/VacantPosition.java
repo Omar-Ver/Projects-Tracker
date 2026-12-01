@@ -68,6 +68,9 @@ public class VacantPosition {
         this.status = VacancyStatus.FILLED; this.filledBy = employee; this.filledAt = date;
     }
 
+    /** Merge: the person who filled it is now the kept employee record (status and date unchanged). */
+    public void fillBy(Employee employee) { this.filledBy = employee; }
+
     /** Undo a fill (used when the hire who filled it is deleted). */
     public void reopen() { this.status = VacancyStatus.OPEN; this.filledBy = null; this.filledAt = null; }
 

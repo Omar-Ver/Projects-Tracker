@@ -29,6 +29,7 @@ public enum Permission {
     SEE_SPOC(Kind.SECTION, "Project SPOC", "Project SPOC page"),
     SEE_INVOICES(Kind.SECTION, "Monthly Invoices", "Invoices, billing sheets and their amounts"),
     SEE_REWARDS(Kind.SECTION, "Rewards", "One-time rewards"),
+    SEE_REPORTS(Kind.SECTION, "Reports", "Build, chart and export reports (figures follow the fields and sections they may see)"),
 
     // ---- sensitive fields they can see
     SEE_SALARIES(Kind.FIELD, "Salaries & budgets", "Current salary, position budget, margins and salary increases"),

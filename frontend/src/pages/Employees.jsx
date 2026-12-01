@@ -9,6 +9,7 @@ import ReallocateModal from '../components/ReallocateModal'
 import AnnualIncreaseModal from '../components/AnnualIncrease'
 import Renewals from '../components/Renewals'
 import { AssignPoModal, PoMissingBadge, PositionModal } from '../components/Positions'
+import { BulkBar } from '../components/BulkActions'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -58,12 +59,46 @@ function EmployeeTable() {
   const shown = (rows || []).filter((e) => !project || e.projectName === project)
   const today = date?.systemDate || ''
 
+  // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
+  const terms = useMemo(() => dq.split(/[,;|\t\r\n]+/).map((t) => t.trim()).filter(Boolean), [dq])
+  const notFound = useMemo(() => (terms.length < 2 || !rows ? [] : terms.filter((t) => !rows.some((e) =>
+    [e.employeeId, e.fullName, e.email, e.role, e.currentPoNumber, e.projectName, e.shortName, e.team, e.phone]
+      .some((v) => v && v.toLowerCase().includes(t.toLowerCase()))))), [terms, rows])
+  // a pasted column (new lines / tabs) becomes a comma-separated list in the one-line search box
+  const onPaste = (ev) => {
+    const text = ev.clipboardData.getData('text')
+    if (!/[\r\n\t]/.test(text)) return
+    ev.preventDefault()
+    const list = text.split(/[\r\n\t]+/).map((s) => s.trim()).filter(Boolean).join(', ')
+    setQ((cur) => (cur.trim() ? `${cur.trim().replace(/,$/, '')}, ${list}` : list))
+  }
+
+  // ---- selection for bulk actions (kept across searches, so several searches can build one selection)
+  const [selected, setSelected] = useState(() => new Map())
+  const toggle = (e) => setSelected((m) => { const n = new Map(m); if (n.has(e.id)) n.delete(e.id); else n.set(e.id, e); return n })
+  const allShown = shown.length > 0 && shown.every((e) => selected.has(e.id))
+  const toggleAll = () => setSelected((m) => {
+    const n = new Map(m)
+    if (allShown) shown.forEach((e) => n.delete(e.id)); else shown.forEach((e) => n.set(e.id, e))
+    return n
+  })
+  // refresh the stored rows after a reload (status, PO may have changed); drop people who no longer exist
+  useEffect(() => {
+    if (!rows || !selected.size || q) return
+    setSelected((m) => { const n = new Map(); m.forEach((v, k) => { const fresh = rows.find((r) => r.id === k); if (fresh) n.set(k, fresh) }); return n })
+  }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  const box = (e) => (
+    <input type="checkbox" className="h-4 w-4 cursor-pointer accent-indigo-600" checked={selected.has(e.id)} aria-label={`Select ${e.fullName}`}
+      onClick={(ev) => ev.stopPropagation()} onChange={() => toggle(e)} />
+  )
+
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" placeholder="Search by Employee ID, name, email, phone, role, PO or project…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input pl-9" placeholder="Search by HR code, name, email, phone, role, PO or project… (several: separate with commas or paste a list)"
+            value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Separate several HR codes or PO numbers with commas, or paste a column from Excel" />
         </div>
         <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
@@ -77,10 +112,21 @@ function EmployeeTable() {
           ))}
         </div>
       </div>
-      {rows && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">{shown.length} of {rows.length} people</p>}
+      {rows && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">
+          <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-600 dark:text-slate-300">
+            <input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={allShown} disabled={!shown.length} onChange={toggleAll} />
+            Select all {shown.length} shown
+          </label>
+          <span>{shown.length} of {rows.length} people{terms.length > 1 && ` · ${terms.length} search terms`}</span>
+          {notFound.length > 0 && <span className="text-amber-700 dark:text-amber-300">Not found: {notFound.join(', ')}</span>}
+        </div>
+      )}
+      <BulkBar selected={[...selected.values()]} onClear={() => setSelected(new Map())} onDone={refresh} />
       {/* Desktop: fixed-width columns that wrap, so nothing scrolls sideways */}
       <table className="hidden w-full table-fixed divide-y divide-slate-200 lg:table dark:divide-slate-800">
         <colgroup>
+          <col className="w-10" />
           <col className="w-[31%] xl:w-[25%]" />
           <col className="hidden xl:table-column xl:w-[19%]" />
           <col className="w-[19%] xl:w-[14%]" />
@@ -89,6 +135,7 @@ function EmployeeTable() {
           <col className="w-[17%] xl:w-[13%]" />
         </colgroup>
         <thead><tr>
+          <th className="th px-3"><span className="sr-only">Select</span></th>
           <th className="th">Employee</th>
           <th className="th hidden xl:table-cell">Contact</th>
           <th className="th">PO / project</th>
@@ -98,7 +145,8 @@ function EmployeeTable() {
         </tr></thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
           {shown.map((e) => (
-            <tr key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className="cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
+            <tr key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className={`cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-800/40 ${selected.has(e.id) ? 'bg-indigo-50/60 dark:bg-indigo-500/5' : ''}`}>
+              <td className="px-3 py-3">{box(e)}</td>
               <td className="px-4 py-3 text-sm">
                 <p className="break-words font-semibold leading-snug">{e.fullName}</p>
                 <p className="mt-0.5 break-words text-xs text-slate-500">
@@ -145,6 +193,7 @@ function EmployeeTable() {
         {shown.map((e) => (
           <li key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className="cursor-pointer p-4 hover:bg-slate-50 dark:hover:bg-slate-800/40">
             <div className="flex items-start gap-3">
+              <div className="pt-0.5">{box(e)}</div>
               <div className="min-w-0 flex-1">
                 <p className="break-words font-semibold">{e.fullName}</p>
                 <p className="break-words text-xs text-slate-500"><span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</span> · {e.role}</p>

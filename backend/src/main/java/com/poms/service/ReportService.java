@@ -1,0 +1,546 @@
+package com.poms.service;
+
+import com.poms.common.ApiException;
+import com.poms.domain.*;
+import com.poms.repository.*;
+import com.poms.security.Access;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/**
+ * Reports built from a definition: a dataset, a period, a grouping, filters and (for lists) the columns wanted.
+ * <ul>
+ *   <li>workforce - headcount, hires, resignations, salaries, billing and margin by month, or by project / PO / team / role;</li>
+ *   <li>employees - one row per person with the columns chosen;</li>
+ *   <li>pos - purchase orders (or their lines): slots, people, open vacancies, value, monthly run rate;</li>
+ *   <li>billing - issued invoices by month / project / PO.</li>
+ * </ul>
+ * Salary figures need "Salaries & budgets", contact columns "Contact details", billing "Monthly Invoices";
+ * what a role can't see is left out and the report says so.
+ */
+@Service
+public class ReportService {
+
+    public record ReportRequest(String dataset, LocalDate from, LocalDate to, String groupBy, Long projectId,
+                                String status, String filter, List<String> columns) {}
+
+    /** type: text | int | money | date | pct. total: summing this column across rows means something. */
+    public record Column(String key, String label, String type, boolean total) {}
+
+    public record ReportResult(String title, String subtitle, List<Column> columns, List<Map<String, Object>> rows,
+                               Map<String, Object> totals, List<String> notes) {}
+
+    public record Option(String key, String label) {}
+    public record DatasetInfo(String key, String label, String description, List<Option> groupBys, List<Option> filters,
+                              List<Column> columns, List<String> defaultColumns, boolean usesPeriod) {}
+    public record Options(List<DatasetInfo> datasets, List<Option> projects, LocalDate today) {}
+
+    private final EmployeeRepository employees;
+    private final PoAssignmentRepository assignments;
+    private final SalaryChangeRepository salaryChanges;
+    private final VacantPositionRepository vacancies;
+    private final PurchaseOrderRepository orders;
+    private final InvoiceRepository invoices;
+    private final ProjectRepository projects;
+    private final ClockService clock;
+
+    public ReportService(EmployeeRepository employees, PoAssignmentRepository assignments, SalaryChangeRepository salaryChanges,
+                         VacantPositionRepository vacancies, PurchaseOrderRepository orders, InvoiceRepository invoices,
+                         ProjectRepository projects, ClockService clock) {
+        this.employees = employees; this.assignments = assignments; this.salaryChanges = salaryChanges; this.vacancies = vacancies;
+        this.orders = orders; this.invoices = invoices; this.projects = projects; this.clock = clock;
+    }
+
+    // ================================================================== options
+
+    private static final List<Option> WORKFORCE_GROUPS = List.of(new Option("month", "Month"), new Option("project", "Project"),
+            new Option("po", "PO number"), new Option("team", "Team"), new Option("role", "Role / title"));
+
+    @Transactional(readOnly = true)
+    public Options options() {
+        List<DatasetInfo> out = new ArrayList<>();
+        out.add(new DatasetInfo("workforce", "Workforce & payroll", "Headcount, hires, resignations, salaries, billing and margin",
+                WORKFORCE_GROUPS, List.of(), workforceColumns("month"), List.of(), true));
+        List<Column> empCols = employeeColumns();
+        out.add(new DatasetInfo("employees", "Employee list", "One row per person, with the columns you choose",
+                List.of(), List.of(new Option("all", "Everyone"), new Option("active", "Working at the end of the period"),
+                new Option("hired", "Hired in the period"), new Option("left", "Last working day in the period")),
+                empCols, List.of("employeeId", "fullName", "role", "status", "project", "poNumber", "unitPrice", "hireDate", "lastWorkingDay"), true));
+        out.add(new DatasetInfo("pos", "POs & vacancies", "Slots, people, open vacancies, value and monthly run rate",
+                List.of(new Option("po", "Per PO"), new Option("line", "Per PO line")),
+                List.of(new Option("all", "All POs"), new Option("overlap", "Running during the period"), new Option("ending", "Ending in the period")),
+                poColumns("po"), List.of(), true));
+        if (Access.can(Permission.SEE_INVOICES))
+            out.add(new DatasetInfo("billing", "Invoiced amounts", "Issued invoices by month, project or PO",
+                    List.of(new Option("month", "Month"), new Option("project", "Project"), new Option("po", "PO number")),
+                    List.of(), billingColumns("month"), List.of(), true));
+        List<Option> ps = projects.findAll().stream().sorted(Comparator.comparing(Project::getName))
+                .map(p -> new Option(String.valueOf(p.getId()), p.getName())).toList();
+        return new Options(out, ps, clock.today());
+    }
+
+    // ================================================================== run
+
+    @Transactional(readOnly = true)
+    public ReportResult run(ReportRequest req) {
+        String ds = req.dataset() == null ? "workforce" : req.dataset();
+        LocalDate today = clock.today();
+        LocalDate to = req.to() != null ? req.to() : today;
+        LocalDate from = req.from() != null ? req.from() : to.minusMonths(11).withDayOfMonth(1);
+        if (from.isAfter(to)) throw ApiException.rule("The period starts after it ends.", Map.of("from", "Pick a start date before the end date."));
+        if (ChronoUnit.MONTHS.between(YearMonth.from(from), YearMonth.from(to)) > 120)
+            throw ApiException.rule("Period too long.", Map.of("from", "Use at most 10 years."));
+        return switch (ds) {
+            case "workforce" -> workforce(from, to, req);
+            case "employees" -> employeeList(from, to, req);
+            case "pos" -> poReport(from, to, req);
+            case "billing" -> billing(from, to, req);
+            default -> throw ApiException.rule("Unknown report.", Map.of("dataset", "Choose one of the listed reports."));
+        };
+    }
+
+    // ================================================================== workforce
+
+    private List<Column> workforceColumns(String groupBy) {
+        boolean sal = Access.seesSalaries();
+        List<Column> c = new ArrayList<>();
+        c.add(new Column("key", groupLabel(groupBy), "text", false));
+        boolean month = "month".equals(groupBy);
+        c.add(new Column("headcount", month ? "Headcount (month end)" : "Headcount (period end)", "int", !month));
+        c.add(new Column("hires", "Hires", "int", true));
+        c.add(new Column("leavers", "Resignations / leavers", "int", true));
+        c.add(new Column("net", "Net change", "int", true));
+        c.add(new Column("billing", "Monthly billing (unit prices)", "money", !month));
+        if (sal) {
+            c.add(new Column("salary", "Monthly salaries", "money", !month));
+            c.add(new Column("avgSalary", "Average salary", "money", false));
+            c.add(new Column("margin", "Monthly margin", "money", !month));
+            c.add(new Column("marginPct", "Margin %", "pct", false));
+        }
+        return c;
+    }
+
+    private ReportResult workforce(LocalDate from, LocalDate to, ReportRequest req) {
+        String groupBy = req.groupBy() == null ? "month" : req.groupBy();
+        if (WORKFORCE_GROUPS.stream().noneMatch(o -> o.key().equals(groupBy)))
+            throw ApiException.rule("Unknown grouping.", Map.of("groupBy", "Choose month, project, PO, team or role."));
+        Data d = load();
+        boolean sal = Access.seesSalaries();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        Long pid = req.projectId();
+        if ("month".equals(groupBy)) {
+            for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
+                // a month that runs past the period end (usually the current month) is counted up to that day
+                LocalDate start = m.atDay(1).isBefore(from) ? from : m.atDay(1), end = m.atEndOfMonth().isAfter(to) ? to : m.atEndOfMonth();
+                Acc a = new Acc();
+                for (Employee e : d.employees) {
+                    PoAssignment at = d.assignmentAt(e, end);
+                    if (active(e, end) && inProject(at, pid)) a.addWorking(e, at, d.salaryAt(e, end));
+                    if (between(e.getHireDate(), start, end) && inProject(d.firstAssignment(e), pid)) a.hires++;
+                    if (e.getLastWorkingDay() != null && between(e.getLastWorkingDay(), start, end) && inProject(d.assignmentAt(e, e.getLastWorkingDay()), pid)) a.leavers++;
+                }
+                rows.add(a.row(m.toString(), sal));
+            }
+        } else {
+            Map<String, Acc> groups = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            for (Employee e : d.employees) {
+                PoAssignment atEnd = d.assignmentAt(e, to);
+                if (active(e, to) && inProject(atEnd, pid)) groups.computeIfAbsent(key(groupBy, e, atEnd), k -> new Acc()).addWorking(e, atEnd, d.salaryAt(e, to));
+                if (between(e.getHireDate(), from, to)) {
+                    PoAssignment first = d.firstAssignment(e);
+                    if (inProject(first, pid)) groups.computeIfAbsent(key(groupBy, e, first), k -> new Acc()).hires++;
+                }
+                if (e.getLastWorkingDay() != null && between(e.getLastWorkingDay(), from, to)) {
+                    PoAssignment last = d.assignmentAt(e, e.getLastWorkingDay());
+                    if (inProject(last, pid)) groups.computeIfAbsent(key(groupBy, e, last), k -> new Acc()).leavers++;
+                }
+            }
+            groups.forEach((k, a) -> rows.add(a.row(k, sal)));
+        }
+        List<Column> cols = workforceColumns(groupBy);
+        List<String> notes = new ArrayList<>();
+        notes.add("Headcount, billing and salaries are snapshots on the " + ("month".equals(groupBy) ? "last day of each month (the period's last day, " + to + ", for the final month)" : "last day of the period (" + to + ")")
+                + "; hires and resignations count the dates that fall in each " + ("month".equals(groupBy) ? "month." : "group during the period."));
+        notes.add("Billing = the monthly unit prices of the PO lines people are on (before day-based proration). Salaries use the salary in force on that day, including applied increases.");
+        if (!sal) notes.add("Salaries and margins are hidden by your role.");
+        return new ReportResult("Workforce & payroll by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, pid), cols, rows, totals(cols, rows), notes);
+    }
+
+    /** Accumulates one row of the workforce report. */
+    private static final class Acc {
+        int headcount, hires, leavers, withSalary;
+        BigDecimal billing = BigDecimal.ZERO, salary = BigDecimal.ZERO;
+        void addWorking(Employee e, PoAssignment a, BigDecimal s) {
+            headcount++;
+            if (a != null && a.getMonthlyRate() != null) billing = billing.add(a.getMonthlyRate());
+            if (s != null) { salary = salary.add(s); withSalary++; }
+        }
+        Map<String, Object> row(String key, boolean sal) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("key", key); r.put("headcount", headcount); r.put("hires", hires); r.put("leavers", leavers); r.put("net", hires - leavers);
+            r.put("billing", money(billing));
+            if (sal) {
+                r.put("salary", money(salary));
+                r.put("avgSalary", withSalary == 0 ? null : money(salary.divide(BigDecimal.valueOf(withSalary), 2, RoundingMode.HALF_UP)));
+                BigDecimal margin = billing.subtract(salary);
+                r.put("margin", money(margin));
+                r.put("marginPct", billing.signum() == 0 ? null : margin.multiply(BigDecimal.valueOf(100)).divide(billing, 1, RoundingMode.HALF_UP));
+            }
+            return r;
+        }
+    }
+
+    private static String key(String groupBy, Employee e, PoAssignment a) {
+        String v = switch (groupBy) {
+            case "project" -> a == null ? null : a.effectiveProject().getName();
+            case "po" -> a == null ? null : a.getLineItem().getPurchaseOrder().getPoNumber();
+            case "team" -> e.getTeam();
+            case "role" -> e.getRole();
+            default -> null;
+        };
+        return v == null || v.isBlank() ? "(none)" : v.trim();
+    }
+
+    private static String groupLabel(String g) {
+        return switch (g == null ? "" : g) {
+            case "project" -> "Project"; case "po" -> "PO number"; case "team" -> "Team"; case "role" -> "Role"; case "line" -> "PO line";
+            default -> "Month";
+        };
+    }
+
+    // ================================================================== employee list
+
+    private static final List<String> SALARY_COLS = List.of("positionBudget", "salary", "margin");
+    private static final List<String> CONTACT_COLS = List.of("email", "phone");
+
+    private List<Column> employeeColumns() {
+        List<Column> all = new ArrayList<>(List.of(
+                new Column("employeeId", "HR code", "text", false), new Column("fullName", "Full name", "text", false),
+                new Column("shortName", "Short name", "text", false), new Column("role", "Role / title", "text", false),
+                new Column("team", "Team", "text", false), new Column("recruiter", "Recruiter", "text", false),
+                new Column("status", "Status", "text", false), new Column("project", "Project", "text", false),
+                new Column("poNumber", "PO number", "text", false), new Column("lineNumber", "PO line", "text", false),
+                new Column("unitPrice", "Unit price (monthly)", "money", true), new Column("currency", "Currency", "text", false),
+                new Column("positionBudget", "Position budget", "money", true), new Column("salary", "Current salary", "money", true),
+                new Column("margin", "Margin (price − salary)", "money", true),
+                new Column("hireDate", "Hire date", "date", false), new Column("lastWorkingDay", "Last working day", "date", false),
+                new Column("contractEndDate", "Contract end", "date", false), new Column("tenureMonths", "Months of service", "int", false),
+                new Column("resignationReason", "Resignation reason", "text", false), new Column("noticePeriod", "Notice period", "text", false),
+                new Column("email", "Email", "text", false), new Column("phone", "Phone", "text", false)));
+        boolean sal = Access.seesSalaries(), con = Access.seesContacts();
+        all.removeIf(c -> (!sal && SALARY_COLS.contains(c.key())) || (!con && CONTACT_COLS.contains(c.key())));
+        return all;
+    }
+
+    private ReportResult employeeList(LocalDate from, LocalDate to, ReportRequest req) {
+        Data d = load();
+        LocalDate today = clock.today();
+        List<Column> available = employeeColumns();
+        List<String> wanted = req.columns() == null || req.columns().isEmpty()
+                ? List.of("employeeId", "fullName", "role", "status", "project", "poNumber", "unitPrice", "hireDate", "lastWorkingDay") : req.columns();
+        Map<String, Column> byKey = available.stream().collect(Collectors.toMap(Column::key, c -> c));
+        List<Column> cols = wanted.stream().map(byKey::get).filter(Objects::nonNull).toList();
+        if (cols.isEmpty()) throw ApiException.rule("Choose at least one column.", Map.of("columns", "Pick the columns to show."));
+        List<String> notes = new ArrayList<>();
+        if (wanted.stream().anyMatch(k -> !byKey.containsKey(k))) notes.add("Some columns are hidden by your role and were left out.");
+        String filter = req.filter() == null ? "all" : req.filter();
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Employee e : d.employees) {
+            boolean keep = switch (filter) {
+                case "active" -> active(e, to);
+                case "hired" -> between(e.getHireDate(), from, to);
+                case "left" -> e.getLastWorkingDay() != null && between(e.getLastWorkingDay(), from, to);
+                default -> true;
+            };
+            if (!keep) continue;
+            if (req.status() != null && !req.status().isBlank() && !e.displayStatus(today).equalsIgnoreCase(req.status())) continue;
+            PoAssignment a = d.assignmentAt(e, "left".equals(filter) && e.getLastWorkingDay() != null ? e.getLastWorkingDay() : today);
+            if (a == null) a = d.lastAssignment(e);
+            if (!inProject(a, req.projectId())) continue;
+            Map<String, Object> r = new LinkedHashMap<>();
+            for (Column c : cols) r.put(c.key(), employeeValue(c.key(), e, a, today));
+            rows.add(r);
+        }
+        rows.sort(Comparator.comparing(r -> String.valueOf(r.getOrDefault("employeeId", r.getOrDefault("fullName", "")))));
+        String what = switch (filter) {
+            case "active" -> "working on " + to; case "hired" -> "hired " + from + " to " + to;
+            case "left" -> "leaving " + from + " to " + to; default -> "everyone";
+        };
+        return new ReportResult("Employee list", what + projectText(req.projectId()) + (req.status() == null || req.status().isBlank() ? "" : ", status " + req.status()),
+                cols, rows, totals(cols, rows), notes);
+    }
+
+    private static Object employeeValue(String key, Employee e, PoAssignment a, LocalDate today) {
+        return switch (key) {
+            case "employeeId" -> e.getEmployeeId(); case "fullName" -> e.getFullName(); case "shortName" -> e.getShortName();
+            case "role" -> e.getRole(); case "team" -> e.getTeam(); case "recruiter" -> e.getRecruiter();
+            case "status" -> e.displayStatus(today);
+            case "project" -> a == null ? null : a.effectiveProject().getName();
+            case "poNumber" -> a == null ? null : a.getLineItem().getPurchaseOrder().getPoNumber();
+            case "lineNumber" -> a == null ? null : a.getLineItem().getLineNumber();
+            case "unitPrice" -> a == null ? null : money(a.getMonthlyRate());
+            case "currency" -> a == null ? null : a.getLineItem().getPurchaseOrder().getCurrency();
+            case "positionBudget" -> money(e.getPositionBudget());
+            case "salary" -> money(e.getMonthlySalary());
+            case "margin" -> a == null || a.getMonthlyRate() == null || e.getMonthlySalary() == null ? null : money(a.getMonthlyRate().subtract(e.getMonthlySalary()));
+            case "hireDate" -> e.getHireDate(); case "lastWorkingDay" -> e.getLastWorkingDay(); case "contractEndDate" -> e.getContractEndDate();
+            case "tenureMonths" -> e.getHireDate() == null ? null
+                    : (int) ChronoUnit.MONTHS.between(e.getHireDate(), e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(today) ? e.getLastWorkingDay() : today);
+            case "resignationReason" -> e.getResignationReason(); case "noticePeriod" -> e.getNoticePeriod();
+            case "email" -> e.getEmail(); case "phone" -> e.getPhone();
+            default -> null;
+        };
+    }
+
+    // ================================================================== purchase orders
+
+    private List<Column> poColumns(String groupBy) {
+        boolean line = "line".equals(groupBy);
+        List<Column> c = new ArrayList<>(List.of(new Column("poNumber", "PO number", "text", false)));
+        if (line) { c.add(new Column("lineNumber", "Line", "text", false)); c.add(new Column("description", "Description", "text", false)); }
+        c.addAll(List.of(new Column("project", "Project", "text", false), new Column("status", "Status", "text", false),
+                new Column("startDate", "Start", "date", false), new Column("endDate", "End", "date", false),
+                new Column("months", "Months", "int", false)));
+        if (!line) c.add(new Column("lines", "Lines", "int", true));
+        c.addAll(List.of(new Column("slots", "Headcount slots", "int", true), new Column("people", "People on it", "int", true),
+                new Column("openVacancies", "Open vacancies", "int", true), new Column("freeSlots", "Free slots", "int", true),
+                new Column("value", "PO value", "money", true), new Column("runRate", "Monthly run rate", "money", true),
+                new Column("currency", "Currency", "text", false), new Column("daysToEnd", "Days to end", "int", false)));
+        return c;
+    }
+
+    private ReportResult poReport(LocalDate from, LocalDate to, ReportRequest req) {
+        String groupBy = "line".equals(req.groupBy()) ? "line" : "po";
+        String filter = req.filter() == null ? "all" : req.filter();
+        LocalDate today = clock.today();
+        Map<Long, long[]> perLine = new HashMap<>();   // [people, openVacancies]
+        Map<Long, BigDecimal> rate = new HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (!a.isActive()) continue;
+            perLine.computeIfAbsent(a.getLineItem().getId(), k -> new long[2])[0]++;
+            if (a.getMonthlyRate() != null) rate.merge(a.getLineItem().getId(), a.getMonthlyRate(), BigDecimal::add);
+        }
+        for (VacantPosition v : vacancies.findAllWithDetails())
+            if (v.getStatus() == VacancyStatus.OPEN && v.hasPo()) perLine.computeIfAbsent(v.getLineItem().getId(), k -> new long[2])[1]++;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (PurchaseOrder po : orders.findAllWithDetails()) {
+            if (req.projectId() != null && !po.getProject().getId().equals(req.projectId())) continue;
+            if (req.status() != null && !req.status().isBlank() && !po.getStatus().name().equalsIgnoreCase(req.status())) continue;
+            boolean keep = switch (filter) {
+                case "overlap" -> !po.getStartDate().isAfter(to) && !po.getEndDate().isBefore(from);
+                case "ending" -> between(po.getEndDate(), from, to);
+                default -> true;
+            };
+            if (!keep) continue;
+            long months = PurchaseOrderService.poMonths(po);
+            Long daysToEnd = po.getEndDate().isBefore(today) ? null : ChronoUnit.DAYS.between(today, po.getEndDate());
+            if ("line".equals(groupBy)) {
+                for (PoLineItem li : po.getLineItems()) {
+                    long[] u = perLine.getOrDefault(li.getId(), new long[2]);
+                    long slots = PurchaseOrderService.slots(li.getHeadcount());
+                    Map<String, Object> r = poRow(po, months, daysToEnd);
+                    r.put("lineNumber", li.getLineNumber()); r.put("description", li.getDescription());
+                    r.put("slots", slots); r.put("people", u[0]); r.put("openVacancies", u[1]); r.put("freeSlots", Math.max(0, slots - u[0] - u[1]));
+                    r.put("value", money(li.getAllocatedAmount())); r.put("runRate", money(rate.getOrDefault(li.getId(), BigDecimal.ZERO)));
+                    rows.add(r);
+                }
+            } else {
+                long slots = 0, people = 0, open = 0;
+                BigDecimal run = BigDecimal.ZERO;
+                for (PoLineItem li : po.getLineItems()) {
+                    long[] u = perLine.getOrDefault(li.getId(), new long[2]);
+                    slots += PurchaseOrderService.slots(li.getHeadcount()); people += u[0]; open += u[1];
+                    run = run.add(rate.getOrDefault(li.getId(), BigDecimal.ZERO));
+                }
+                Map<String, Object> r = poRow(po, months, daysToEnd);
+                r.put("lines", po.getLineItems().size()); r.put("slots", slots); r.put("people", people); r.put("openVacancies", open);
+                r.put("freeSlots", Math.max(0, slots - people - open)); r.put("value", money(po.getTotalValue())); r.put("runRate", money(run));
+                rows.add(r);
+            }
+        }
+        rows.sort(Comparator.comparing((Map<String, Object> r) -> String.valueOf(r.get("poNumber"))).thenComparing(r -> String.valueOf(r.getOrDefault("lineNumber", ""))));
+        List<Column> cols = poColumns(groupBy);
+        String what = switch (filter) { case "overlap" -> "running " + from + " to " + to; case "ending" -> "ending " + from + " to " + to; default -> "all POs"; };
+        return new ReportResult("Purchase orders" + ("line".equals(groupBy) ? " by line" : ""), what + projectText(req.projectId()),
+                cols, rows, totals(cols, rows), List.of("People and open vacancies are as of today; the run rate is the sum of the monthly unit prices of the people on it now."));
+    }
+
+    private static Map<String, Object> poRow(PurchaseOrder po, long months, Long daysToEnd) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("poNumber", po.getPoNumber()); r.put("project", po.getProject().getName()); r.put("status", po.getStatus().name());
+        r.put("startDate", po.getStartDate()); r.put("endDate", po.getEndDate()); r.put("months", months);
+        r.put("currency", po.getCurrency()); r.put("daysToEnd", daysToEnd);
+        return r;
+    }
+
+    // ================================================================== billing
+
+    private List<Column> billingColumns(String groupBy) {
+        return List.of(new Column("key", groupLabel(groupBy), "text", false), new Column("currency", "Currency", "text", false),
+                new Column("invoices", "Invoices", "int", true), new Column("amount", "Invoiced amount", "money", true));
+    }
+
+    private ReportResult billing(LocalDate from, LocalDate to, ReportRequest req) {
+        if (!Access.can(Permission.SEE_INVOICES)) throw ApiException.rule("Invoices are hidden by your role.");
+        String groupBy = req.groupBy() == null ? "month" : req.groupBy();
+        Map<Long, String> projectNames = projects.findAll().stream().collect(Collectors.toMap(Project::getId, Project::getName));
+        Map<String, Map<String, Object>> groups = new TreeMap<>();
+        YearMonth a = YearMonth.from(from), b = YearMonth.from(to);
+        if ("month".equals(groupBy))   // every month shows, even without invoices
+            for (YearMonth m = a; !m.isAfter(b); m = m.plusMonths(1)) groups.put(m + "|", null);
+        for (Invoice inv : invoices.findAll()) {
+            YearMonth m = YearMonth.of(inv.getBillingYear(), inv.getBillingMonth());
+            if (m.isBefore(a) || m.isAfter(b)) continue;
+            if (req.projectId() != null && !req.projectId().equals(inv.getProjectId())) continue;
+            String key = switch (groupBy) {
+                case "project" -> projectNames.getOrDefault(inv.getProjectId(), "(none)");
+                case "po" -> inv.getPoNumber() == null ? "(several)" : inv.getPoNumber();
+                default -> m.toString();
+            };
+            String k = key + "|" + inv.getCurrency();
+            groups.remove(key + "|");   // a month with invoices doesn't need its empty placeholder
+            Map<String, Object> r = groups.computeIfAbsent(k, x -> {
+                Map<String, Object> n = new LinkedHashMap<>();
+                n.put("key", key); n.put("currency", inv.getCurrency()); n.put("invoices", 0); n.put("amount", BigDecimal.ZERO);
+                return n;
+            });
+            r.put("invoices", (int) r.get("invoices") + 1);
+            r.put("amount", ((BigDecimal) r.get("amount")).add(inv.getTotalAmount()));
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        groups.forEach((k, r) -> {
+            if (r != null) rows.add(r);
+            else { Map<String, Object> n = new LinkedHashMap<>(); n.put("key", k.substring(0, k.length() - 1)); n.put("currency", null); n.put("invoices", 0); n.put("amount", BigDecimal.ZERO); rows.add(n); }
+        });
+        List<Column> cols = billingColumns(groupBy);
+        return new ReportResult("Invoiced amounts by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, req.projectId()), cols, rows,
+                totals(cols, rows), List.of("Issued invoices, by billing month. Amounts in different currencies are listed separately."));
+    }
+
+    // ================================================================== Excel
+
+    public byte[] excel(ReportResult r) {
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sh = wb.createSheet("Report");
+            DataFormat fmt = wb.createDataFormat();
+            Font boldFont = wb.createFont(); boldFont.setBold(true);
+            CellStyle bold = wb.createCellStyle(); bold.setFont(boldFont);
+            CellStyle money = wb.createCellStyle(); money.setDataFormat(fmt.getFormat("#,##0.00"));
+            CellStyle moneyBold = wb.createCellStyle(); moneyBold.cloneStyleFrom(money); moneyBold.setFont(boldFont);
+            CellStyle date = wb.createCellStyle(); date.setDataFormat(fmt.getFormat("yyyy-mm-dd"));
+            Font titleFont = wb.createFont(); titleFont.setBold(true); titleFont.setFontHeightInPoints((short) 14);
+            CellStyle title = wb.createCellStyle(); title.setFont(titleFont);
+            int n = 0;
+            Cell t = sh.createRow(n++).createCell(0); t.setCellValue(r.title()); t.setCellStyle(title);
+            if (r.subtitle() != null) sh.createRow(n++).createCell(0).setCellValue(r.subtitle());
+            n++;
+            Row h = sh.createRow(n++);
+            for (int i = 0; i < r.columns().size(); i++) { Cell c = h.createCell(i); c.setCellValue(r.columns().get(i).label()); c.setCellStyle(bold); }
+            int headerRow = n - 1;
+            for (Map<String, Object> row : r.rows()) write(sh.createRow(n++), r.columns(), row, money, date, null);
+            if (r.totals() != null && !r.totals().isEmpty()) {
+                Row tr = sh.createRow(n++);
+                Map<String, Object> tot = new HashMap<>(r.totals());
+                tot.putIfAbsent(r.columns().get(0).key(), "Total");
+                write(tr, r.columns(), tot, moneyBold, date, bold);
+            }
+            n++;
+            for (String note : r.notes()) sh.createRow(n++).createCell(0).setCellValue(note);
+            for (int i = 0; i < r.columns().size(); i++) sh.autoSizeColumn(i);
+            sh.createFreezePane(0, headerRow + 1);
+            wb.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("Could not build the Excel file", e);
+        }
+    }
+
+    private static void write(Row row, List<Column> cols, Map<String, Object> values, CellStyle money, CellStyle date, CellStyle text) {
+        for (int i = 0; i < cols.size(); i++) {
+            Object v = values.get(cols.get(i).key());
+            if (v == null) continue;
+            Cell c = row.createCell(i);
+            if (v instanceof BigDecimal b) { c.setCellValue(b.doubleValue()); if (!"pct".equals(cols.get(i).type())) c.setCellStyle(money); }
+            else if (v instanceof Number num) c.setCellValue(num.doubleValue());
+            else if (v instanceof LocalDate d) { c.setCellValue(d); c.setCellStyle(date); }
+            else { c.setCellValue(v.toString()); if (text != null) c.setCellStyle(text); }
+        }
+    }
+
+    // ================================================================== shared
+
+    /** Everything a report needs, read once. */
+    private Data load() {
+        Map<Long, List<PoAssignment>> byEmployee = new HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) byEmployee.computeIfAbsent(a.getEmployee().getId(), k -> new ArrayList<>()).add(a);
+        byEmployee.values().forEach(l -> l.sort(Comparator.comparing(PoAssignment::getStartDate)));
+        Map<Long, List<SalaryChange>> applied = new HashMap<>();
+        for (SalaryChange c : salaryChanges.findAll())
+            if (c.getStatus() == SalaryChange.Status.APPLIED && c.getOldSalary() != null)
+                applied.computeIfAbsent(c.getEmployee().getId(), k -> new ArrayList<>()).add(c);
+        applied.values().forEach(l -> l.sort(Comparator.comparing(SalaryChange::getEffectiveDate)));
+        return new Data(employees.findAll(), byEmployee, applied);
+    }
+
+    private record Data(List<Employee> employees, Map<Long, List<PoAssignment>> byEmployee, Map<Long, List<SalaryChange>> applied) {
+        PoAssignment assignmentAt(Employee e, LocalDate d) {
+            PoAssignment hit = null;
+            for (PoAssignment a : byEmployee.getOrDefault(e.getId(), List.of()))
+                if (!a.getStartDate().isAfter(d) && (a.getEndDate() == null || !a.getEndDate().isBefore(d))) hit = a;
+            return hit;
+        }
+        PoAssignment firstAssignment(Employee e) {
+            List<PoAssignment> l = byEmployee.getOrDefault(e.getId(), List.of());
+            return l.isEmpty() ? null : l.get(0);
+        }
+        PoAssignment lastAssignment(Employee e) {
+            List<PoAssignment> l = byEmployee.getOrDefault(e.getId(), List.of());
+            return l.isEmpty() ? null : l.get(l.size() - 1);
+        }
+        /** The salary in force on {@code d}: the old salary of the first increase applied after that day, else the current one. */
+        BigDecimal salaryAt(Employee e, LocalDate d) {
+            for (SalaryChange c : applied.getOrDefault(e.getId(), List.of())) if (c.getEffectiveDate().isAfter(d)) return c.getOldSalary();
+            return e.getMonthlySalary();
+        }
+    }
+
+    private static boolean active(Employee e, LocalDate d) {
+        return e.getHireDate() != null && !e.getHireDate().isAfter(d) && (e.getLastWorkingDay() == null || !e.getLastWorkingDay().isBefore(d));
+    }
+
+    private static boolean between(LocalDate d, LocalDate from, LocalDate to) { return d != null && !d.isBefore(from) && !d.isAfter(to); }
+
+    private static boolean inProject(PoAssignment a, Long projectId) {
+        return projectId == null || (a != null && a.effectiveProject().getId().equals(projectId));
+    }
+
+    private String projectText(Long projectId) {
+        return projectId == null ? "" : ", project " + projects.findById(projectId).map(Project::getName).orElse("?");
+    }
+
+    private String period(LocalDate from, LocalDate to, Long projectId) { return from + " to " + to + projectText(projectId); }
+
+    private static BigDecimal money(BigDecimal v) { return v == null ? null : v.setScale(2, RoundingMode.HALF_UP); }
+
+    private static Map<String, Object> totals(List<Column> cols, List<Map<String, Object>> rows) {
+        Map<String, Object> t = new LinkedHashMap<>();
+        for (Column c : cols) {
+            if (!c.total()) continue;
+            if ("money".equals(c.type())) t.put(c.key(), rows.stream().map(r -> (BigDecimal) r.get(c.key())).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
+            else t.put(c.key(), rows.stream().map(r -> r.get(c.key())).filter(v -> v instanceof Number).mapToLong(v -> ((Number) v).longValue()).sum());
+        }
+        return t;
+    }
+}

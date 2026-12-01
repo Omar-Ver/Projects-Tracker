@@ -171,3 +171,16 @@
     animation-duration: 0.2s !important; animation-delay: 0s !important; }
   .streak, .login-halo, .intro-logo::before, .intro-sweep::after { animation: none !important; }
 }
+
+/* Report charts: validated categorical palette (first three slots), stepped separately for light and dark cards.
+   Text never uses the series colours; the data table under each chart carries every value. */
+.viz-root {
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+  --viz-surface: #ffffff; --viz-grid: #e1e0d9; --viz-axis: #c3c2b7; --viz-muted: #6f6e69;
+  --viz-ink: #0b0b0b; --viz-ink-2: #52514e;
+}
+.dark .viz-root {
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+  --viz-surface: #0e1a2e; --viz-grid: rgba(255, 255, 255, 0.08); --viz-axis: rgba(255, 255, 255, 0.18); --viz-muted: #9a9993;
+  --viz-ink: #f0efec; --viz-ink-2: #c3c2b7;
+}

@@ -42,6 +42,8 @@ public class SalaryChange {
 
     public Long getId() { return id; }
     public Employee getEmployee() { return employee; }
+    /** Merge: moves to the employee record that is kept. */
+    public void setEmployee(Employee employee) { this.employee = employee; }
     public String getBatchId() { return batchId; }
     public LocalDate getEffectiveDate() { return effectiveDate; }
     public BigDecimal getIncreasePct() { return increasePct; }

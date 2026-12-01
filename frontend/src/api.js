@@ -59,10 +59,22 @@ function safeJson(t) {
   try { return JSON.parse(t) } catch { return t }
 }
 
-async function download(path) {
-  const res = await fetch(BASE + path, { credentials: 'same-origin' })
+/** Downloads a file: GET `path`, or POST `body` as JSON when one is given (e.g. a report definition). */
+async function download(path, body) {
+  const opts = { credentials: 'same-origin' }
+  if (body !== undefined) {
+    opts.method = 'POST'
+    opts.headers = { 'Content-Type': 'application/json' }
+    const token = csrfToken()
+    if (token) opts.headers['X-XSRF-TOKEN'] = token
+    opts.body = JSON.stringify(body)
+  }
+  const res = await fetch(BASE + path, opts)
   if (res.status === 401) onUnauthorized()
-  if (!res.ok) throw new ApiError(res.status, 'Export failed')
+  if (!res.ok) {
+    const data = safeJson(await res.text().catch(() => ''))
+    throw new ApiError(res.status, data?.message || 'Export failed', data?.fieldErrors)
+  }
   const cd = res.headers.get('Content-Disposition') || ''
   const match = cd.match(/filename="?([^";]+)"?/)
   const blob = await res.blob()

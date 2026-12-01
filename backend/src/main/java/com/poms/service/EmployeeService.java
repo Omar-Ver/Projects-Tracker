@@ -49,20 +49,58 @@ public class EmployeeService {
         Map<Long, PoAssignment> last = assignments.findAllWithDetails().stream()
                 .collect(Collectors.toMap(a -> a.getEmployee().getId(), a -> a,
                         (a, b) -> a.getStartDate().isAfter(b.getStartDate()) ? a : b));
-        String needle = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
-        String phoneNeedle = Normalizer.phone(needle);
+        // Several terms at once: separated by commas, semicolons, new lines, tabs or "|" (e.g. a pasted column of
+        // HR codes or PO numbers). A person matches if any term matches.
+        List<String> needles = searchTerms(q);
         LocalDate today = clock.today();
         return employees.findAll().stream()
                 .filter(e -> status == null || status.isBlank() || e.displayStatus(today).equalsIgnoreCase(status))
                 .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId())), today))
-                .filter(s -> needle.isEmpty() || contains(s.employeeId(), needle) || contains(s.fullName(), needle)
-                        || contains(s.email(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
-                        || contains(s.projectName(), needle)
-                        || contains(s.shortName(), needle) || contains(s.team(), needle)
-                        // phone is optional (imported records may have none)
-                        || (phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle)))
+                .filter(s -> needles.isEmpty() || needles.stream().anyMatch(n -> matches(s, n)))
                 .sorted(Comparator.comparing(EmployeeSummary::employeeId))
                 .toList();
+    }
+
+    /** The search box's terms: split on , ; | tab and new lines (not spaces, so "Sarah Mitchell" stays one term). */
+    public static List<String> searchTerms(String q) {
+        if (q == null || q.isBlank()) return List.of();
+        return Arrays.stream(q.split("[,;|\\t\\r\\n]+")).map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).distinct().toList();
+    }
+
+    private static boolean matches(EmployeeSummary s, String needle) {
+        String phoneNeedle = Normalizer.phone(needle);
+        return contains(s.employeeId(), needle) || contains(s.fullName(), needle)
+                || contains(s.email(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
+                || contains(s.projectName(), needle)
+                || contains(s.shortName(), needle) || contains(s.team(), needle)
+                // phone is optional (imported records may have none)
+                || (phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle));
+    }
+
+    /** Bulk edit of one person: only the fields given change (an empty text clears it). Resigned: administrators only. */
+    @Transactional
+    public String bulkEdit(Long id, BulkEditRequest req) {
+        Employee e = find(id);
+        if (e.getStatus() == EmployeeStatus.RESIGNED && !com.poms.security.Access.can(Permission.ADMIN))
+            throw ApiException.rule("Resigned: only an administrator can change this profile.");
+        List<String> changes = new ArrayList<>();
+        if (req.team() != null && !Objects.equals(e.getTeam(), blankToNull(req.team()))) { e.setTeam(blankToNull(req.team())); changes.add("team → " + (e.getTeam() == null ? "none" : e.getTeam())); }
+        if (req.recruiter() != null && !Objects.equals(e.getRecruiter(), blankToNull(req.recruiter()))) { e.setRecruiter(blankToNull(req.recruiter())); changes.add("recruiter → " + (e.getRecruiter() == null ? "none" : e.getRecruiter())); }
+        if (req.noticePeriod() != null && !Objects.equals(e.getNoticePeriod(), blankToNull(req.noticePeriod()))) { e.setNoticePeriod(blankToNull(req.noticePeriod())); changes.add("notice period → " + (e.getNoticePeriod() == null ? "none" : e.getNoticePeriod())); }
+        if (req.contractEndDate() != null && !req.contractEndDate().equals(e.getContractEndDate())) {
+            if (req.contractEndDate().isBefore(e.getHireDate())) throw ApiException.rule("The contract end is before the hire date (" + e.getHireDate() + ").");
+            e.setContractEndDate(req.contractEndDate()); changes.add("contract end → " + req.contractEndDate());
+        }
+        if (changes.isEmpty()) return "No change.";
+        audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(), e.getFullName() + " (bulk edit): " + String.join("; ", changes));
+        return String.join("; ", changes);
+    }
+
+    /** Sets the resignation reason when a bulk last working day gives one. */
+    @Transactional
+    public void setResignationReason(Long id, String reason) {
+        Employee e = find(id);
+        if (!Normalizer.isBlank(reason)) e.setResignationReason(reason.trim());
     }
 
     @Transactional(readOnly = true)

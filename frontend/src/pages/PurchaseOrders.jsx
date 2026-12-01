@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { FileStack, Plus, Search, FilterX, Briefcase } from 'lucide-react'
+import { FileStack, Plus, Search, FilterX, Briefcase, GitMerge } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
 import { Empty, PageHeader, Spinner, Tabs, useDebounced } from '../components/ui'
-import { NewPoModal, PoCard } from '../components/po'
+import { MergePoModal, NewPoModal, PoCard } from '../components/po'
 import { AssignPoModal, OpenPositionsList, PoMissingBadge, PositionModal } from '../components/Positions'
 
 export default function PurchaseOrders() {
@@ -22,6 +22,7 @@ export default function PurchaseOrders() {
   const [projects, setProjects] = useState([])
   const [fullPos, setFullPos] = useState([])
   const [creating, setCreating] = useState(false)
+  const [merging, setMerging] = useState(false)
   const spocs = useMemo(() => [...new Set(fullPos.map((p) => p.spocName).filter(Boolean))].sort(), [fullPos])
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export default function PurchaseOrders() {
     <div>
       <PageHeader title="Purchase Orders" subtitle="POs, their line items (billable slots), assigned staff and open vacancies"
         actions={can.pos && <>
+          {can.del.pos && <button className="btn-secondary" onClick={() => setMerging(true)} title="Merge two POs into one"><GitMerge className="h-4 w-4" />Merge POs</button>}
           <button className="btn-secondary" onClick={() => setNewPosition(true)}><Briefcase className="h-4 w-4" />Open position</button>
           <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New PO</button>
         </>} />
@@ -94,6 +96,7 @@ export default function PurchaseOrders() {
       <PositionModal open={newPosition} onClose={() => setNewPosition(false)} />
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
       <NewPoModal open={creating} onClose={() => setCreating(false)} projects={projects} onCreated={refresh} />
+      <MergePoModal open={merging} onClose={() => setMerging(false)} pos={fullPos} onDone={refresh} />
     </div>
   )
 }
