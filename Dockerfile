@@ -5,7 +5,13 @@
 FROM node:20-alpine AS ui
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# npm can crash behind proxies yet exit 0, so verify the install and retry.
+RUN npm config set fetch-retries 5 \
+ && for i in 1 2 3; do \
+      npm ci --no-audit --no-fund && test -x node_modules/.bin/vite && break; \
+      rm -rf node_modules; \
+      [ "$i" = 3 ] && exit 1; \
+    done
 COPY frontend/ ./
 # vite writes into ../backend/src/main/resources/static
 RUN npm run build
@@ -23,7 +29,8 @@ RUN mvn -B -q package -DskipTests
 # ---- 3. Runtime ------------------------------------------------------------
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
-RUN addgroup -S poms && adduser -S poms -G poms
+RUN addgroup -S poms && adduser -S poms -G poms \
+ && mkdir /data && chown poms:poms /data
 COPY --from=api /src/backend/target/po-management-system-1.0.0.jar app.jar
 USER poms
 EXPOSE 8080

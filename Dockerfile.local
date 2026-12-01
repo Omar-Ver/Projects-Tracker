@@ -1,0 +1,13 @@
+# Runtime-only image: packages the jar built on this PC by docker-run.ps1 (via build.ps1).
+# Used when Docker cannot download npm/Maven packages itself (e.g. a company proxy that re-signs HTTPS).
+# The full from-source Dockerfile is still used by Render, GitHub Actions and docker compose.
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+RUN addgroup -S poms && adduser -S poms -G poms \
+ && mkdir /data && chown poms:poms /data
+COPY docker-local/app.jar app.jar
+USER poms
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=90s \
+  CMD wget -qO- http://localhost:${PORT:-8080}/actuator/health | grep -q UP || exit 1
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+UseSerialGC", "-jar", "/app/app.jar"]

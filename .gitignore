@@ -24,3 +24,6 @@ Thumbs.db
 
 # local database backups
 backups/
+
+# jar copied here by docker-run.ps1
+docker-local/

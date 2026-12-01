@@ -1,0 +1,25 @@
+# This PC: PostgreSQL + the app in Docker, using the jar built here (the company proxy blocks npm/Maven
+# inside Docker builds, so the from-source Dockerfile can't run here).
+#
+#   Build the jar:   .\build.ps1 -SkipTests ; Copy-Item backend\target\po-management-system-1.0.0.jar docker-local\app.jar
+#   Start / update:  docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#   Stop:            docker compose -f docker-compose.yml -f docker-compose.local.yml stop
+#   Logs:            docker compose -f docker-compose.yml -f docker-compose.local.yml logs -f app
+#
+# Open http://localhost:8090 (port 8080 on this PC is taken by the PostgreSQL/PEM Apache service).
+# The database lives in the Docker volume "poms_pgdata" and is not published outside Docker.
+name: poms
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.local
+    image: poms:local
+    environment:
+      TZ: ${TZ:-Africa/Cairo}
+      # The System Date simulator (top bar, administrators). docker-compose.yml turns it off for production;
+      # this PC keeps it. It still needs Settings -> System -> "Date simulation" switched on.
+      ALLOW_DATE_SIMULATION: "true"
+    ports: !override
+      - "8090:8080"
