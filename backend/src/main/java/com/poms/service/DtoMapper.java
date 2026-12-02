@@ -31,29 +31,36 @@ public final class DtoMapper {
                 v.getAvailableFrom(),
                 by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(),
                 po == null ? null : po.getCurrency(),
-                v.getPositionBudget(), v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt());
+                com.poms.security.Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt());
     }
 
     public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) {
         PoLineItem li = current == null ? null : current.getLineItem();
         PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
-        boolean sal = com.poms.security.Access.seesSalaries(), con = com.poms.security.Access.seesContacts();
+        boolean sal = com.poms.security.Access.seesSalary(), bud = com.poms.security.Access.seesBudget(), con = com.poms.security.Access.seesContacts();
         return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? null : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
-                e.getShortName(), e.getTeam(), sal ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
+                e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
     }
 
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today) {
         PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
         List<AssignmentDto> history = assignments.stream().filter(a -> !a.isActive()).map(DtoMapper::assignment).toList();
-        boolean sal = com.poms.security.Access.seesSalaries(), con = com.poms.security.Access.seesContacts();
+        boolean sal = com.poms.security.Access.seesSalary(), bud = com.poms.security.Access.seesBudget(), con = com.poms.security.Access.seesContacts();
         return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today), sal ? e.getMonthlySalary() : null, e.getSkills(),
                 e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
                 vacancies.stream().map(DtoMapper::vacancy).toList(),
-                e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), sal ? e.getPositionBudget() : null,
-                e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId());
+                e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), bud ? e.getPositionBudget() : null,
+                e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
+                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()));
+    }
+
+    /** Unit price minus a cost, for roles that may see margins. */
+    private static java.math.BigDecimal margin(PoAssignment current, java.math.BigDecimal cost) {
+        if (!com.poms.security.Access.seesMargins() || current == null || current.getMonthlyRate() == null || cost == null) return null;
+        return current.getMonthlyRate().subtract(cost);
     }
 }

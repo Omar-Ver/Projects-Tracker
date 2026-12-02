@@ -34,6 +34,10 @@ public class InvoiceController {
         this.service = service; this.export = export; this.pdf = pdf; this.sheet = sheet;
     }
 
+    @GetMapping("/billing-state")
+    @Operation(summary = "For a billing month: each PO with billable time and whether it is invoiced, partly invoiced or not")
+    public MonthBillingState billingState(@RequestParam int year, @RequestParam int month) { return service.billingState(year, month); }
+
     @GetMapping("/preview")
     @Operation(summary = "Generate (without saving) the invoice for a month, optionally filtered by project / PO")
     public InvoicePreview preview(@Valid @ModelAttribute InvoiceRequest req) { return service.preview(req); }

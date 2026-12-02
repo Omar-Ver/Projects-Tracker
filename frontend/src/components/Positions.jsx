@@ -72,6 +72,7 @@ function PoLinePicker({ pos, projectId, poId, lineId, onPo, onLine, allowNone, e
  */
 export function PositionModal({ open, onClose, onSaved, projectId: presetProject, poId: presetPo, lineItemId: presetLine }) {
   const toast = useToast()
+  const { can } = useAuth()
   const { refresh } = useSystem()
   const { projects, pos } = usePickData(open)
   const blank = { projectId: '', role: '', poId: '', lineItemId: '', monthlyRate: '', availableFrom: '', positionBudget: '', notes: '' }
@@ -157,9 +158,11 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
           <Field label="Monthly rate" error={errors.monthlyRate} hint={noPo ? 'Optional until the PO arrives' : 'From the PO line; change if different'}>
             <input type="number" min="0" step="0.01" className="input" value={f.monthlyRate} onChange={(e) => set('monthlyRate', e.target.value)} />
           </Field>
-          <Field label="Position budget" error={errors.positionBudget} hint="Optional">
-            <input type="number" min="0" step="0.01" className="input" value={f.positionBudget} onChange={(e) => set('positionBudget', e.target.value)} />
-          </Field>
+          {can.see.budget && (
+            <Field label="Position budget" error={errors.positionBudget} hint="Optional">
+              <input type="number" min="0" step="0.01" className="input" value={f.positionBudget} onChange={(e) => set('positionBudget', e.target.value)} />
+            </Field>
+          )}
           <Field label="Needed from" error={errors.availableFrom} hint="Optional">
             <input type="date" className="input" value={f.availableFrom} onChange={(e) => set('availableFrom', e.target.value)} />
           </Field>

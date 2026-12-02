@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
-import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { fmtDate, fmtDateTime, money, monthName, plainAmount } from '../format'
-import { ConfirmDialog, Empty, IconButton, PageHeader, Spinner, Tabs } from '../components/ui'
+import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, Spinner, Tabs } from '../components/ui'
 
 const SHEET_TIP = 'Formatted Excel billing sheet: one tab per PO with PO No., item, name, short name, HR code, position, joining date, working days, monthly and period pay'
 
@@ -51,6 +51,24 @@ function Generator({ onIssued }) {
       .finally(() => setLoading(false))
   }, [period, projectId, poNumber, version]) // eslint-disable-line
 
+  // POs with billable time this month that aren't (fully) invoiced yet: a pop-up once per month, then a banner
+  const [billing, setBilling] = useState(null)
+  const [gapsOpen, setGapsOpen] = useState(false)
+  const shownFor = useRef(null)
+  useEffect(() => {
+    if (!period) return
+    let cancel = false
+    api.get('/api/invoices/billing-state' + qs({ year, month })).then((s) => {
+      if (cancel) return
+      setBilling(s)
+      if (s.notInvoiced + s.partly > 0 && shownFor.current !== period) { shownFor.current = period; setGapsOpen(true) }
+    }).catch(() => setBilling(null))
+    return () => { cancel = true }
+  }, [period, version]) // eslint-disable-line react-hooks/exhaustive-deps
+  const gaps = billing ? billing.notInvoiced + billing.partly : 0
+  const pickPo = (po) => { setProjectId(''); setPoNumber(po); setGapsOpen(false); toast.info('Draft ready', `${po} for ${monthName(month)} ${year}: check it, then press Issue.`) }
+  const pickProject = (id, name) => { setProjectId(String(id)); setPoNumber(''); setGapsOpen(false); toast.info('Draft ready', `${name} for ${monthName(month)} ${year}: check it, then press Issue.`) }
+
   const visiblePos = projectId ? pos.filter((p) => String(p.projectId) === String(projectId)) : pos
 
   const exportAs = (format) => api.download('/api/invoices/preview/export' + qs({ ...params, format })).catch((e) => toast.error('Export failed', e.message))
@@ -93,8 +111,85 @@ function Generator({ onIssued }) {
           {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={issue} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
         </div>
       </div>
+      {gaps > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 print:hidden dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="flex-1"><b>{gaps} PO{gaps === 1 ? '' : 's'}</b> with billable time in {monthName(month)} {year} {gaps === 1 ? 'is' : 'are'} not fully invoiced yet.</span>
+          <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setGapsOpen(true)}>Review</button>
+        </div>
+      )}
+      {gapsOpen && billing && <UninvoicedModal state={billing} canIssue={can.invoices} onPickPo={pickPo} onPickProject={pickProject} onClose={() => setGapsOpen(false)} />}
       {loading && !preview ? <div className="flex justify-center p-16"><Spinner /></div> : preview && <InvoiceDocument p={preview} title="Invoice (draft)" />}
     </>
+  )
+}
+
+/** POs of the billing month that still need invoicing, by project: invoice one PO, or the whole project. */
+function UninvoicedModal({ state, canIssue, onPickPo, onPickProject, onClose }) {
+  const [showDone, setShowDone] = useState(false)
+  const groups = new Map()
+  state.pos.forEach((p) => {
+    const k = p.projectId ?? 0
+    if (!groups.has(k)) groups.set(k, { id: p.projectId, name: p.projectName || 'No project', pos: [] })
+    groups.get(k).pos.push(p)
+  })
+  const projects = [...groups.values()].filter((g) => showDone || g.pos.some((p) => p.state !== 'INVOICED'))
+  const label = { NOT_INVOICED: 'Not invoiced', PARTLY: 'Partly invoiced', INVOICED: 'Invoiced' }
+  const tone = { NOT_INVOICED: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300', PARTLY: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200', INVOICED: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' }
+  const total = state.notInvoiced + state.partly
+  return (
+    <Modal open onClose={onClose} width="max-w-3xl" title={`Not invoiced yet · ${monthName(state.month)} ${state.year}`}
+      footer={<><label className="mr-auto flex items-center gap-2 text-xs text-slate-500"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Also show invoiced POs</label>
+        <button className="btn-secondary" onClick={onClose}>Close</button></>}>
+      <p className="mb-4 text-sm text-slate-600 dark:text-slate-400">
+        {total === 0 ? 'Every PO with billable time this month is invoiced.' : <><b>{state.notInvoiced}</b> PO{state.notInvoiced === 1 ? '' : 's'} not invoiced{state.partly ? <> and <b>{state.partly}</b> partly invoiced</> : ''} for this month. Pick one to open its draft invoice, check it, then press <b>Issue</b>.</>}
+      </p>
+      <div className="space-y-4">
+        {projects.map((g) => {
+          const open = g.pos.filter((p) => p.state !== 'INVOICED')
+          const done = g.pos.filter((p) => p.state !== 'NOT_INVOICED')
+          const currency = open[0]?.currency || g.pos[0]?.currency
+          const pending = open.reduce((s, p) => s + Number(p.billable) - Number(p.invoiced), 0)
+          return (
+            <section key={g.id ?? 'none'} className="rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{g.name}</p>
+                  <p className="text-xs text-slate-500">{open.length} PO{open.length === 1 ? '' : 's'} to invoice · about {money(pending, currency)} still to bill</p>
+                </div>
+                {canIssue && g.id && open.length > 0 && (
+                  <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => onPickProject(g.id, g.name)}
+                    title={done.length ? 'Some POs of this project are already invoiced this month: a whole-project invoice would bill them again' : 'One invoice for every PO of this project'}>
+                    {done.length > 0 && <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}Invoice whole project
+                  </button>
+                )}
+              </div>
+              {done.length > 0 && open.length > 0 && (
+                <p className="bg-amber-50/60 px-4 py-1.5 text-xs text-amber-800 dark:bg-amber-500/5 dark:text-amber-200">
+                  {done.length} PO{done.length === 1 ? ' is' : 's are'} already (partly) invoiced this month: a whole-project invoice would bill {done.length === 1 ? 'it' : 'them'} again, so invoice the remaining POs one by one.
+                </p>
+              )}
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {g.pos.filter((p) => showDone || p.state !== 'INVOICED').map((p) => (
+                  <li key={p.poNumber} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
+                    <span className="min-w-[8rem] font-semibold">{p.poNumber}</span>
+                    <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${tone[p.state]}`}>{label[p.state]}</span>
+                    {p.poStatus && p.poStatus !== 'ACTIVE' && <span className="text-xs text-slate-500">PO {p.poStatus.toLowerCase()}</span>}
+                    <span className="flex-1 text-xs text-slate-500">{p.people} {p.people === 1 ? 'person' : 'people'} · billable {money(p.billable, p.currency)}{p.state === 'PARTLY' && <> · invoiced {money(p.invoiced, p.currency)}</>}</span>
+                    {canIssue && p.state !== 'INVOICED' && (
+                      <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => onPickPo(p.poNumber)}
+                        title={p.state === 'PARTLY' ? 'The draft has all of this PO for the month, including what is already invoiced: check before issuing' : 'Open the draft invoice for this PO'}>
+                        Invoice this PO
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
+    </Modal>
   )
 }
 

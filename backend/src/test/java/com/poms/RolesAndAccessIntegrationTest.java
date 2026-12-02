@@ -98,7 +98,7 @@ class RolesAndAccessIntegrationTest {
         // a user with that role gets exactly its permissions
         JsonNode created = call(admin, post("/api/users"), Map.of("username", "rita.recruiter", "fullName", "Rita Recruiter", "roleId", rid), 201);
         assertThat(created.get("user").get("roleLabel").asText()).isEqualTo("Recruiter");
-        assertThat(created.get("user").get("permissions").toString()).contains("SEE_EMPLOYEES").contains("EMPLOYEES").doesNotContain("SEE_SALARIES");
+        assertThat(created.get("user").get("permissions").toString()).contains("SEE_EMPLOYEES").contains("EMPLOYEES").doesNotContain("SEE_SALARY");
         long ritaId = created.get("user").get("id").asLong();
 
         // editing the role updates its users at once (granting and revoking); a role in use can't be deleted
@@ -112,7 +112,7 @@ class RolesAndAccessIntegrationTest {
 
         // the Administrator role always keeps every permission and can't be deleted
         JsonNode adm = call(admin, put("/api/roles/" + adminRole), Map.of("name", "Administrator", "permissions", List.of()), 200);
-        assertThat(adm.get("permissions").toString()).contains("ADMIN").contains("SEE_SALARIES");
+        assertThat(adm.get("permissions").toString()).contains("ADMIN").contains("SEE_SALARY").contains("SEE_POSITION_BUDGET").contains("SEE_MARGINS").contains("SEE_SALARY_INCREASES");
         call(admin, delete("/api/roles/" + adminRole), null, 422);
 
         // deactivate / reactivate; you can't deactivate yourself
@@ -152,10 +152,18 @@ class RolesAndAccessIntegrationTest {
             assertThat(after.get("positionBudget").decimalValue()).isEqualByComparingTo(full.get("positionBudget").decimalValue());
 
         // give the role the salary field: Rita sees salaries on her next request
-        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES", "SEE_SALARIES")), 200);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES", "SEE_SALARY")), 200);
         JsonNode withSalary = call(recruiterUser, get("/api/employees/" + pk), null, 200);
         assertThat(withSalary.get("monthlySalary").isNull()).isFalse();
         assertThat(withSalary.get("email").isNull()).isTrue();
+        // each field is separate: salary alone shows no position budget, no salary increases
+        if (!full.get("positionBudget").isNull()) assertThat(withSalary.get("positionBudget").isNull()).isTrue();
+        call(recruiterUser, get("/api/employees/" + pk + "/salary-changes"), null, 403);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES", "SEE_POSITION_BUDGET", "SEE_SALARY_INCREASES")), 200);
+        JsonNode withBudget = call(recruiterUser, get("/api/employees/" + pk), null, 200);
+        assertThat(withBudget.get("monthlySalary").isNull()).isTrue();
+        if (!full.get("positionBudget").isNull()) assertThat(withBudget.get("positionBudget").isNull()).isFalse();
+        call(recruiterUser, get("/api/employees/" + pk + "/salary-changes"), null, 200);
         // a deactivated user is signed out on the next request
         call(admin, put("/api/users/" + ritaId + "/status"), Map.of("enabled", false), 200);
         call(recruiterUser, get("/api/employees/" + pk), null, 401);

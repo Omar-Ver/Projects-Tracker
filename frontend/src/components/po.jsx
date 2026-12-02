@@ -27,7 +27,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [budgetLine, setBudgetLine] = useState(null) // line id whose position budget is being set
   const [budgetAll, setBudgetAll] = useState(false)
   const [positionLine, setPositionLine] = useState(null) // line id to open a position on
-  const needBudget = po.lineItems.filter((li) => li.positionBudget == null)
+  // position budgets are a sensitive field: roles without it see no budget prompts at all
+  const needBudget = can.see.budget ? po.lineItems.filter((li) => li.positionBudget == null) : []
   const [openLines, setOpenLines] = useState(() => new Set()) // lines showing "Who used this line"
   const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const [sort, setSort] = useState({ key: 'line', dir: 'asc' }) // line | rate | util | remaining
@@ -107,9 +108,11 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           {can.pos && <>
             <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" />Edit PO</button>
             <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setLineModal({})}><Plus className="h-3.5 w-3.5" />Add line</button>
+            {can.see.budget && (
             <button className={`px-2.5 py-1.5 text-xs ${needBudget.length ? 'btn-secondary text-amber-700 dark:text-amber-300' : 'btn-secondary'}`} onClick={() => setBudgetAll(true)}>
               {needBudget.length ? <AlertTriangle className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}Position budgets{needBudget.length ? ` (${needBudget.length} missing)` : ''}
             </button>
+            )}
             <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setConfirm({ kind: 'status' })}>
               {closed ? <><Unlock className="h-3.5 w-3.5" />Reopen PO</> : <><Lock className="h-3.5 w-3.5" />Close PO</>}
             </button>
@@ -159,7 +162,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         )
                       })()}
                     </div>
-                    {li.positionBudget == null ? (
+                    {!can.see.budget ? null : li.positionBudget == null ? (
                       can.pos ? (
                         <button type="button" onClick={() => setBudgetLine(li.lineItemId)}
                           className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-500/30 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300"
@@ -557,8 +560,9 @@ export function EditPoModal({ open, onClose, po, projects, onSaved }) {
 /** Add a line item to a PO, or edit an existing one (`line`). */
 export function LineModal({ open, onClose, po, line, onSaved }) {
   const toast = useToast()
+  const { can } = useAuth()
   const editing = !!line
-  const lineSuggestions = useBudgetSuggestions(open && line ? po.id : null)
+  const lineSuggestions = useBudgetSuggestions(open && line && can.see.budget ? po.id : null)
   const [f, setF] = useState(null)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -608,13 +612,15 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
           <input type="number" min="0" step="any" className={`input ${errors.headcount ? 'input-error' : ''}`} value={f.headcount}
             onChange={(e) => setF({ ...f, headcount: e.target.value, qty: undefined })} />
         </Field>
-        <Field label={`Position budget per position (${po.currency})`} error={errors.positionBudget}
-          hint="What we pay for each position on this line after our margin. New hires on the line get it by default.">
-          <input type="number" min="0" step="0.01" className={`input ${errors.positionBudget ? 'input-error' : ''}`} placeholder="Not set yet"
-            value={f.positionBudget ?? ''} onChange={set('positionBudget')} />
-          {editing && <BudgetSuggestions list={lineSuggestions[line.id]} value={f.positionBudget} currency={po.currency}
-            onPick={(v) => setF((x) => ({ ...x, positionBudget: v }))} />}
-        </Field>
+        {can.see.budget && (
+          <Field label={`Position budget per position (${po.currency})`} error={errors.positionBudget}
+            hint="What we pay for each position on this line after our margin. New hires on the line get it by default.">
+            <input type="number" min="0" step="0.01" className={`input ${errors.positionBudget ? 'input-error' : ''}`} placeholder="Not set yet"
+              value={f.positionBudget ?? ''} onChange={set('positionBudget')} />
+            {editing && <BudgetSuggestions list={lineSuggestions[line.id]} value={f.positionBudget} currency={po.currency}
+              onPick={(v) => setF((x) => ({ ...x, positionBudget: v }))} />}
+          </Field>
+        )}
         <div className="rounded-xl bg-slate-50 p-3 text-sm sm:col-span-2 dark:bg-slate-800/50">
           <p className="label">Line subtotal (calculated)</p>
           <p className="tabular-nums">
@@ -647,6 +653,7 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
 
 export function NewPoModal({ open, onClose, projects, onCreated }) {
   const toast = useToast()
+  const { can } = useAuth()
   const [form, setForm] = useState({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: 'EGP', spocName: '', spocEmail: '' })
   const [lines, setLines] = useState([{ ...blankLine(), lineNumber: '10' }])
   const [errors, setErrors] = useState({})
@@ -719,7 +726,8 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
       setLines([{ ...blankLine(), lineNumber: '10' }]); setErrors({})
       setParsed(null); setFile(null); setInstructions(''); setImportOpen(false)
       onCreated()
-      setCreated(r) // next: position budget per line
+      if (can.see.budget) setCreated(r) // next: position budget per line
+      else onClose()
     } catch (e) {
       setErrors(e.fieldErrors || {})
       toast.error('Could not create PO', Object.values(e.fieldErrors || {})[0] || e.message)

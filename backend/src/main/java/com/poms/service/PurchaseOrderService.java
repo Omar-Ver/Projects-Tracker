@@ -251,9 +251,11 @@ public class PurchaseOrderService {
         li.setMonthlyRate(req.monthlyRate());
         li.setHeadcount(req.headcount().setScale(6, java.math.RoundingMode.HALF_UP));
         li.setAllocatedAmount(budget);
-        if (!java.util.Objects.equals(li.getPositionBudget() == null ? null : li.getPositionBudget().stripTrailingZeros(), req.positionBudget() == null ? null : req.positionBudget().stripTrailingZeros()))
-            changes.add("position budget " + (li.getPositionBudget() == null ? "not set" : li.getPositionBudget()) + " → " + (req.positionBudget() == null ? "not set" : req.positionBudget()));
-        li.setPositionBudget(req.positionBudget());
+        // someone who can't see position budgets gets it blank in the form: keep the stored one
+        BigDecimal newBudget = com.poms.security.Access.seesBudget() ? req.positionBudget() : li.getPositionBudget();
+        if (!java.util.Objects.equals(li.getPositionBudget() == null ? null : li.getPositionBudget().stripTrailingZeros(), newBudget == null ? null : newBudget.stripTrailingZeros()))
+            changes.add("position budget " + (li.getPositionBudget() == null ? "not set" : li.getPositionBudget()) + " → " + (newBudget == null ? "not set" : newBudget));
+        li.setPositionBudget(newBudget);
         if (rateChanged && req.applyRateToCurrent()) {
             List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
             current.forEach(a -> changeRate(a, req.monthlyRate(), req.applyRateFrom()));
@@ -506,6 +508,9 @@ public class PurchaseOrderService {
         return list.stream().map(po -> toDto(po, usage, shared)).toList();
     }
 
+    /** A position budget, or nothing when the signed-in user may not see position budgets. */
+    static BigDecimal budgetIfSeen(BigDecimal b) { return com.poms.security.Access.seesBudget() ? b : null; }
+
     private static String trimToNull(String s) { return s == null || s.isBlank() ? null : s.trim().replaceAll("\\s+", " "); }
 
     // ------------------------------------------------------------------ positions opened by hand (PO optional)
@@ -520,7 +525,7 @@ public class PurchaseOrderService {
         BigDecimal rate = req.monthlyRate() != null ? req.monthlyRate() : li == null ? null : li.getMonthlyRate();
         VacantPosition v = new VacantPosition(li, rate, req.role().trim(), null, req.availableFrom());
         v.setProject(p);
-        v.setPositionBudget(req.positionBudget() != null ? req.positionBudget() : li == null ? null : li.getPositionBudget());
+        v.setPositionBudget(req.positionBudget() != null && com.poms.security.Access.seesBudget() ? req.positionBudget() : li == null ? null : li.getPositionBudget());
         v.setNotes(req.notes() == null || req.notes().isBlank() ? null : req.notes().trim());
         vacancies.save(v);
         if (li != null)
@@ -611,7 +616,7 @@ public class PurchaseOrderService {
             for (PurchaseOrder po : orders.findAllWithDetails())
                 for (PoLineItem li : po.getLineItems())
                     all.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
-                            li.getDescription(), li.getMonthlyRate(), available(li, usage), null, null, po.getCurrency(), li.getPositionBudget(),
+                            li.getDescription(), li.getMonthlyRate(), available(li, usage), null, null, po.getCurrency(), budgetIfSeen(li.getPositionBudget()),
                             li.getDescription() + (po.getStatus() == PoStatus.ACTIVE ? "" : " (PO closed)")));
             return all;
         }
@@ -624,7 +629,7 @@ public class PurchaseOrderService {
             out.add(new AllocationOption("VACANCY", li.getId(), v.getId(), po.getPoNumber(), v.effectiveProject().getName(),
                     li.getLineNumber(), li.getDescription(), v.getMonthlyRate(), 1,
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency(),
-                    v.getPositionBudget() != null ? v.getPositionBudget() : li.getPositionBudget(),
+                    budgetIfSeen(v.getPositionBudget() != null ? v.getPositionBudget() : li.getPositionBudget()),
                     v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription()));
         }
         for (PurchaseOrder po : orders.findAllWithDetails()) {
@@ -633,7 +638,7 @@ public class PurchaseOrderService {
                 long free = available(li, usage);
                 if (free > 0 || (includeFull && assignments.countByLineItemIdAndActiveTrue(li.getId()) > 0)) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
                         po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
-                        free, null, null, po.getCurrency(), li.getPositionBudget(), li.getDescription()));
+                        free, null, null, po.getCurrency(), budgetIfSeen(li.getPositionBudget()), li.getDescription()));
             }
         }
         return out;
@@ -707,7 +712,7 @@ public class PurchaseOrderService {
         List<LineItemDto> lines = po.getLineItems().stream().map(li -> {
             SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
             return new LineItemDto(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
-                    li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage), li.getPositionBudget());
+                    li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage), budgetIfSeen(li.getPositionBudget()));
         }).toList();
         return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
                 po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines,

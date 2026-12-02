@@ -22,6 +22,9 @@ public final class Access {
         return false;
     }
 
-    public static boolean seesSalaries() { return can(Permission.SEE_SALARIES); }
+    public static boolean seesSalary() { return can(Permission.SEE_SALARY); }
+    public static boolean seesBudget() { return can(Permission.SEE_POSITION_BUDGET); }
+    public static boolean seesMargins() { return can(Permission.SEE_MARGINS); }
+    public static boolean seesIncreases() { return can(Permission.SEE_SALARY_INCREASES); }
     public static boolean seesContacts() { return can(Permission.SEE_CONTACTS); }
 }

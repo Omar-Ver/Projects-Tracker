@@ -66,7 +66,8 @@ export default function EmployeeProfile() {
   const prev = emp.poHistory[0]
   const pendingMove = cur && today && cur.startDate > today && prev && prev.endReason === 'TRANSFERRED' && prev.endDate >= today ? prev : null
   const rate = cur?.monthlyRate
-  const margin = (cost) => (rate != null && cost != null ? `${money(rate - cost, cur.currency)} (${Math.round(((rate - cost) / rate) * 100)}%)` : '—')
+  // margins come from the server (only for roles that may see them), so they work even when salary or budget is hidden
+  const pctMargin = (m) => (m != null && rate ? `${money(m, cur.currency)} (${Math.round((Number(m) / rate) * 100)}%)` : '—')
 
   const submitLwd = async (requireReplacement, allowDuplicateVacancy = false) => {
     setSaving(true)
@@ -263,13 +264,15 @@ export default function EmployeeProfile() {
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4 text-indigo-500" />Financials</h2>
             <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
-            {can.see.salaries ? <>
-              <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} />
-              <Info label="Margin (unit price − budget)" value={margin(emp.positionBudget)} />
-              <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />
-              <Info label="Margin after net (unit price − salary)" value={margin(emp.monthlySalary)} />
-              <SalaryChanges empId={emp.id} currency={cur?.currency} />
-            </> : <Info icon={Lock} label="Salary, budget & margins" value="Hidden by your role" />}
+            {/* each sensitive field follows its own permission; margins come from the server */}
+            {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} />}
+            {can.see.margins && <Info label="Margin (unit price − budget)" value={pctMargin(emp.marginOnBudget)} />}
+            {can.see.salary && <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />}
+            {can.see.margins && <Info label="Margin after net (unit price − salary)" value={pctMargin(emp.marginOnSalary)} />}
+            {can.see.increases && <SalaryChanges empId={emp.id} currency={cur?.currency} />}
+            {!(can.see.budget && can.see.salary && can.see.margins && can.see.increases) && (
+              <Info icon={Lock} label="Hidden by your role" value={[!can.see.salary && 'salary', !can.see.budget && 'position budget', !can.see.margins && 'margins', !can.see.increases && 'salary increases'].filter(Boolean).join(', ')} />
+            )}
           </section>
 
           {!resigned && can.employees && (
@@ -403,10 +406,8 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
         <Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
           <input type="date" className={`input ${endChanged ? 'border-cyan-400 ring-2 ring-cyan-400/20' : ''}`} value={f.contractEndDate} onChange={setEnd} />
         </Field>
-        {can.see.salaries && <>
-          <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>
-          <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>
-        </>}
+        {can.see.salary && <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>}
+        {can.see.budget && <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>}
         <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>
         <Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field>
         <Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field>

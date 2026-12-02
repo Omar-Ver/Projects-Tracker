@@ -219,6 +219,8 @@ public class EmployeeService {
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
+        if (!com.poms.security.Access.seesBudget()) e.setPositionBudget(null);   // not theirs to set: the line / vacancy default applies
+        if (!com.poms.security.Access.seesSalary()) e.setMonthlySalary(null);
         if (e.getPositionBudget() == null && vacancy != null) e.setPositionBudget(vacancy.getPositionBudget());
         if (e.getPositionBudget() == null) e.setPositionBudget(lineItem.getPositionBudget());   // default from the line
         if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));   // yearly contract
@@ -376,10 +378,11 @@ public class EmployeeService {
                         oldCode + " already appears on issued invoice(s) " + String.join(", ", billed) + ", so the ID can't change."));
         }
         // Fields this user's role can't see come back empty, so keep what's stored instead of saving the blanks.
-        boolean seesContacts = com.poms.security.Access.seesContacts(), seesSalaries = com.poms.security.Access.seesSalaries();
+        boolean seesContacts = com.poms.security.Access.seesContacts(), seesSalary = com.poms.security.Access.seesSalary(),
+                seesBudget = com.poms.security.Access.seesBudget();
         String email = seesContacts ? req.email() : e.getEmail();
         String phone = seesContacts ? req.phone() : e.getPhone();
-        java.math.BigDecimal salary = seesSalaries ? req.monthlySalary() : e.getMonthlySalary();
+        java.math.BigDecimal salary = seesSalary ? req.monthlySalary() : e.getMonthlySalary();
         java.math.BigDecimal budget = e.getPositionBudget();
 
         UniquenessResult u = checkUnique(codeChanged ? newCode : null, email, phone, id);
@@ -393,7 +396,7 @@ public class EmployeeService {
         apply(e, req.fullName(), email, phone, req.role(), req.hireDate(), salary,
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
-        if (!seesSalaries) e.setPositionBudget(budget);
+        if (!seesBudget) e.setPositionBudget(budget);
         // Keep the first assignment aligned with a corrected hire date.
         if (!oldHire.equals(req.hireDate())) {
             assignments.findByEmployeeIdOrderByStartDateDesc(id).stream()
@@ -637,7 +640,7 @@ public class EmployeeService {
                 vacancies.save(backfill);
             }
         }
-        if (req.positionBudget() != null) e.setPositionBudget(req.positionBudget());
+        if (req.positionBudget() != null && com.poms.security.Access.seesBudget()) e.setPositionBudget(req.positionBudget());
         PoAssignment moved = new PoAssignment(e, target, req.effectiveDate(), rate);
         Project chosen = req.projectId() != null
                 ? projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found.")))

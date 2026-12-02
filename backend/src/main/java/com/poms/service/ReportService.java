@@ -114,7 +114,7 @@ public class ReportService {
     // ================================================================== workforce
 
     private List<Column> workforceColumns(String groupBy) {
-        boolean sal = Access.seesSalaries();
+        boolean sal = Access.seesSalary(), mar = Access.seesMargins();
         List<Column> c = new ArrayList<>();
         c.add(new Column("key", groupLabel(groupBy), "text", false));
         boolean month = "month".equals(groupBy);
@@ -126,6 +126,8 @@ public class ReportService {
         if (sal) {
             c.add(new Column("salary", "Monthly salaries", "money", !month));
             c.add(new Column("avgSalary", "Average salary", "money", false));
+        }
+        if (mar) {
             c.add(new Column("margin", "Monthly margin", "money", !month));
             c.add(new Column("marginPct", "Margin %", "pct", false));
         }
@@ -137,7 +139,7 @@ public class ReportService {
         if (WORKFORCE_GROUPS.stream().noneMatch(o -> o.key().equals(groupBy)))
             throw ApiException.rule("Unknown grouping.", Map.of("groupBy", "Choose month, project, PO, team or role."));
         Data d = load();
-        boolean sal = Access.seesSalaries();
+        boolean sal = Access.seesSalary(), mar = Access.seesMargins();
         List<Map<String, Object>> rows = new ArrayList<>();
         Long pid = req.projectId();
         if ("month".equals(groupBy)) {
@@ -151,7 +153,7 @@ public class ReportService {
                     if (between(e.getHireDate(), start, end) && inProject(d.firstAssignment(e), pid)) a.hires++;
                     if (e.getLastWorkingDay() != null && between(e.getLastWorkingDay(), start, end) && inProject(d.assignmentAt(e, e.getLastWorkingDay()), pid)) a.leavers++;
                 }
-                rows.add(a.row(m.toString(), sal));
+                rows.add(a.row(m.toString(), sal, mar));
             }
         } else {
             Map<String, Acc> groups = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -167,14 +169,14 @@ public class ReportService {
                     if (inProject(last, pid)) groups.computeIfAbsent(key(groupBy, e, last), k -> new Acc()).leavers++;
                 }
             }
-            groups.forEach((k, a) -> rows.add(a.row(k, sal)));
+            groups.forEach((k, a) -> rows.add(a.row(k, sal, mar)));
         }
         List<Column> cols = workforceColumns(groupBy);
         List<String> notes = new ArrayList<>();
         notes.add("Headcount, billing and salaries are snapshots on the " + ("month".equals(groupBy) ? "last day of each month (the period's last day, " + to + ", for the final month)" : "last day of the period (" + to + ")")
                 + "; hires and resignations count the dates that fall in each " + ("month".equals(groupBy) ? "month." : "group during the period."));
         notes.add("Billing = the monthly unit prices of the PO lines people are on (before day-based proration). Salaries use the salary in force on that day, including applied increases.");
-        if (!sal) notes.add("Salaries and margins are hidden by your role.");
+        if (!sal || !mar) notes.add((!sal && !mar ? "Salaries and margins are" : !sal ? "Salaries are" : "Margins are") + " hidden by your role.");
         return new ReportResult("Workforce & payroll by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, pid), cols, rows, totals(cols, rows), notes);
     }
 
@@ -187,13 +189,15 @@ public class ReportService {
             if (a != null && a.getMonthlyRate() != null) billing = billing.add(a.getMonthlyRate());
             if (s != null) { salary = salary.add(s); withSalary++; }
         }
-        Map<String, Object> row(String key, boolean sal) {
+        Map<String, Object> row(String key, boolean sal, boolean mar) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("key", key); r.put("headcount", headcount); r.put("hires", hires); r.put("leavers", leavers); r.put("net", hires - leavers);
             r.put("billing", money(billing));
             if (sal) {
                 r.put("salary", money(salary));
                 r.put("avgSalary", withSalary == 0 ? null : money(salary.divide(BigDecimal.valueOf(withSalary), 2, RoundingMode.HALF_UP)));
+            }
+            if (mar) {
                 BigDecimal margin = billing.subtract(salary);
                 r.put("margin", money(margin));
                 r.put("marginPct", billing.signum() == 0 ? null : margin.multiply(BigDecimal.valueOf(100)).divide(billing, 1, RoundingMode.HALF_UP));
@@ -222,7 +226,8 @@ public class ReportService {
 
     // ================================================================== employee list
 
-    private static final List<String> SALARY_COLS = List.of("positionBudget", "salary", "margin");
+    private static final Map<String, Permission> FIELD_COLS = Map.of("positionBudget", Permission.SEE_POSITION_BUDGET,
+            "salary", Permission.SEE_SALARY, "margin", Permission.SEE_MARGINS);
     private static final List<String> CONTACT_COLS = List.of("email", "phone");
 
     private List<Column> employeeColumns() {
@@ -239,8 +244,8 @@ public class ReportService {
                 new Column("contractEndDate", "Contract end", "date", false), new Column("tenureMonths", "Months of service", "int", false),
                 new Column("resignationReason", "Resignation reason", "text", false), new Column("noticePeriod", "Notice period", "text", false),
                 new Column("email", "Email", "text", false), new Column("phone", "Phone", "text", false)));
-        boolean sal = Access.seesSalaries(), con = Access.seesContacts();
-        all.removeIf(c -> (!sal && SALARY_COLS.contains(c.key())) || (!con && CONTACT_COLS.contains(c.key())));
+        boolean con = Access.seesContacts();
+        all.removeIf(c -> (FIELD_COLS.containsKey(c.key()) && !Access.can(FIELD_COLS.get(c.key()))) || (!con && CONTACT_COLS.contains(c.key())));
         return all;
     }
 

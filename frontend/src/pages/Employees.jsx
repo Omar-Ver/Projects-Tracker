@@ -164,7 +164,7 @@ function EmployeeTable() {
               </td>
               <td className="px-4 py-3 text-right text-sm tabular-nums">
                 <p>{e.billingRate ? money(e.billingRate, e.currency) : '—'}</p>
-                <p className="text-xs text-slate-500">{!can.see.salaries ? '' : e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</p>
+                <p className="text-xs text-slate-500">{!can.see.budget ? '' : e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</p>
               </td>
               <td className="px-4 py-3 text-sm">
                 <p className="whitespace-nowrap">{fmtDate(e.hireDate)}</p>

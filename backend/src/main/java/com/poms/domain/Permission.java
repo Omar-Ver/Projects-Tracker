@@ -32,7 +32,10 @@ public enum Permission {
     SEE_REPORTS(Kind.SECTION, "Reports", "Build, chart and export reports (figures follow the fields and sections they may see)"),
 
     // ---- sensitive fields they can see
-    SEE_SALARIES(Kind.FIELD, "Salaries & budgets", "Current salary, position budget, margins and salary increases"),
+    SEE_SALARY(Kind.FIELD, "Current salary", "See and enter an employee's current salary"),
+    SEE_POSITION_BUDGET(Kind.FIELD, "Position budget", "See and enter position budgets (employees, PO lines and vacancies)"),
+    SEE_MARGINS(Kind.FIELD, "Margins", "Unit price minus budget / salary, on profiles and in reports"),
+    SEE_SALARY_INCREASES(Kind.FIELD, "Salary increases", "Scheduled and applied salary increases on profiles"),
     SEE_CONTACTS(Kind.FIELD, "Contact details", "Employee email and phone number");
 
     public enum Kind { CHANGE, SECTION, FIELD }

@@ -5,6 +5,7 @@ import com.poms.domain.*;
 import com.poms.repository.InvoiceRepository;
 import com.poms.repository.PoAssignmentRepository;
 import com.poms.repository.ProjectRepository;
+import com.poms.repository.PurchaseOrderRepository;
 import com.poms.web.dto.InvoiceDtos.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,9 +33,12 @@ public class InvoiceService {
     private final SettingsService settings;
     private final AuditService audit;
     private final RewardService rewards;
+    private final PurchaseOrderRepository orders;
 
     public InvoiceService(PoAssignmentRepository assignments, InvoiceRepository invoices, ProjectRepository projects,
-                          SettingsService settings, AuditService audit, RewardService rewards) {
+                          SettingsService settings, AuditService audit, RewardService rewards,
+                          PurchaseOrderRepository orders) {
+        this.orders = orders;
         this.assignments = assignments; this.invoices = invoices; this.projects = projects;
         this.settings = settings; this.audit = audit; this.rewards = rewards;
     }
@@ -121,6 +125,46 @@ public class InvoiceService {
         invoices.save(inv);
         audit.record("INVOICE_ISSUED", "Invoice", inv.getId(), number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency());
         return new IssuedInvoice(summary(inv), p);
+    }
+
+    /**
+     * For a billing month: every PO with billable time (people or rewards), and how much of it the invoices already
+     * issued for that month cover. Used to remind which POs still need invoicing.
+     */
+    @Transactional(readOnly = true)
+    public MonthBillingState billingState(int year, int month) {
+        InvoicePreview all = preview(new InvoiceRequest(year, month, null, null));
+        Map<String, BigDecimal> billable = new LinkedHashMap<>();
+        Map<String, Set<String>> people = new HashMap<>();
+        for (InvoiceLineDto l : all.lines()) {
+            billable.merge(l.poNumber(), l.amount(), BigDecimal::add);
+            if (!"REWARD".equals(l.kind())) people.computeIfAbsent(l.poNumber(), k -> new HashSet<>()).add(l.employeeId());
+        }
+        Map<String, BigDecimal> invoiced = new HashMap<>();
+        for (Invoice inv : invoices.findAll()) {
+            if (inv.getBillingYear() != year || inv.getBillingMonth() != month) continue;
+            for (InvoiceLine l : inv.getLines()) invoiced.merge(l.getPoNumber().toUpperCase(Locale.ROOT), l.getAmount(), BigDecimal::add);
+        }
+        Map<String, PurchaseOrder> byNumber = new HashMap<>();
+        for (PurchaseOrder po : orders.findAll()) byNumber.put(po.getPoNumber().toUpperCase(Locale.ROOT), po);
+        List<PoBillingState> out = new ArrayList<>();
+        int none = 0, partly = 0;
+        for (Map.Entry<String, BigDecimal> en : billable.entrySet()) {
+            if (en.getValue().signum() <= 0) continue;
+            String key = en.getKey().toUpperCase(Locale.ROOT);
+            PurchaseOrder po = byNumber.get(key);
+            BigDecimal done = invoiced.getOrDefault(key, BigDecimal.ZERO);
+            // a cent of rounding is not a gap
+            String state = done.signum() == 0 ? "NOT_INVOICED" : done.compareTo(en.getValue().subtract(new BigDecimal("0.05"))) < 0 ? "PARTLY" : "INVOICED";
+            if ("NOT_INVOICED".equals(state)) none++;
+            if ("PARTLY".equals(state)) partly++;
+            out.add(new PoBillingState(po == null ? null : po.getId(), en.getKey(), po == null ? null : po.getProject().getId(),
+                    po == null ? null : po.getProject().getName(), po == null ? null : po.getStatus().name(), po == null ? null : po.getCurrency(),
+                    people.getOrDefault(en.getKey(), Set.of()).size(), en.getValue().setScale(2, java.math.RoundingMode.HALF_UP),
+                    done.setScale(2, java.math.RoundingMode.HALF_UP), state));
+        }
+        out.sort(Comparator.comparing((PoBillingState p) -> p.projectName() == null ? "" : p.projectName()).thenComparing(PoBillingState::poNumber));
+        return new MonthBillingState(year, month, out, none, partly);
     }
 
     /** Deletes (voids) an issued invoice, e.g. one issued by mistake. Drafts are never stored. */

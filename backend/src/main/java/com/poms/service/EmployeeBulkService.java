@@ -45,9 +45,10 @@ public class EmployeeBulkService {
     public byte[] export(List<Long> ids) {
         Set<Long> wanted = new LinkedHashSet<>(ids);
         List<EmployeeSummary> rows = employees.list(null, null).stream().filter(s -> wanted.contains(s.id())).toList();
-        boolean sal = Access.seesSalaries(), con = Access.seesContacts();
+        boolean sal = Access.seesSalary(), bud = Access.seesBudget(), con = Access.seesContacts();
         List<String> head = new ArrayList<>(List.of("HR code", "Full name", "Role", "Team", "Status", "Project", "PO", "Line", "Unit price", "Currency"));
-        if (sal) head.addAll(List.of("Position budget", "Current salary"));
+        if (bud) head.add("Position budget");
+        if (sal) head.add("Current salary");
         head.addAll(List.of("Hire date", "Last working day", "Contract end"));
         if (con) head.addAll(List.of("Email", "Phone"));
         try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -64,7 +65,8 @@ public class EmployeeBulkService {
             for (EmployeeSummary s : rows) {
                 List<Object> v = new ArrayList<>(Arrays.asList(s.employeeId(), s.fullName(), s.role(), s.team(), s.status(), s.projectName(),
                         s.currentPoNumber(), s.currentLineNumber(), s.billingRate(), s.currency()));
-                if (sal) { v.add(s.positionBudget()); v.add(s.monthlySalary()); }
+                if (bud) v.add(s.positionBudget());
+                if (sal) v.add(s.monthlySalary());
                 v.addAll(Arrays.asList(s.hireDate(), s.lastWorkingDay(), s.contractEndDate()));
                 if (con) { v.add(s.email()); v.add(s.phone()); }
                 Row row = sh.createRow(r++);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Building2, FileText, CalendarDays, UserPlus } from 'lucide-react'
 import { api, errorText } from '../api'
-import { useSystem, useToast } from '../context'
+import { useAuth, useSystem, useToast } from '../context'
 import { addDays, fmtDate, money } from '../format'
 import { Field, Modal, Spinner } from './ui'
 
@@ -13,6 +13,7 @@ import { Field, Modal, Spinner } from './ui'
  * current: { poNumber, projectName, lineNumber, lineItemId, startDate?, monthlyRate, currency } or null
  */
 export default function ReallocateModal({ open, onClose, emp, current, onSaved }) {
+  const { can } = useAuth()
   const toast = useToast()
   const { date } = useSystem()
   const [options, setOptions] = useState(null)
@@ -173,9 +174,11 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
           </Step>
 
           <div className="grid gap-4 sm:grid-cols-2">
+            {can.see.budget && (
             <Field label="Position budget on the new PO" hint="What we pay for the position after our margin." error={errors.positionBudget}>
               <input type="number" min="0" className="input" value={budget} onChange={(e) => setBudget(e.target.value)} />
             </Field>
+            )}
             <Field label="Reason / note" hint="Shown in the change history.">
               <input className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Client request" />
             </Field>

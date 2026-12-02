@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw } from 'lucide-react'
 import { api, qs } from '../api'
-import { useSystem, useToast } from '../context'
+import { useAuth, useSystem, useToast } from '../context'
 import { contractEndFromHire, fmtDate, money } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
 
@@ -19,6 +19,7 @@ const PRESETS = [
 ]
 
 export default function AddCandidate() {
+  const { can } = useAuth()   // salary and position budget fields follow the role's field access
   const toast = useToast()
   const navigate = useNavigate()
   const { date, refresh } = useSystem()
@@ -322,10 +323,14 @@ export default function AddCandidate() {
             <Field label="Contract end date" hint={endByHand.current ? 'Set by hand' : 'Follows the hire date (one year from joining); change it if needed'}>
               <input type="date" className="input" value={form.contractEndDate} onChange={(e) => { endByHand.current = true; set('contractEndDate')(e) }} />
             </Field>
-            <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
+            {can.see.salary && (
+              <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
+            )}
+            {can.see.budget && (
             <Field label="Position budget" hint={budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
               <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />
             </Field>
+            )}
             <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
             <Field label="Team"><input className="input" value={form.team} onChange={set('team')} /></Field>
             <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>

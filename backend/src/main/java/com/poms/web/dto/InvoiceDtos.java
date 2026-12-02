@@ -13,6 +13,15 @@ import java.util.List;
 public final class InvoiceDtos {
     private InvoiceDtos() {}
 
+    /**
+     * A PO with billable time in a month, against what is already invoiced for that month.
+     * state: NOT_INVOICED, PARTLY (invoiced less than billable) or INVOICED.
+     */
+    public record PoBillingState(Long poId, String poNumber, Long projectId, String projectName, String poStatus, String currency,
+                                 int people, BigDecimal billable, BigDecimal invoiced, String state) {}
+
+    public record MonthBillingState(int year, int month, List<PoBillingState> pos, int notInvoiced, int partly) {}
+
     public record InvoiceRequest(@NotNull @Min(2000) @Max(2100) Integer year,
                                  @NotNull @Min(1) @Max(12) Integer month,
                                  Long projectId,

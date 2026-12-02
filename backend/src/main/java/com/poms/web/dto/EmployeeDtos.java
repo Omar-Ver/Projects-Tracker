@@ -135,7 +135,9 @@ public final class EmployeeDtos {
                                  List<VacancyDto> vacanciesCreated,
                                  String shortName, String team, String recruiter, String noticePeriod,
                                  BigDecimal positionBudget, String resignationReason, LocalDate resignedOn, String notes,
-                                 LocalDate contractEndDate, boolean systemEmployeeId) {}
+                                 LocalDate contractEndDate, boolean systemEmployeeId,
+                                 /* unit price minus position budget / minus salary: only for roles that may see margins */
+                                 BigDecimal marginOnBudget, BigDecimal marginOnSalary) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 }
