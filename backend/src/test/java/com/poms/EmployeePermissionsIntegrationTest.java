@@ -1,0 +1,117 @@
+package com.poms;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.poms.domain.AppUser;
+import com.poms.domain.Permission;
+import com.poms.domain.UserRole;
+import com.poms.repository.AppUserRepository;
+import com.poms.service.ClockService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.time.LocalDate;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** The employee change permissions work one by one: add, fill a vacancy, edit, resign/renew, re-allocate. */
+@SpringBootTest(properties = {
+        "spring.datasource.url=jdbc:h2:mem:poms-emp-perms-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+        "poms.lifecycle-cron=-"
+})
+class EmployeePermissionsIntegrationTest {
+
+    @Autowired WebApplicationContext context;
+    @Autowired ObjectMapper json;
+    @Autowired AppUserRepository users;
+    @Autowired PasswordEncoder encoder;
+    @Autowired ClockService clock;
+    static int seq = 0;
+
+    @BeforeEach
+    void setUp() {
+        account("qa-perm-admin", EnumSet.allOf(Permission.class));
+        account("qa-perm-filler", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_FILL));
+        account("qa-perm-adder", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_ADD));
+        account("qa-perm-editor", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_EDIT));
+    }
+
+    private void account(String name, Set<Permission> perms) {
+        if (users.existsByUsername(name)) return;
+        AppUser u = new AppUser(name, "QA", encoder.encode("qa-pass-123"), UserRole.CUSTOM);
+        u.setPermissionSet(perms);
+        u.setMustChangePassword(false);
+        users.save(u);
+    }
+
+    /** Requests use the user's real permissions from the database. */
+    private MockMvc as(String name) {
+        return MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
+                .defaultRequest(get("/").with(csrf()).with(user(name).authorities(new SimpleGrantedAuthority("PERM_SEE_EMPLOYEES")))).build();
+    }
+
+    private JsonNode call(MockMvc mvc, MockHttpServletRequestBuilder req, Object body, int expected) throws Exception {
+        if (body != null) req = req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
+        String s = mvc.perform(req).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+        return s.isEmpty() ? null : json.readTree(s);
+    }
+
+    private Map<String, Object> person(String name, Object... allocation) {
+        int n = ++seq;
+        Map<String, Object> b = new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", "perm" + n + "@example.test",
+                "phone", "+20124000" + (100 + n), "role", "Dev", "hireDate", clock.today().toString()));
+        for (int i = 0; i < allocation.length; i += 2) b.put((String) allocation[i], allocation[i + 1]);
+        return b;
+    }
+
+    @Test
+    void eachEmployeePermissionStandsAlone() throws Exception {
+        MockMvc admin = as("qa-perm-admin"), filler = as("qa-perm-filler"), adder = as("qa-perm-adder"), editor = as("qa-perm-editor");
+        LocalDate t = clock.today();
+        long projectId = call(admin, get("/api/projects"), null, 200).get(0).get("id").asLong();
+        JsonNode po = call(admin, post("/api/purchase-orders"), Map.of("poNumber", "PO-PERMS", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(11).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 4))), 201);
+        long line = po.get("lineItems").get(0).get("id").asLong();
+        long vacancy = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "lineItemId", line), 201).get("id").asLong();
+
+        // only "Fill vacant positions": can hire into the vacancy, not onto a free slot
+        call(filler, post("/api/employees"), person("Free Slot Refused", "lineItemId", line), 403);
+        JsonNode filled = call(filler, post("/api/employees"), person("Vacancy Filled", "vacancyId", vacancy), 201);
+        long pk = filled.get("id").asLong();
+        // ... and can't edit, resign or move anyone
+        Map<String, Object> edit = new HashMap<>(Map.of("fullName", "Vacancy Filled Renamed", "role", "Dev", "hireDate", t.toString()));
+        call(filler, put("/api/employees/" + pk), edit, 403);
+        call(filler, put("/api/employees/" + pk + "/last-working-day"), Map.of("lastWorkingDay", t.plusDays(30).toString(), "requireReplacement", false), 403);
+
+        // only "Add new candidates": a free slot yes, a vacancy no
+        long vacancy2 = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "lineItemId", line, "allowDuplicate", true), 201).get("id").asLong();
+        call(adder, post("/api/employees"), person("Vacancy Refused", "vacancyId", vacancy2), 403);
+        call(adder, post("/api/employees"), person("Added On Slot", "lineItemId", line, "additionalHeadcount", true), 201);
+
+        // only "Edit employee profiles": edits, but no onboarding and no resignations
+        call(editor, put("/api/employees/" + pk), edit, 200);
+        call(editor, post("/api/employees"), person("Editor Cannot Add", "lineItemId", line, "additionalHeadcount", true), 403);
+        call(editor, put("/api/employees/" + pk + "/last-working-day"), Map.of("lastWorkingDay", t.plusDays(30).toString(), "requireReplacement", false), 403);
+
+        // the catalog offers the five separately
+        List<String> keys = new ArrayList<>();
+        call(admin, get("/api/users/catalog"), null, 200).get("permissions").forEach(p -> keys.add(p.get("key").asText()));
+        assertThat(keys).contains("EMPLOYEES_ADD", "EMPLOYEES_FILL", "EMPLOYEES_EDIT", "EMPLOYEES_RESIGN", "EMPLOYEES_MOVE").doesNotContain("EMPLOYEES");
+    }
+}

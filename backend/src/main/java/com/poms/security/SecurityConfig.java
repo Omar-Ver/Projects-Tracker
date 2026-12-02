@@ -97,9 +97,9 @@ public class SecurityConfig {
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
-                    .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES_EDIT"))
                     // merging removes one of the two records
-                    .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES"))
+                    .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES_EDIT"))
                     .requestMatchers(HttpMethod.POST, "/api/purchase-orders/merge").access(allOf("DELETE", "POS"))
                     .requestMatchers(HttpMethod.POST, "/api/projects/merge").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").access(allOf("DELETE", "INVOICES"))
@@ -109,7 +109,12 @@ public class SecurityConfig {
                     // changes, by area
                     .requestMatchers("/api/projects/**").hasAuthority("PERM_PROJECTS")
                     .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**").hasAuthority("PERM_POS")
-                    .requestMatchers("/api/employees/**", "/api/resumes/**").hasAuthority("PERM_EMPLOYEES")
+                    // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
+                    .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
+                    .requestMatchers("/api/employees/*/last-working-day", "/api/employees/bulk/last-working-day", "/api/employees/renewals/**")
+                        .hasAuthority("PERM_EMPLOYEES_RESIGN")
+                    .requestMatchers("/api/employees/*/transfer").hasAuthority("PERM_EMPLOYEES_MOVE")
+                    .requestMatchers("/api/employees/**").hasAuthority("PERM_EMPLOYEES_EDIT")
                     .requestMatchers("/api/invoices/**").hasAuthority("PERM_INVOICES")
                     .requestMatchers("/api/**").denyAll()
                     .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").authenticated()

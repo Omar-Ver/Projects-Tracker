@@ -24,7 +24,7 @@ export default function Employees() {
         subtitle="Manage contract renewals, project assignments, and workforce status."
         actions={(can.employees || can.admin) && (
           <div className="flex flex-col items-stretch gap-2">
-            {can.employees && <Link to="/add" className="btn-primary justify-center"><UserPlus className="h-4 w-4" />Add candidate</Link>}
+            {(can.emp.add || can.emp.fill) && <Link to="/add" className="btn-primary justify-center"><UserPlus className="h-4 w-4" />Add candidate</Link>}
             {/* administrators only */}
             {can.admin && <button className="btn-secondary justify-center" onClick={() => setIncreaseOpen(true)}><TrendingUp className="h-4 w-4" />Annual increase</button>}
           </div>
@@ -175,7 +175,7 @@ function EmployeeTable() {
               <td className="px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={e.status} />
-                  {can.employees && e.status !== 'RESIGNED' && (
+                  {can.emp.move && e.status !== 'RESIGNED' && (
                     <button className="btn-secondary px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}
                       title={e.currentPoNumber ? 'Re-allocate to another PO from a chosen date' : 'Assign to a PO'} aria-label={`${e.currentPoNumber ? 'Re-allocate' : 'Assign'} ${e.fullName}`}>
                       <ArrowRightLeft className="h-3.5 w-3.5" /><span className="hidden 2xl:inline">{e.currentPoNumber ? 'Re-allocate' : 'Assign'}</span>
@@ -206,7 +206,7 @@ function EmployeeTable() {
               <div><dt className="text-slate-400">Unit price</dt><dd className="tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'}</dd></div>
               <div><dt className="text-slate-400">{e.lastWorkingDay ? 'LWD' : 'Hired'}</dt><dd>{fmtDate(e.lastWorkingDay || e.hireDate)}</dd></div>
             </dl>
-            {can.employees && e.status !== 'RESIGNED' && (
+            {can.emp.move && e.status !== 'RESIGNED' && (
               <button className="btn-secondary mt-3 px-2.5 py-1.5 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}>
                 <ArrowRightLeft className="h-3.5 w-3.5" />{e.currentPoNumber ? 'Re-allocate' : 'Assign PO'}
               </button>
@@ -311,11 +311,11 @@ function VacancyTable() {
                 </td>
                 <td className="px-4 py-3 text-sm">
                   <StatusBadge status={v.status} />
-                  {v.status === 'OPEN' && (can.employees || can.pos) && (
+                  {v.status === 'OPEN' && (can.emp.fill || can.pos) && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {v.poMissing
                         ? can.pos && <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
-                        : can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
+                        : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
                       {can.pos && <button onClick={() => cancel(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
                     </div>
                   )}

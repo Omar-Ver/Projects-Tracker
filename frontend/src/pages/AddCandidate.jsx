@@ -37,7 +37,7 @@ export default function AddCandidate() {
   const [serverErrors, setServerErrors] = useState({})
   const [checking, setChecking] = useState(false)
   const [options, setOptions] = useState([])
-  const [allocMode, setAllocMode] = useState(params.get('vacancy') ? 'vacancy' : 'line')
+  const [allocMode, setAllocMode] = useState(params.get('vacancy') || (!can.emp.add && can.emp.fill) ? 'vacancy' : 'line')
   const [project, setProject] = useState('')
   const [poNumber, setPoNumber] = useState('')
   const [showPoStart, setShowPoStart] = useState(false)
@@ -347,7 +347,7 @@ export default function AddCandidate() {
           <div className={`mt-6 rounded-xl border p-4 ${errorFor('allocation') ? 'border-rose-400 bg-rose-50/50 dark:bg-rose-500/5' : 'border-slate-200 dark:border-slate-800'}`}>
             <p className="flex items-center gap-2 text-sm font-semibold"><Briefcase className="h-4 w-4 text-indigo-500" />PO allocation <span className="text-rose-500">*</span></p>
             <div className="mt-3 flex gap-2">
-              {[['line', `Active PO line item (${lineOptions.length})`], ['vacancy', `Open vacant position (${vacancyOptions.length})`]].map(([k, l]) => (
+              {[['line', `Active PO line item (${lineOptions.length})`], can.emp.fill && ['vacancy', `Open vacant position (${vacancyOptions.length})`]].filter(Boolean).map(([k, l]) => (
                 <button type="button" key={k} onClick={() => { setAllocMode(k); setServerErrors((s) => ({ ...s, allocation: undefined })) }}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${allocMode === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{l}</button>
               ))}
@@ -415,8 +415,8 @@ export default function AddCandidate() {
             )}
             {occupied && (
               <ReplacementQuestion occ={occ} replaces={replaces} setReplaces={setReplaces} leaverLwd={leaverLwd} setLeaverLwd={setLeaverLwd}
-                hireDate={form.hireDate} canAdd={selected?.availableSlots > 0} error={errorFor('replacesEmployeeId') || errorFor('replacedLastWorkingDay') || errorFor('lineOccupied')}
-                useVacancy={(v) => { setAllocMode('vacancy'); setVacProject(''); setVacancyId(String(v)) }} />
+                hireDate={form.hireDate} canAdd={selected?.availableSlots > 0} mayAdd={can.emp.add} mayFill={can.emp.fill} error={errorFor('replacesEmployeeId') || errorFor('replacedLastWorkingDay') || errorFor('lineOccupied')}
+                useVacancy={can.emp.fill && ((v) => { setAllocMode('vacancy'); setVacProject(''); setVacancyId(String(v)) })} />
             )}
             {/* billing starts on the hire date; only open this when the PO start is later */}
             {showPoStart || poStartDate ? (
@@ -461,7 +461,7 @@ export default function AddCandidate() {
  * A replacement fills the leaver's vacancy (opened now if needed), so the position is never staffed twice. The new hire
  * may join before the leaver's last day: that overlap is allowed.
  */
-function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverLwd, hireDate, canAdd, error, useVacancy }) {
+function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverLwd, hireDate, canAdd, mayAdd, mayFill, error, useVacancy }) {
   const loose = occ.openVacancies.filter((v) => !v.vacatedByEmployeeId)   // opened by hand, not tied to a leaver
   const statusText = (p) => p.status === 'RESIGNING' ? `resigning, last day ${fmtDate(p.lastWorkingDay)}` : p.status === 'HIRED' ? 'working, no last day set' : p.status.toLowerCase()
   return (
@@ -473,21 +473,21 @@ function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverL
       </p>
       <div className="mt-2 space-y-1.5">
         {occ.people.map((p) => {
-          const done = !!p.replacedBy
+          const done = !!p.replacedBy || !mayFill   // replacing someone needs "Fill vacant positions"
           return (
             <label key={p.employeePk} className={`flex items-start gap-2 ${done ? 'opacity-60' : 'cursor-pointer'}`}>
               <input type="radio" name="replaces" className="mt-1" disabled={done} checked={replaces === String(p.employeePk)} onChange={() => setReplaces(String(p.employeePk))} />
               <span>Yes, replaces <b>{p.name}</b> <span className="font-mono text-xs">{p.employeeId}</span> ({statusText(p)})
-                {done && <span className="block text-xs">Already replaced by {p.replacedBy}.</span>}
+                {p.replacedBy ? <span className="block text-xs">Already replaced by {p.replacedBy}.</span> : !mayFill && <span className="block text-xs">Your role can't fill positions.</span>}
                 {!done && p.openVacancyId && <span className="block text-xs text-slate-600 dark:text-slate-400">Fills their open replacement vacancy #{p.openVacancyId}.</span>}
                 {!done && !p.openVacancyId && p.status === 'RESIGNING' && <span className="block text-xs text-slate-600 dark:text-slate-400">No replacement was planned; a replacement vacancy is opened and filled.</span>}
               </span>
             </label>
           )
         })}
-        <label className={`flex items-start gap-2 ${canAdd ? 'cursor-pointer' : 'opacity-60'}`}>
-          <input type="radio" name="replaces" className="mt-1" disabled={!canAdd} checked={replaces === 'extra'} onChange={() => setReplaces('extra')} />
-          <span>No, an <b>additional person</b> on this line{!canAdd && <span className="block text-xs">The line is full: raise its headcount first.</span>}</span>
+        <label className={`flex items-start gap-2 ${canAdd && mayAdd ? 'cursor-pointer' : 'opacity-60'}`}>
+          <input type="radio" name="replaces" className="mt-1" disabled={!canAdd || !mayAdd} checked={replaces === 'extra'} onChange={() => setReplaces('extra')} />
+          <span>No, an <b>additional person</b> on this line{!mayAdd ? <span className="block text-xs">Your role can't add new candidates, only fill positions.</span> : !canAdd && <span className="block text-xs">The line is full: raise its headcount first.</span>}</span>
         </label>
       </div>
       {replaces && replaces !== 'extra' && (() => {
@@ -507,7 +507,7 @@ function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverL
           </div>
         )
       })()}
-      {loose.length > 0 && (
+      {loose.length > 0 && useVacancy && (
         <p className="mt-3 text-xs text-slate-700 dark:text-slate-300">Open position{loose.length === 1 ? '' : 's'} on this line:{' '}
           {loose.map((v, i) => <span key={v.id}>{i > 0 && ', '}<button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => useVacancy(v.id)}>fill #{v.id} ({v.role})</button></span>)}
           {' '}instead of taking another slot.</p>

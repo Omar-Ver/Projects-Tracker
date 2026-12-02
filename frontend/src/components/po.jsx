@@ -225,7 +225,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         </button>
                       )}
                     </div>
-                    {(li.users?.length > 0 || li.vacancies.length > 0 || can.employees) && (
+                    {(li.users?.length > 0 || li.vacancies.length > 0 || can.emp.edit) && (
                       <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                         onClick={() => toggleLine(li.lineItemId)} aria-expanded={openLines.has(li.lineItemId)}>
                         {openLines.has(li.lineItemId) ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -237,7 +237,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                 {openLines.has(li.lineItemId) && (
                   <tr className="bg-slate-50/70 dark:bg-slate-800/30">
                     <td colSpan={5} className="px-4 pb-3 pt-1">
-                      <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.employees} onChanged={onChanged} />
+                      <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.emp.edit} onChanged={onChanged} />
                     </td>
                   </tr>
                 )}

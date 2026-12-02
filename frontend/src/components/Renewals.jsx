@@ -208,7 +208,7 @@ export default function Renewals() {
             </>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {can.employees && <>
+            {can.emp.resign && <>
               <button onClick={() => bulk('renew')} className={`${toolBtn} hover:border-emerald-400/30 hover:bg-emerald-400/10 hover:text-emerald-700 dark:hover:text-emerald-200`}>
                 <RefreshCw size={14} />Renew{chosen.length ? ` (${chosen.length})` : ''}
               </button>
@@ -228,7 +228,7 @@ export default function Renewals() {
           <div className="flex flex-wrap items-center gap-2 border-b border-amber-400/15 bg-amber-400/[.06] px-4 py-2.5 text-xs text-amber-700 dark:text-amber-200">
             <AlertTriangle size={14} className="shrink-0" />
             <span className="min-w-0 flex-1">{data.withoutDate} active {data.withoutDate === 1 ? 'person has' : 'people have'} no contract end date, so they can't appear here. Set it on the profile, or from the hire date: one year from joining, renewed yearly (joined 1 Feb 2025 → ends 31 Jan 2026). Dates already set are kept.</span>
-            {can.employees && <button className={`${toolBtn} hover:border-amber-400/30`} disabled={filling} onClick={fillDates}>{filling ? 'Setting…' : 'Set from hire dates'}</button>}
+            {can.emp.resign && <button className={`${toolBtn} hover:border-amber-400/30`} disabled={filling} onClick={fillDates}>{filling ? 'Setting…' : 'Set from hire dates'}</button>}
           </div>
         )}
 
@@ -255,7 +255,7 @@ export default function Renewals() {
                     <EndNote r={r} isPo={isPo} />
                   </td>
                   <td className="px-3 py-4"><StatusBadge daysLeft={r.daysLeft} /></td>
-                  <td className="px-4 py-4"><RowActions show={can.employees} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} /></td>
+                  <td className="px-4 py-4"><RowActions show={can.emp.resign} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} /></td>
                 </tr>
               ))}
               {data && shown.length === 0 && <tr><td colSpan="7" className="px-4 py-12 text-center text-[13px] text-slate-500">{rows.length ? 'No employees match the current filters.' : late ? 'Nothing overdue from earlier months.' : `No ${isPo ? 'POs' : 'contracts'} end in ${monthLabel(shownMonth)}.`}</td></tr>}
@@ -283,7 +283,7 @@ export default function Renewals() {
                     <div>{isPo ? 'PO ends' : 'Contract ends'} <span className="font-mono text-slate-700 dark:text-slate-300">{monoDate(r.dueDate)}</span></div>
                     <EndNote r={r} isPo={isPo} />
                   </div>
-                  <RowActions show={can.employees} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} />
+                  <RowActions show={can.emp.resign} onRenew={() => setDialog({ kind: 'renew', rows: [r] })} onEnd={() => setDialog({ kind: 'end', rows: [r] })} />
                 </div>
               </div>
             </div>

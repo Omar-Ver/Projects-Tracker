@@ -76,7 +76,7 @@ const AuthCtx = createContext(null)
 const SIGNED_OUT = { loading: false, user: null, permissions: null }
 
 /**
- * Who is signed in and what they may do: `can.projects`, `can.pos`, `can.employees`, `can.invoices`, `can.audit`, `can.admin`, `can.del.<area>`.
+ * Who is signed in and what they may do: `can.projects`, `can.pos`, `can.employees` (any of `can.emp.add|fill|edit|resign|move`), `can.invoices`, `can.audit`, `can.admin`, `can.del.<area>`.
  * The server enforces the same rules; the UI only hides what the user can't use.
  */
 export function AuthProvider({ children }) {
@@ -119,8 +119,10 @@ export function AuthProvider({ children }) {
   const can = useMemo(() => {
     const p = new Set(state.permissions || [])
     const has = (k) => p.has(k)
+    // employee changes are five separate permissions; `employees` = any of them
+    const emp = { add: has('EMPLOYEES_ADD'), fill: has('EMPLOYEES_FILL'), edit: has('EMPLOYEES_EDIT'), resign: has('EMPLOYEES_RESIGN'), move: has('EMPLOYEES_MOVE') }
     return {
-      projects: has('PROJECTS'), pos: has('POS'), employees: has('EMPLOYEES'), invoices: has('INVOICES'),
+      emp, projects: has('PROJECTS'), pos: has('POS'), employees: Object.values(emp).some(Boolean), invoices: has('INVOICES'),
       delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields
       see: Object.fromEntries([
@@ -131,7 +133,7 @@ export function AuthProvider({ children }) {
       // deleting needs "Delete Records" plus the permission for that area
       del: {
         projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('POS'),
-        employees: has('DELETE') && has('EMPLOYEES'), invoices: has('DELETE') && has('INVOICES'),
+        employees: has('DELETE') && has('EMPLOYEES_EDIT'), invoices: has('DELETE') && has('INVOICES'),
       },
     }
   }, [state.permissions])

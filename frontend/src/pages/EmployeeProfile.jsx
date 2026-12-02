@@ -122,10 +122,10 @@ export default function EmployeeProfile() {
         </div>
         {(can.employees || can.del.employees) && (
           <div className="flex flex-wrap gap-2">
-            {can.employees && (!resigned || can.admin) &&
+            {can.emp.edit && (!resigned || can.admin) &&
               <button className="btn-secondary" onClick={() => setEditOpen(true)} title={resigned ? 'Administrators can correct a resigned profile' : undefined}>
                 <Pencil className="h-4 w-4" />{resigned ? 'Edit (admin)' : 'Edit'}</button>}
-            {can.employees && !resigned &&
+            {can.emp.move && !resigned &&
               <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />{cur ? 'Re-allocate PO' : 'Assign to PO'}</button>}
             {can.del.employees && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleteOpen(true)} title="Delete this record permanently"><Trash2 className="h-4 w-4" />Delete</button>}
           </div>
@@ -141,7 +141,7 @@ export default function EmployeeProfile() {
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <IdCard className="h-5 w-5 shrink-0" />
           <p className="min-w-0 flex-1">Joined on <b>{fmtDate(emp.hireDate)}</b> with a temporary Employee ID (<span className="font-mono">{emp.employeeId}</span>). Replace it with the HR code they were given.</p>
-          {can.employees && <div className="flex gap-2">
+          {can.emp.edit && <div className="flex gap-2">
             <button className="btn-primary" onClick={() => { setFocusId(true); setEditOpen(true) }}>Set Employee ID</button>
             <button className="btn-secondary" onClick={keepId} title="This ID is the real one">Keep this ID</button>
           </div>}
@@ -186,7 +186,7 @@ export default function EmployeeProfile() {
           <section className="card overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 p-5 pb-3">
               <h2 className="flex flex-1 items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />PO history log</h2>
-              {can.employees && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setPastOpen(true)} title="Record PO work that wasn't entered at the time"><Plus className="h-3.5 w-3.5" />Add past PO</button>}
+              {can.emp.edit && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setPastOpen(true)} title="Record PO work that wasn't entered at the time"><Plus className="h-3.5 w-3.5" />Add past PO</button>}
             </div>
             {emp.poHistory.length ? (
               <div className="overflow-x-auto">
@@ -275,7 +275,7 @@ export default function EmployeeProfile() {
             )}
           </section>
 
-          {!resigned && can.employees && (
+          {!resigned && can.emp.resign && (
             <section className="card p-5">
               <h2 className="mb-1 flex items-center gap-2 font-semibold"><LogOut className="h-4 w-4 text-amber-500" />Resignation</h2>
               <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">

@@ -161,6 +161,14 @@ public class EmployeeService {
         // Someone entered with a resignation date that has already passed is history: they take no slot now, so the
         // free-slot, "replacing someone?" and closed-PO checks do not apply to them.
         boolean pastLeaver = req.extra() != null && req.extra().resignedOn() != null && !req.extra().resignedOn().isAfter(clock.today());
+        // Filling a vacancy (directly, or as a leaver's replacement) and adding someone on a free slot are separate permissions.
+        boolean filling = req.vacancyId() != null || req.replacesEmployeeId() != null;
+        if (filling && !com.poms.security.Access.can(Permission.EMPLOYEES_FILL))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not fill vacant positions.",
+                    Map.of("allocation", "Your role can't fill vacant positions or hire replacements. Ask an administrator for \"Fill vacant positions\"."));
+        if (!filling && !com.poms.security.Access.can(Permission.EMPLOYEES_ADD))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not add new candidates.",
+                    Map.of("allocation", "Your role can only fill open vacant positions. Ask an administrator for \"Add new candidates\"."));
         // Mandatory PO allocation: a free line item slot or an open vacancy.
         PoLineItem lineItem;
         VacantPosition vacancy = null;

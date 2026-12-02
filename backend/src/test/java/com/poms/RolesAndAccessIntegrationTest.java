@@ -91,7 +91,7 @@ class RolesAndAccessIntegrationTest {
 
         // a role that opens Employees only, can edit them, and hides salaries and contact details
         JsonNode recruiter = call(admin, post("/api/roles"), Map.of("name", "Recruiter", "description", "Candidates only",
-                "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES")), 201);
+                "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES_EDIT")), 201);
         long rid = recruiter.get("id").asLong();
         call(admin, post("/api/roles"), Map.of("name", "recruiter", "permissions", List.of()), 409);   // names are unique
 
@@ -102,9 +102,9 @@ class RolesAndAccessIntegrationTest {
         long ritaId = created.get("user").get("id").asLong();
 
         // editing the role updates its users at once (granting and revoking); a role in use can't be deleted
-        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES", "SEE_CONTACTS")), 200);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES_EDIT", "SEE_CONTACTS")), 200);
         assertThat(userNamed("rita.recruiter").get("permissions").toString()).contains("SEE_CONTACTS");
-        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES")), 200);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES_EDIT")), 200);
         assertThat(userNamed("rita.recruiter").get("permissions").toString()).doesNotContain("SEE_CONTACTS");
         call(admin, delete("/api/roles/" + rid), null, 422);
         // Rita signs in for real: every request uses her role's permissions from the database
@@ -152,14 +152,14 @@ class RolesAndAccessIntegrationTest {
             assertThat(after.get("positionBudget").decimalValue()).isEqualByComparingTo(full.get("positionBudget").decimalValue());
 
         // give the role the salary field: Rita sees salaries on her next request
-        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES", "SEE_SALARY")), 200);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES_EDIT", "SEE_SALARY")), 200);
         JsonNode withSalary = call(recruiterUser, get("/api/employees/" + pk), null, 200);
         assertThat(withSalary.get("monthlySalary").isNull()).isFalse();
         assertThat(withSalary.get("email").isNull()).isTrue();
         // each field is separate: salary alone shows no position budget, no salary increases
         if (!full.get("positionBudget").isNull()) assertThat(withSalary.get("positionBudget").isNull()).isTrue();
         call(recruiterUser, get("/api/employees/" + pk + "/salary-changes"), null, 403);
-        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES", "SEE_POSITION_BUDGET", "SEE_SALARY_INCREASES")), 200);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Recruiter", "permissions", List.of("SEE_EMPLOYEES", "EMPLOYEES_EDIT", "SEE_POSITION_BUDGET", "SEE_SALARY_INCREASES")), 200);
         JsonNode withBudget = call(recruiterUser, get("/api/employees/" + pk), null, 200);
         assertThat(withBudget.get("monthlySalary").isNull()).isTrue();
         if (!full.get("positionBudget").isNull()) assertThat(withBudget.get("positionBudget").isNull()).isFalse();

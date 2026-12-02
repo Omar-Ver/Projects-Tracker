@@ -25,8 +25,8 @@ export function BulkBar({ selected, onClear, onDone }) {
         <div className="sticky top-[76px] z-20 flex flex-wrap items-center gap-1 border-b border-indigo-200 bg-indigo-50 px-4 py-2 dark:border-indigo-500/30 dark:bg-indigo-500/10">
           <span className="mr-2 text-sm font-semibold text-indigo-900 dark:text-indigo-200">{selected.length} selected</span>
           <button className={btn} onClick={exportXlsx}><Download className="h-3.5 w-3.5" />Export to Excel</button>
-          {can.employees && <>
-            <button className={btn} onClick={() => setDialog('edit')}><Pencil className="h-3.5 w-3.5" />Edit fields</button>
+          {can.emp.edit && <button className={btn} onClick={() => setDialog('edit')}><Pencil className="h-3.5 w-3.5" />Edit fields</button>}
+          {can.emp.resign && <>
             <button className={btn} onClick={() => setDialog('renew')}><RefreshCcw className="h-3.5 w-3.5" />Renew contracts</button>
             <button className={btn} onClick={() => setDialog('lwd')}><LogOut className="h-3.5 w-3.5" />Set last working day</button>
           </>}

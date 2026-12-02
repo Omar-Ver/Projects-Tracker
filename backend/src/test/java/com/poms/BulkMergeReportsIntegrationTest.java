@@ -47,7 +47,7 @@ class BulkMergeReportsIntegrationTest {
     @BeforeEach
     void setUp() {
         account("qa-bulk-admin", EnumSet.allOf(Permission.class));
-        account("qa-bulk-editor", EnumSet.of(Permission.EMPLOYEES, Permission.POS, Permission.SEE_EMPLOYEES, Permission.SEE_REPORTS));
+        account("qa-bulk-editor", EnumSet.of(Permission.EMPLOYEES_ADD, Permission.EMPLOYEES_FILL, Permission.EMPLOYEES_EDIT, Permission.EMPLOYEES_RESIGN, Permission.EMPLOYEES_MOVE, Permission.POS, Permission.SEE_EMPLOYEES, Permission.SEE_REPORTS));
         account("qa-bulk-noreports", EnumSet.of(Permission.SEE_EMPLOYEES));
         admin = as("qa-bulk-admin");
     }

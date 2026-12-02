@@ -12,7 +12,7 @@ import static com.poms.domain.Permission.*;
 public enum UserRole {
     ADMIN("Administrator", EnumSet.allOf(Permission.class)),
     FINANCE("Finance & Billing Manager", EnumSet.of(POS, INVOICES, AUDIT)),
-    PMO("Delivery & PMO Lead", EnumSet.of(PROJECTS, POS, EMPLOYEES)),
+    PMO("Delivery & PMO Lead", EnumSet.of(PROJECTS, POS, EMPLOYEES_ADD, EMPLOYEES_FILL, EMPLOYEES_EDIT, EMPLOYEES_RESIGN, EMPLOYEES_MOVE)),
     AUDITOR("Compliance Auditor", EnumSet.of(AUDIT)),
     VIEWER("Viewer (read-only)", EnumSet.noneOf(Permission.class)),
     CUSTOM("Custom", EnumSet.noneOf(Permission.class));

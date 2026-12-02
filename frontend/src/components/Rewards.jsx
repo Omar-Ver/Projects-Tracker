@@ -32,7 +32,7 @@ export function RewardsSection({ emp }) {
     <section className="card p-5">
       <div className="mb-3 flex items-center gap-2">
         <h2 className="flex flex-1 items-center gap-2 font-semibold"><Gift className="h-4 w-4 text-emerald-500" />One-time rewards</h2>
-        {can.employees && emp.status !== 'RESIGNED' && (
+        {can.emp.edit && emp.status !== 'RESIGNED' && (
           <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" />Add reward</button>
         )}
       </div>

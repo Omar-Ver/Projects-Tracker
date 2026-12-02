@@ -129,7 +129,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                       </p>
                       <p className="mt-1 text-xs text-slate-500">Joined {fmtDate(n.hireDate)} · {n.role}{n.projectName ? ` · ${n.projectName}` : ''}{n.poNumber ? ` · PO ${n.poNumber}` : ''}</p>
                     </div>
-                    {can.employees && <div className="flex shrink-0 gap-2">
+                    {can.emp.edit && <div className="flex shrink-0 gap-2">
                       <Link to={`/employees/${n.employeePk}?setId=1`} onClick={onClose} className="btn-primary px-3 py-1.5 text-xs">Set Employee ID</Link>
                       <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busy} onClick={() => keepId(n)}>Keep this ID</button>
                     </div>}
@@ -189,7 +189,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap gap-2">
-                      {i.kind === 'EMPLOYEE' && can.employees && <>
+                      {i.kind === 'EMPLOYEE' && can.emp.resign && <>
                         <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setMoving(i)}><ArrowRightLeft className="h-3.5 w-3.5" />Re-allocate</button>
                         <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => { setLwdFor(key(i)); setLwd(i.reason === 'PO_CLOSED' ? new Date().toISOString().slice(0, 10) : i.poEndDate) }}>
                           <LogOut className="h-3.5 w-3.5" />Set last working day

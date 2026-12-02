@@ -43,7 +43,7 @@ export default function CommandPalette({ open, onClose, groups }) {
     const pages = groups.flatMap((g) => g.items.map((n) => ({ key: 'p' + n.to, section: 'Pages', icon: n.icon, label: n.label, hint: g.label, run: () => navigate(n.to) })))
       .filter((i) => match(i.label, i.hint))
     const actions = [
-      can.employees && { key: 'a-add', icon: UserPlus, label: 'Add candidate', run: () => navigate('/add') },
+      (can.emp.add || can.emp.fill) && { key: 'a-add', icon: UserPlus, label: 'Add candidate', run: () => navigate('/add') },
       { key: 'a-ren', icon: CalendarClock, label: 'Upcoming renewals', hint: 'Employees', run: () => navigate('/employees?tab=renewals') },
       { key: 'a-vac', icon: Briefcase, label: 'Vacant positions', hint: 'Employees', run: () => navigate('/employees?tab=vacancies') },
       can.admin && date?.simulationAllowed && { key: 'a-job', icon: Play, label: 'Run simulation job', run: async () => {

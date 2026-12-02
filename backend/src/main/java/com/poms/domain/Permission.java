@@ -16,7 +16,11 @@ public enum Permission {
     // ---- what they may change
     PROJECTS(Kind.CHANGE, "Projects", "Create and edit projects"),
     POS(Kind.CHANGE, "POs & Vacancies", "Create and edit purchase orders, line items and vacancies"),
-    EMPLOYEES(Kind.CHANGE, "Employees", "Onboard candidates, edit profiles, set last working days, transfers"),
+    EMPLOYEES_ADD(Kind.CHANGE, "Add new candidates", "Onboard someone on a free PO line slot (and record people who already left)"),
+    EMPLOYEES_FILL(Kind.CHANGE, "Fill vacant positions", "Onboard someone into an open vacancy, or as the replacement for a leaver"),
+    EMPLOYEES_EDIT(Kind.CHANGE, "Edit employee profiles", "Edit details and HR fields, bulk edit, add past PO work, rewards"),
+    EMPLOYEES_RESIGN(Kind.CHANGE, "Resignations & renewals", "Set or change last working days, renew or end contracts"),
+    EMPLOYEES_MOVE(Kind.CHANGE, "Re-allocate employees", "Assign or move someone to another PO line"),
     INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
     DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
     AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),

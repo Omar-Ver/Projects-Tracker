@@ -204,7 +204,7 @@ function Shell() {
           <Route path="/purchase-orders" element={only(can.see.pos, <PurchaseOrders />)} />
           <Route path="/employees" element={only(can.see.employees, <Employees />)} />
           <Route path="/employees/:id" element={only(can.see.employees, <EmployeeProfile />)} />
-          <Route path="/add" element={can.employees && can.see.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
+          <Route path="/add" element={(can.emp.add || can.emp.fill) && can.see.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
           <Route path="/invoices" element={only(can.see.invoices, <Invoices />)} />
           <Route path="/rewards" element={only(can.see.rewards, <Rewards />)} />
           <Route path="/spocs" element={only(can.see.spoc, <Spocs />)} />

@@ -249,7 +249,7 @@ export function OpenPositionsList({ rows, onAssign, compact }) {
           </div>
           {v.poMissing
             ? can.pos && <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => onAssign(v)}><Link2 className="h-3.5 w-3.5" />Assign PO</button>
-            : can.employees && <Link to={`/add?vacancy=${v.id}`} className="btn-secondary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Hire</Link>}
+            : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-secondary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Hire</Link>}
         </li>
       ))}
     </ul>
