@@ -177,12 +177,12 @@ function Shell() {
       {open && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       {/* Utility strip */}
-      <header className="sticky top-0 z-30 flex min-h-[68px] flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/85 px-4 py-3 backdrop-blur-xl dark:border-white/[.08] dark:bg-[#080f1d]/85 print:hidden sm:px-6">
+      <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-[#080f1d]/85 print:hidden sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <button onClick={() => setOpen(true)} className="mr-1 rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
+          <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
           <SystemDateBar />
         </div>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K"
             className="hidden h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-600 transition hover:border-cyan-300/30 hover:text-slate-800 dark:border-white/[.09] dark:bg-white/[.035] dark:hover:text-slate-200 xl:flex">
             <Search size={16} /> Search anything <kbd className="ml-3 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 dark:border-white/10 dark:bg-black/20 dark:text-slate-400">{IS_MAC ? '⌘ K' : 'Ctrl K'}</kbd>

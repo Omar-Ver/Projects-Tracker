@@ -61,10 +61,12 @@ function Summary({ c }) {
       <p className="text-sm text-slate-600 dark:text-slate-400">{c.project} · {fmtDate(c.startDate)} → {fmtDate(c.endDate)} · {c.status.toLowerCase()} · as of {fmtDate(c.asOf)}</p>
 
       {/* headline */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2 sm:gap-3 lg:grid-cols-5">
         <Tile label="PO value" value={money(c.value, cur)} />
         <Tile label="Consumed to date" value={money(c.consumed, cur)} sub={`${c.pctUsed}% of the value`} />
-        <Tile label="Remaining now" value={money(c.remaining, cur)} danger={Number(c.remaining) < 0} />
+        {c.status === 'CLOSED'
+          ? <Tile label="Unused (PO closed)" value={money(c.remaining, cur)} sub="not counted as remaining" />
+          : <Tile label="Remaining now" value={money(c.remaining, cur)} danger={Number(c.remaining) < 0} />}
         <Tile label="Projected at PO end" value={money(c.projectedTotal, cur)} sub={`${Number(c.projectedLeft) >= 0 ? 'leaves' : 'over by'} ${money(Math.abs(Number(c.projectedLeft)), cur)}`} danger={Number(c.projectedLeft) < 0} />
         <Tile label="Monthly cost now" value={money(c.monthlyRunRate, cur)} sub={c.runsOutOn ? `budget runs out ${fmtDate(c.runsOutOn)}` : 'people on it today'} danger={!!c.runsOutOn} />
       </div>
@@ -115,8 +117,8 @@ function Summary({ c }) {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+      <div className="space-y-4">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 p-4 dark:border-slate-800">
           <p className="mb-2 text-sm font-semibold">By line</p>
           <table className="min-w-full text-sm">
             <thead><tr><th className="th">Line</th><th className="th text-right">Value</th><th className="th text-right">Consumed</th><th className="th text-right">Left now</th><th className="th">Used</th></tr></thead>
@@ -134,20 +136,34 @@ function Summary({ c }) {
           </table>
         </div>
         <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-          <p className="mb-2 text-sm font-semibold">By person</p>
-          <div className="max-h-72 overflow-auto">
-            <table className="min-w-full text-sm">
-              <thead><tr><th className="th">Person</th><th className="th">On it</th><th className="th text-right">Consumed</th><th className="th text-right">Still planned</th></tr></thead>
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-sm font-semibold">By person <span className="font-normal text-slate-500">({c.people.length})</span></p>
+            {c.people.length > 0 && <p className="text-xs text-slate-500">Consumed {plainAmount(c.people.reduce((s, p) => s + Number(p.consumed), 0))} · still planned {plainAmount(c.people.reduce((s, p) => s + Number(p.planned), 0))}</p>}
+          </div>
+          <div className="max-h-96 overflow-auto">
+            <table className="w-full min-w-[40rem] table-fixed text-sm">
+              <colgroup><col /><col className="w-20" /><col className="w-52" /><col className="w-32" /><col className="w-32" /></colgroup>
+              <thead className="sticky top-0 z-[1] bg-white dark:bg-[#0f1b30]"><tr>
+                <th className="th">Person</th><th className="th">Line</th><th className="th">On the PO</th><th className="th text-right">Consumed</th><th className="th text-right">Still planned</th>
+              </tr></thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {c.people.map((p, i) => (
-                  <tr key={`${p.employeePk}-${i}`}>
-                    <td className="px-4 py-1.5"><b>{p.name}</b> <span className="font-mono text-xs text-slate-500">{p.employeeId} · L{p.lineNumber}</span></td>
-                    <td className="whitespace-nowrap px-4 py-1.5 text-xs text-slate-500">{fmtDate(p.from)} → {p.current ? 'now' : fmtDate(p.to)}</td>
-                    <td className="px-4 py-1.5 text-right tabular-nums">{plainAmount(p.consumed)}</td>
-                    <td className="px-4 py-1.5 text-right tabular-nums">{Number(p.planned) ? plainAmount(p.planned) : '—'}</td>
+                  <tr key={`${p.employeePk}-${i}`} className="align-top">
+                    <td className="px-4 py-2">
+                      <p className="truncate font-semibold" title={p.name}>{p.name}</p>
+                      <p className="font-mono text-xs text-slate-500">{p.employeeId}</p>
+                    </td>
+                    <td className="px-4 py-2 tabular-nums">{p.lineNumber}</td>
+                    <td className="px-4 py-2 text-xs text-slate-600 dark:text-slate-400">
+                      <span className="whitespace-nowrap">{fmtDate(p.from)}</span> → <span className="whitespace-nowrap">{p.current
+                        ? <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">now</span>
+                        : fmtDate(p.to)}</span>
+                    </td>
+                    <td className="px-4 py-2 text-right tabular-nums">{plainAmount(p.consumed)}</td>
+                    <td className="px-4 py-2 text-right tabular-nums">{Number(p.planned) ? plainAmount(p.planned) : '—'}</td>
                   </tr>
                 ))}
-                {!c.people.length && <tr><td colSpan={4} className="px-4 py-4 text-center text-slate-500">Nobody has worked on this PO yet.</td></tr>}
+                {!c.people.length && <tr><td colSpan={5} className="px-4 py-4 text-center text-slate-500">Nobody has worked on this PO yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -160,9 +176,9 @@ function Summary({ c }) {
 
 function Tile({ label, value, sub, danger }) {
   return (
-    <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+    <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
       <p className="text-xs text-slate-500">{label}</p>
-      <p className={`mt-0.5 text-lg font-bold tabular-nums ${danger ? 'text-rose-600' : ''}`}>{value}</p>
+      <p className={`mt-0.5 text-sm font-bold tabular-nums sm:text-lg ${danger ? 'text-rose-600' : ''}`}>{value}</p>
       {sub && <p className={`text-xs ${danger ? 'text-rose-600' : 'text-slate-500'}`}>{sub}</p>}
     </div>
   )
@@ -196,11 +212,12 @@ function BurnUp({ months, value, cur }) {
   const [tip, setTip] = useState(null)
   useEffect(() => {
     if (!ref.current) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(300, Math.floor(e.contentRect.width))))
+    const ro = new ResizeObserver(([e]) => setW(Math.max(220, Math.floor(e.contentRect.width))))
     ro.observe(ref.current)
     return () => ro.disconnect()
   }, [])
-  const H = 260, P = { t: 14, r: 64, b: 30, l: 60 }
+  const narrow = w < 420
+  const H = narrow ? 220 : 260, P = { t: 14, r: narrow ? 52 : 64, b: 30, l: narrow ? 44 : 60 }
   const pts = useMemo(() => {
     let cons = 0
     return months.map((m) => { cons += Number(m.consumed); return { m: m.month, actual: m.past ? cons : null, total: Number(m.cumulative) } })

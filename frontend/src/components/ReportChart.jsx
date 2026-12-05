@@ -1,21 +1,30 @@
 // Report charts in plain SVG: columns, lines (over time) and ranked share bars (instead of a pie: bars on one
 // baseline compare more exactly). One y-axis only, at most three series, thin marks with 4px rounded data-ends,
 // hairline grid, legend for two or more series, hover / keyboard tooltips. The table under the chart has every value.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)']
-const H = 300, PAD = { top: 16, right: 16, bottom: 44, left: 64 }
+/** Plot size: shorter, with a narrower axis margin, on a phone so the bars get the room. */
+const frame = (width) => width < 480
+  ? { H: 230, PAD: { top: 12, right: 8, bottom: 40, left: 44 } }
+  : { H: 300, PAD: { top: 16, right: 16, bottom: 44, left: 64 } }
 
+/**
+ * The chart's width, kept in step with its box. A callback ref, so the box is measured whenever it appears (the
+ * first render may be the "nothing to chart" message, and a one-time effect would then never measure: the chart
+ * stayed 640px wide and pushed phone screens sideways).
+ */
 function useWidth() {
-  const ref = useRef(null)
+  const [node, setNode] = useState(null)
   const [w, setW] = useState(640)
   useEffect(() => {
-    if (!ref.current) return
-    const ro = new ResizeObserver(([e]) => setW(Math.max(280, Math.floor(e.contentRect.width))))
-    ro.observe(ref.current)
+    if (!node) return
+    setW(Math.max(220, Math.floor(node.getBoundingClientRect().width)) || 640)
+    const ro = new ResizeObserver(([e]) => setW(Math.max(220, Math.floor(e.contentRect.width))))
+    ro.observe(node)
     return () => ro.disconnect()
-  }, [])
-  return [ref, w]
+  }, [node])
+  return [setNode, w]
 }
 
 /** 0-based "nice" ticks covering [min, max]. */
@@ -67,6 +76,7 @@ export default function ReportChart({ kind, categories, series, format, shortFor
 }
 
 function Plot({ kind, width, categories, series, format, shortFormat, tip, setTip, title }) {
+  const { H, PAD } = frame(width)
   const innerW = width - PAD.left - PAD.right, innerH = H - PAD.top - PAD.bottom
   const all = series.flatMap((s) => s.values.map((v) => Number(v) || 0))
   const t = ticks(Math.min(0, ...all), Math.max(0, ...all))
@@ -77,6 +87,7 @@ function Plot({ kind, width, categories, series, format, shortFormat, tip, setTi
   const y0 = y(0)
   // x labels: as many as fit
   const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(innerW / 64))))
+  const maxChars = Math.max(5, Math.floor((band * every) / 6.6))   // an 11px label is ~6.6px a character
   const barW = Math.max(2, Math.min(24, (band * 0.72 - 2 * (series.length - 1)) / series.length))
   const groupW = barW * series.length + 2 * (series.length - 1)
 
@@ -99,7 +110,7 @@ function Plot({ kind, width, categories, series, format, shortFormat, tip, setTi
         {/* labels counted back from the last one, so the spacing stays even and the latest point is always named */}
         {categories.map((c, i) => (n - 1 - i) % every === 0 && (
           <text key={i} x={cx(i)} y={H - PAD.bottom + 18} textAnchor="middle" fontSize="11" fill="var(--viz-muted)">
-            <title>{c}</title>{String(c).length > 12 ? `${String(c).slice(0, 11)}…` : c}
+            <title>{c}</title>{String(c).length > maxChars ? `${String(c).slice(0, maxChars - 1)}…` : c}
           </text>
         ))}
         {kind === 'columns' && categories.map((c, i) => (
@@ -157,10 +168,11 @@ function ShareBars({ categories, s, format }) {
   return (
     <ul className="space-y-2" aria-label={`${s.label}: share of the total`}>
       {rows.slice(0, 25).map((r) => (
-        <li key={r.c} className="grid grid-cols-[minmax(6rem,12rem)_1fr_auto] items-center gap-3 text-xs" tabIndex={0}
+        // phones: name and value on one line, the bar under them; wider: name, bar, value side by side
+        <li key={r.c} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-xs sm:grid-cols-[minmax(6rem,12rem)_1fr_auto]" tabIndex={0}
           title={`${r.c}: ${format(r.v)} (${((r.v / total) * 100).toFixed(1)}%)`}>
           <span className="truncate" style={{ color: 'var(--viz-ink-2)' }}>{r.c}</span>
-          <svg height="14" width="100%" aria-hidden="true" preserveAspectRatio="none">
+          <svg height="14" width="100%" aria-hidden="true" preserveAspectRatio="none" className="order-last col-span-2 sm:order-none sm:col-span-1">
             <rect x="0" y="1" height="12" rx="4" width={`${Math.max(0.5, (r.v / max) * 100)}%`} fill="var(--series-1)" />
           </svg>
           <span className="whitespace-nowrap tabular-nums"><b style={{ color: 'var(--viz-ink)' }}>{format(r.v)}</b>

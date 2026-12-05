@@ -72,7 +72,7 @@ export default function PastWorkModal({ employee, line, onClose, onSaved }) {
             <Field label="PO number" required>
               <select className="input" value={poId} onChange={(e) => { setPoId(e.target.value); setLineId('') }}>
                 <option value="">Choose a PO…</option>
-                {pos.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}{p.status !== 'ACTIVE' ? ' (closed)' : ''}</option>)}
+                {pos.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}{p.status !== 'ACTIVE' ? ` (${p.status.toLowerCase()})` : ''}</option>)}
               </select>
             </Field>
             <Field label="PO line" required error={errors.lineItemId}>

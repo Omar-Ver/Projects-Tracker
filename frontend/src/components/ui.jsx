@@ -12,14 +12,15 @@ const STATUS = {
   FILLED: 'bg-emerald-100 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/30',
   CANCELLED: 'bg-rose-100 text-rose-700 ring-rose-600/20 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-500/30',
   ACTIVE: 'bg-emerald-100 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/30',
+  ENDED: 'bg-orange-100 text-orange-800 ring-orange-600/20 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30',
   CLOSED: 'bg-slate-200 text-slate-700 ring-slate-500/20 dark:bg-slate-700/40 dark:text-slate-300 dark:ring-slate-500/30',
   VACANT: 'bg-sky-100 text-sky-700 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-400 dark:ring-sky-500/30',
 }
 
-export function StatusBadge({ status, className = '' }) {
+export function StatusBadge({ status, className = '', title }) {
   const label = STATUS_LABEL[status] || (status ? status.charAt(0) + status.slice(1).toLowerCase() : '—')
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS[status] || STATUS.CLOSED} ${className}`}>
+    <span title={title} className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS[status] || STATUS.CLOSED} ${className}`}>
       {label}
     </span>
   )
@@ -81,6 +82,21 @@ export function Field({ label, error, hint, children, required, className = '' }
   )
 }
 
+/**
+ * Phones and tablets: while a pop-up is open the page behind it stays still, so a swipe scrolls the pop-up's list
+ * and not the (long) page under it. Counted, so a pop-up opened from another one doesn't unlock the page early.
+ * Wider screens keep their scrollbar (hiding it would make the page jump sideways).
+ */
+let scrollLocks = 0
+export function useScrollLock(on) {
+  useEffect(() => {
+    if (!on || !window.matchMedia('(max-width: 1023px)').matches) return
+    const root = document.documentElement
+    if (scrollLocks++ === 0) { root.style.overflow = 'hidden'; document.body.style.overflow = 'hidden' }
+    return () => { if (--scrollLocks === 0) { root.style.overflow = ''; document.body.style.overflow = '' } }
+  }, [on])
+}
+
 export function Modal({ open, onClose, title, children, footer, width = 'max-w-lg' }) {
   useEffect(() => {
     if (!open) return
@@ -88,18 +104,21 @@ export function Modal({ open, onClose, title, children, footer, width = 'max-w-l
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
+  useScrollLock(open)
   if (!open) return null
   // rendered at the end of <body> so a blurred or transformed parent (e.g. the top bar) can't displace it
+  // phones: a sheet from the bottom, full width; title and buttons stay put while the content scrolls
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 print:hidden">
+    <div className="fixed inset-0 z-50 flex items-end justify-center print:hidden sm:items-center sm:p-4">
       <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={onClose} />
-      <div className={`card relative z-10 w-full ${width} max-h-[90vh] overflow-y-auto`} role="dialog" aria-modal="true">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <button onClick={onClose} className="btn-ghost -mr-2 p-1.5" aria-label="Close"><X className="h-4 w-4" /></button>
+      <div className={`card relative z-10 flex w-full ${width} max-h-[92dvh] flex-col overflow-hidden rounded-b-none sm:max-h-[90vh] sm:rounded-b-2xl`} role="dialog" aria-modal="true">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-5 sm:py-4">
+          <h2 className="min-w-0 break-words text-base font-semibold">{title}</h2>
+          <button onClick={onClose} className="btn-ghost -mr-2 shrink-0 p-1.5" aria-label="Close"><X className="h-4 w-4" /></button>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">{footer}</div>}
+        {/* overflow-x-hidden: a stray wide row can never turn the whole sheet into a sideways-dragging page */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 py-4 sm:px-5">{children}</div>
+        {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-200 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] dark:border-slate-800 sm:px-5 sm:pb-3">{footer}</div>}
       </div>
     </div>,
     document.body,

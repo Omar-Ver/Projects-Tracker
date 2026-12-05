@@ -93,7 +93,7 @@ public class ActionService {
                 List<String> people = new ArrayList<>();
                 for (PoAssignment a : as) {
                     Employee e = a.getEmployee();
-                    LocalDate from = ProRata.max(a.getStartDate(), po.getStartDate());
+                    LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
                     LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
                     billed = billed.add(ProRata.amountBetween(a.getMonthlyRate(), from, ProRata.minOpen(to, thisMonth.atEndOfMonth())));
                     BigDecimal n = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(from, next.atDay(1)), ProRata.minOpen(to, next.atEndOfMonth()));

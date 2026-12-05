@@ -46,5 +46,14 @@ public final class DashboardDtos {
                           long rewards, BigDecimal rewardAmount) {}
 
     public record DashboardResponse(LocalDate systemDate, boolean filtered, Totals totals,
-                                    List<ProjectRow> projects, List<PoRow> purchaseOrders, Revenue revenue) {}
+                                    List<ProjectRow> projects, List<PoRow> purchaseOrders, Revenue revenue, Facets facets) {}
+
+    /** One choice in a filter drop-down and how many POs it leaves. */
+    public record FacetValue(String value, long pos) {}
+
+    /**
+     * What each filter drop-down can still offer: the values found on the lines that match all the <i>other</i> filters,
+     * so picking a SPOC narrows the PO numbers, projects and statuses (and the other way round).
+     */
+    public record Facets(List<FacetValue> poNumbers, List<FacetValue> projects, List<FacetValue> spocs, List<FacetValue> statuses) {}
 }

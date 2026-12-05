@@ -55,6 +55,26 @@ public final class ProRata {
         return sum;
     }
 
+    /**
+     * First day a person on a PO line is billed on that PO.
+     * <ul>
+     *   <li>Normally the later of their start on the line and the PO start.</li>
+     *   <li>Lead-in: someone who started in the calendar month just before the PO starts (e.g. joined 6 Oct, PO from
+     *       1 Nov) is billed on this PO from their start, since no other PO covers those days.</li>
+     *   <li>Earlier starts (months before the PO) were covered by older POs, so billing on this PO begins at its start.</li>
+     * </ul>
+     */
+    public static LocalDate billingStart(LocalDate assignmentStart, LocalDate poStart) {
+        if (assignmentStart == null) return poStart;
+        if (poStart == null || !assignmentStart.isBefore(poStart)) return assignmentStart;
+        return assignmentStart.isBefore(earliestBillable(poStart)) ? poStart : assignmentStart;
+    }
+
+    /** Earliest day work can be billed on a PO: the first day of the month before it starts (the lead-in month). */
+    public static LocalDate earliestBillable(LocalDate poStart) {
+        return YearMonth.from(poStart).minusMonths(1).atDay(1);
+    }
+
     public static LocalDate max(LocalDate a, LocalDate b) { return a == null ? b : (b == null ? a : (a.isAfter(b) ? a : b)); }
 
     /** min where null means "open-ended" (i.e. +infinity). */

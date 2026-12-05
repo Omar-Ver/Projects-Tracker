@@ -67,4 +67,20 @@ class ProRataTest {
         BigDecimal v = ProRata.amountBetween(new BigDecimal("3000"), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 4, 15));
         assertThat(v).isEqualByComparingTo("10500.00"); // Jan 3000 + Feb 3000 + Mar 3000 + Apr 1500
     }
+
+    @Test
+    void billingStartCoversTheLeadInMonthOnly() {
+        LocalDate poStart = LocalDate.of(2025, 11, 1);
+        // joined 6 Oct, PO from 1 Nov: October is billed on this PO
+        assertThat(ProRata.billingStart(LocalDate.of(2025, 10, 6), poStart)).isEqualTo(LocalDate.of(2025, 10, 6));
+        assertThat(ProRata.billingStart(LocalDate.of(2025, 10, 1), poStart)).isEqualTo(LocalDate.of(2025, 10, 1));
+        // started months earlier (an older PO covered that time): billed from the PO start
+        assertThat(ProRata.billingStart(LocalDate.of(2025, 9, 30), poStart)).isEqualTo(poStart);
+        assertThat(ProRata.billingStart(LocalDate.of(2025, 1, 13), LocalDate.of(2026, 4, 1))).isEqualTo(LocalDate.of(2026, 4, 1));
+        // mid-month PO: the days before it in the same month and the month before are billed too
+        assertThat(ProRata.billingStart(LocalDate.of(2025, 10, 7), LocalDate.of(2025, 11, 15))).isEqualTo(LocalDate.of(2025, 10, 7));
+        // starting on or after the PO start: unchanged
+        assertThat(ProRata.billingStart(LocalDate.of(2025, 11, 20), poStart)).isEqualTo(LocalDate.of(2025, 11, 20));
+        assertThat(ProRata.earliestBillable(poStart)).isEqualTo(LocalDate.of(2025, 10, 1));
+    }
 }

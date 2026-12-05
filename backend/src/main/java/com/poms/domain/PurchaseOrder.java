@@ -50,6 +50,14 @@ public class PurchaseOrder {
         return lineItems.stream().map(PoLineItem::getAllocatedAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
+    /**
+     * The status people see: an active PO whose end date has passed shows as ENDED (worked out from the date, never
+     * stored, so extending the end date makes it active again). Closed POs stay CLOSED.
+     */
+    public String displayStatus(LocalDate today) {
+        return status == PoStatus.ACTIVE && today != null && endDate != null && endDate.isBefore(today) ? "ENDED" : status.name();
+    }
+
     public Long getId() { return id; }
     public String getPoNumber() { return poNumber; }
     public void setPoNumber(String poNumber) { this.poNumber = poNumber; }

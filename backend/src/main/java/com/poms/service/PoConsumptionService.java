@@ -54,12 +54,18 @@ public class PoConsumptionService {
         PurchaseOrder po = orders.findById(poId).orElseThrow(() -> ApiException.notFound("Purchase order " + poId + " not found."));
         LocalDate today = clock.today();
         LocalDate start = po.getStartDate(), end = po.getEndDate();
+        Set<Long> lineIds = new HashSet<>();
+        po.getLineItems().forEach(li -> lineIds.add(li.getId()));
+        // the months start earlier when someone is billed for a lead-in month before the PO starts
         YearMonth first = YearMonth.from(start), last = YearMonth.from(end);
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (!lineIds.contains(a.getLineItem().getId())) continue;
+            YearMonth f = YearMonth.from(ProRata.billingStart(a.getStartDate(), start));
+            if (f.isBefore(first)) first = f;
+        }
         Map<YearMonth, BigDecimal[]> m = new LinkedHashMap<>();   // [consumed, planned, rewards, invoiced]
         Map<YearMonth, Integer> heads = new HashMap<>();
         for (YearMonth y = first; !y.isAfter(last); y = y.plusMonths(1)) m.put(y, zeros());
-        Set<Long> lineIds = new HashSet<>();
-        po.getLineItems().forEach(li -> lineIds.add(li.getId()));
         Map<Long, BigDecimal[]> perLine = new HashMap<>();          // [consumed, planned]
         Map<Long, Integer> peoplePerLine = new HashMap<>();
         List<PersonRow> people = new ArrayList<>();
@@ -67,7 +73,7 @@ public class PoConsumptionService {
         for (PoAssignment a : assignments.findAllWithDetails()) {
             if (!lineIds.contains(a.getLineItem().getId())) continue;
             Employee e = a.getEmployee();
-            LocalDate from = ProRata.max(a.getStartDate(), start);
+            LocalDate from = ProRata.billingStart(a.getStartDate(), start);
             LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), end);
             if (to.isBefore(from)) continue;
             BigDecimal used = BigDecimal.ZERO, ahead = BigDecimal.ZERO;
@@ -170,7 +176,7 @@ public class PoConsumptionService {
                 : pctUsed > pctTime + 10 ? "AHEAD" : pctUsed < pctTime - 20 ? "UNDER_USED" : "ON_TRACK";
         int monthsTotal = m.size();
         int monthsElapsed = (int) m.keySet().stream().filter(y -> !y.isAfter(YearMonth.from(today))).count();
-        return new Consumption(po.getId(), po.getPoNumber(), po.getProject().getName(), po.getStatus().name(), po.getCurrency(),
+        return new Consumption(po.getId(), po.getPoNumber(), po.getProject().getName(), po.displayStatus(today), po.getCurrency(),
                 start, end, today, money(value), money(consumed), money(planned), money(projected), money(value.subtract(projected)),
                 money(remaining), pctUsed, pctTime, money(runRate), runsOut, seesInvoices ? money(invoicedTotal) : null,
                 monthsTotal, monthsElapsed, verdict, months, lines, people);

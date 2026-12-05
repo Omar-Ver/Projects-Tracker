@@ -184,3 +184,15 @@
   --viz-surface: #0e1a2e; --viz-grid: rgba(255, 255, 255, 0.08); --viz-axis: rgba(255, 255, 255, 0.18); --viz-muted: #9a9993;
   --viz-ink: #f0efec; --viz-ink-2: #c3c2b7;
 }
+
+/* Phones. Outside the layers on purpose, so a small-text utility on a field can't undo it.
+   Form fields under 16px make an iPhone zoom the page in on every tap and leave it zoomed: the page then looks
+   broken and anything opened afterwards (the notifications sheet, a pop-up) is cut off at the sides. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (max-width: 639px) {
+  .input, select, textarea,
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']) { font-size: 16px; }
+}
+/* a sideways strip that scrolls on its own (chips, quick buttons) without a scrollbar eating its height */
+.scroll-strip { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.scroll-strip::-webkit-scrollbar { display: none; }

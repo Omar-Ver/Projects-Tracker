@@ -292,8 +292,10 @@ public class EmployeeService {
         if (to.isBefore(from)) throw ApiException.rule("The period ends before it starts.", Map.of("endDate", "Pick an end date on or after the start."));
         if (!to.isBefore(clock.today()))
             throw ApiException.rule("Not a past period.", Map.of("endDate", "This is for work that has ended (before today). For current work use Assign / Re-allocate PO."));
-        if (from.isBefore(po.getStartDate()) || to.isAfter(po.getEndDate()))
-            throw ApiException.rule("Outside the PO period.", Map.of("startDate", where + " runs " + po.getStartDate() + " to " + po.getEndDate() + "."));
+        // the month before the PO starts counts too (someone who joined just before the PO was issued)
+        if (from.isBefore(ProRata.earliestBillable(po.getStartDate())) || to.isAfter(po.getEndDate()))
+            throw ApiException.rule("Outside the PO period.", Map.of("startDate", where + " runs " + po.getStartDate() + " to " + po.getEndDate()
+                    + " (work from " + ProRata.earliestBillable(po.getStartDate()) + ", the month before it starts, can be billed on it too)."));
         if (e.getLastWorkingDay() != null && from.isAfter(e.getLastWorkingDay()))
             throw ApiException.rule("After the last working day.", Map.of("startDate", e.getEmployeeId() + "'s last working day is " + e.getLastWorkingDay() + "."));
         // Overlaps are allowed (several people can share a line over the same time, and history may cross other PO

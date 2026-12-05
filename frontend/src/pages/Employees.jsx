@@ -103,10 +103,10 @@ function EmployeeTable() {
         <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
         </select>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
               {s === 'WAITING_TO_JOIN' ? 'Waiting to join' : s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
             </button>
           ))}
@@ -281,8 +281,8 @@ function VacancyTable() {
         </div>
       </div>
       {rows && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">{shown.length} of {rows.length} vacancies</p>}
-      <div>
-        <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[44rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
           <colgroup>
             <col className="w-[30%] md:w-[26%]" /><col className="w-[28%] md:w-[24%]" /><col className="w-[20%] md:w-[16%]" /><col className="hidden md:table-column md:w-[18%]" /><col className="w-[22%] md:w-[16%]" />
           </colgroup>

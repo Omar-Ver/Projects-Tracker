@@ -38,6 +38,27 @@ public final class PoDtos {
             @Size(max = 150) String spocName,
             @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail) {}
 
+    /** One line read from a PO file, for updating an existing PO. Empty fields keep the PO's current value. */
+    public record FileLine(
+            @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
+            String description,
+            @PositiveOrZero BigDecimal monthlyRate,
+            @DecimalMin(value = "0", inclusive = false, message = "Headcount must be more than 0") BigDecimal headcount) {}
+
+    /**
+     * Update an existing PO from a file: header fields that are empty keep their value, lines are matched by line
+     * number (changed ones are updated, unknown ones added). Lines that aren't in the file stay as they are.
+     */
+    public record PoFileUpdateRequest(
+            LocalDate startDate, LocalDate endDate,
+            @Size(min = 3, max = 3) String currency,
+            @Size(max = 150) String spocName,
+            @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail,
+            /* only the lines to add or change (may be empty when only the header changes) */
+            List<@Valid FileLine> lines,
+            /* a changed rate also applies to the people on the line now (whole period); otherwise only the line changes */
+            boolean applyRateToCurrent) {}
+
     /** Edit a PO header. Line items are edited individually. */
     public record PurchaseOrderUpdateRequest(
             @NotBlank(message = "PO number is required") @Size(max = 50) String poNumber,

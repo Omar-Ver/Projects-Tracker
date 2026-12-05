@@ -129,9 +129,9 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                       </p>
                       <p className="mt-1 text-xs text-slate-500">Joined {fmtDate(n.hireDate)} · {n.role}{n.projectName ? ` · ${n.projectName}` : ''}{n.poNumber ? ` · PO ${n.poNumber}` : ''}</p>
                     </div>
-                    {can.emp.edit && <div className="flex shrink-0 gap-2">
-                      <Link to={`/employees/${n.employeePk}?setId=1`} onClick={onClose} className="btn-primary px-3 py-1.5 text-xs">Set Employee ID</Link>
-                      <button className="btn-secondary px-3 py-1.5 text-xs" disabled={busy} onClick={() => keepId(n)}>Keep this ID</button>
+                    {can.emp.edit && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:shrink-0">
+                      <Link to={`/employees/${n.employeePk}?setId=1`} onClick={onClose} className="btn-primary flex-1 whitespace-nowrap px-3 py-1.5 text-xs sm:flex-none">Set Employee ID</Link>
+                      <button className="btn-secondary flex-1 whitespace-nowrap px-3 py-1.5 text-xs sm:flex-none" disabled={busy} onClick={() => keepId(n)}>Keep this ID</button>
                     </div>}
                   </li>
                 ))}
@@ -188,10 +188,11 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                         {i.lastWorkingDay && <> · LWD {fmtDate(i.lastWorkingDay)}</>}
                       </p>
                     </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
+                    {/* phones: the buttons get a row of their own and wrap, instead of running past the sheet's edge */}
+                    <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:shrink-0">
                       {i.kind === 'EMPLOYEE' && can.emp.resign && <>
-                        <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setMoving(i)}><ArrowRightLeft className="h-3.5 w-3.5" />Re-allocate</button>
-                        <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => { setLwdFor(key(i)); setLwd(i.reason === 'PO_CLOSED' ? new Date().toISOString().slice(0, 10) : i.poEndDate) }}>
+                        <button className="btn-primary flex-1 whitespace-nowrap px-2.5 py-1.5 text-xs sm:flex-none" onClick={() => setMoving(i)}><ArrowRightLeft className="h-3.5 w-3.5" />Re-allocate</button>
+                        <button className="btn-secondary flex-1 whitespace-nowrap px-2.5 py-1.5 text-xs sm:flex-none" onClick={() => { setLwdFor(key(i)); setLwd(i.reason === 'PO_CLOSED' ? new Date().toISOString().slice(0, 10) : i.poEndDate) }}>
                           <LogOut className="h-3.5 w-3.5" />Set last working day
                         </button>
                       </>}
@@ -206,7 +207,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                   {lwdFor === key(i) && (
                     <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 text-sm dark:bg-slate-800/50">
                       <span>Last working day</span>
-                      <input type="date" className="input h-8 w-auto" value={lwd} onChange={(e) => setLwd(e.target.value)} />
+                      <input type="date" className="input h-9 w-auto min-w-0 max-w-full" value={lwd} onChange={(e) => setLwd(e.target.value)} />
                       <button className="btn-primary px-2.5 py-1.5 text-xs" disabled={!lwd || busy} onClick={() => setLastDay(i)}>Save</button>
                       <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setLwdFor(null)}>Cancel</button>
                       <span className="text-xs text-slate-500">No replacement is requested; a past date resigns them right away.</span>

@@ -34,11 +34,13 @@ public class InvoiceService {
     private final AuditService audit;
     private final RewardService rewards;
     private final PurchaseOrderRepository orders;
+    private final ClockService clock;
 
     public InvoiceService(PoAssignmentRepository assignments, InvoiceRepository invoices, ProjectRepository projects,
                           SettingsService settings, AuditService audit, RewardService rewards,
-                          PurchaseOrderRepository orders) {
+                          PurchaseOrderRepository orders, ClockService clock) {
         this.orders = orders;
+        this.clock = clock;
         this.assignments = assignments; this.invoices = invoices; this.projects = projects;
         this.settings = settings; this.audit = audit; this.rewards = rewards;
     }
@@ -63,7 +65,7 @@ public class InvoiceService {
             if (req.projectId() != null && !a.effectiveProject().getId().equals(req.projectId())) continue;
 
             Employee e = a.getEmployee();
-            LocalDate from = ProRata.max(a.getStartDate(), po.getStartDate());
+            LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
             LocalDate lwdOrEnd = ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay());
             LocalDate to = ProRata.minOpen(lwdOrEnd, po.getEndDate());
             ProRata.Window w = ProRata.window(ym, from, to);
@@ -74,6 +76,7 @@ public class InvoiceService {
             boolean ends = w.to().isBefore(monthEnd);
             boolean resignationEnd = ends && e.getLastWorkingDay() != null && e.getLastWorkingDay().equals(w.to());
             String note = note(starts, ends, resignationEnd, a, e);
+            if (w.from().isBefore(po.getStartDate())) note = join(note, "Before PO start (PO from " + po.getStartDate() + ")");
             rows.add(new Row(li.getId(), new InvoiceLineDto(po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
                     li.getDescription(), e.getEmployeeId(), e.getFullName(), w.from(), w.to(), w.activeDays(), w.totalDays(),
                     a.getMonthlyRate(), amount, !w.fullMonth(), note, po.getCurrency()), starts, resignationEnd));
@@ -159,7 +162,7 @@ public class InvoiceService {
             if ("NOT_INVOICED".equals(state)) none++;
             if ("PARTLY".equals(state)) partly++;
             out.add(new PoBillingState(po == null ? null : po.getId(), en.getKey(), po == null ? null : po.getProject().getId(),
-                    po == null ? null : po.getProject().getName(), po == null ? null : po.getStatus().name(), po == null ? null : po.getCurrency(),
+                    po == null ? null : po.getProject().getName(), po == null ? null : po.displayStatus(clock.today()), po == null ? null : po.getCurrency(),
                     people.getOrDefault(en.getKey(), Set.of()).size(), en.getValue().setScale(2, java.math.RoundingMode.HALF_UP),
                     done.setScale(2, java.math.RoundingMode.HALF_UP), state));
         }

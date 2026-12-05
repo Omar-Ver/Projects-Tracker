@@ -25,12 +25,14 @@ public class PurchaseOrderService {
     private final AuditService audit;
     private final EmployeeRewardRepository rewards;
     private final SpocProfileRepository spocProfiles;
+    private final ClockService clock;
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
                                 InvoiceRepository invoices, SettingsService settings, AuditService audit,
-                                EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles) {
+                                EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles, ClockService clock) {
         this.rewards = rewards;
+        this.clock = clock;
         this.spocProfiles = spocProfiles;
         this.projects = projects; this.orders = orders; this.lineItems = lineItems;
         this.assignments = assignments; this.vacancies = vacancies;
@@ -212,6 +214,49 @@ public class PurchaseOrderService {
     }
 
     /**
+     * Updates an existing PO from a file in one go (all or nothing): the header (period, currency, SPOC) where the file
+     * has a value, then each file line by line number: an existing line gets the file's rate / headcount / description,
+     * a new line number is added. Lines missing from the file are left unchanged.
+     */
+    @Transactional
+    public PurchaseOrderDto updateFromFile(Long id, PoFileUpdateRequest req) {
+        PurchaseOrder po = find(id);
+        List<FileLine> fileLines = req.lines() == null ? List.of() : req.lines();
+        Set<String> seen = new HashSet<>();
+        for (FileLine l : fileLines)
+            if (!seen.add(l.lineNumber().trim().toUpperCase(Locale.ROOT)))
+                throw ApiException.conflict("Duplicate line number.", Map.of("lines", "Line " + l.lineNumber() + " appears twice in the file."));
+        String spocName = Normalizer.isBlank(req.spocName()) ? po.getSpocName() : req.spocName();
+        String spocEmail = Normalizer.isBlank(req.spocEmail()) ? (Normalizer.isBlank(req.spocName()) ? po.getSpocEmail() : null) : req.spocEmail();
+        updateOrder(id, new PurchaseOrderUpdateRequest(po.getPoNumber(), po.getProject().getId(),
+                req.startDate() != null ? req.startDate() : po.getStartDate(), req.endDate() != null ? req.endDate() : po.getEndDate(),
+                Normalizer.isBlank(req.currency()) ? po.getCurrency() : req.currency(), spocName, spocEmail));
+        int updated = 0, added = 0;
+        for (FileLine l : fileLines) {
+            String no = l.lineNumber().trim();
+            PoLineItem li = po.getLineItems().stream().filter(x -> x.getLineNumber().equalsIgnoreCase(no)).findFirst().orElse(null);
+            if (li != null) {
+                String desc = Normalizer.isBlank(l.description()) ? li.getDescription() : l.description().trim();
+                BigDecimal rate = l.monthlyRate() != null ? l.monthlyRate() : li.getMonthlyRate();
+                BigDecimal hc = l.headcount() != null ? l.headcount() : li.getHeadcount();
+                boolean same = desc.equals(li.getDescription()) && rate.compareTo(li.getMonthlyRate()) == 0 && hc.compareTo(li.getHeadcount()) == 0;
+                if (same) continue;
+                updateLineItem(id, li.getId(), new LineItemUpdateRequest(li.getLineNumber(), desc, rate, hc, null,
+                        req.applyRateToCurrent() && rate.compareTo(li.getMonthlyRate()) != 0, null, li.getPositionBudget()));
+                updated++;
+            } else {
+                if (Normalizer.isBlank(l.description()) || l.monthlyRate() == null || l.headcount() == null)
+                    throw ApiException.rule("Line " + no + " is new, so it needs a description, a rate and a headcount.",
+                            Map.of("lines", "Line " + no + ": fill in the description, rate and headcount."));
+                addLineItem(id, new LineItemRequest(no, l.description().trim(), l.monthlyRate(), l.headcount(), null, null));
+                added++;
+            }
+        }
+        audit.record("PO_UPDATED_FROM_FILE", "PurchaseOrder", id, po.getPoNumber(), updated + " line(s) updated, " + added + " added");
+        return toDto(find(id), slotUsage());
+    }
+
+    /**
      * Deletes a PO created by mistake. Refused once anyone has ever been assigned to it or it has been
      * invoiced: such a PO is part of the audit trail and should be closed instead.
      */
@@ -240,10 +285,8 @@ public class PurchaseOrderService {
         String number = req.lineNumber().trim();
         if (po.getLineItems().stream().anyMatch(l -> !l.getId().equals(lineId) && l.getLineNumber().equalsIgnoreCase(number)))
             throw ApiException.conflict("Duplicate line number.", Map.of("lineNumber", "Line " + number + " already exists on this PO."));
-        SlotUsage u = slotUsage().getOrDefault(lineId, new SlotUsage(0, 0, 0));
-        if (slots(req.headcount()) < u.occupied())
-            throw ApiException.rule("Headcount too low.", Map.of("headcount",
-                    u.occupied() + " slot(s) are taken (employees and open vacancies), so headcount can't go below that."));
+        // headcount is the PO's commercial quantity: it may be set below the people/vacancies on the line
+        // (the line then simply has no free slot for new hires)
         List<String> changes = new ArrayList<>();
         boolean rateChanged = li.getMonthlyRate().compareTo(req.monthlyRate()) != 0;
         if (rateChanged) changes.add("rate " + li.getMonthlyRate() + " → " + req.monthlyRate());
@@ -631,7 +674,7 @@ public class PurchaseOrderService {
                 for (PoLineItem li : po.getLineItems())
                     all.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
                             li.getDescription(), li.getMonthlyRate(), available(li, usage), null, null, po.getCurrency(), budgetIfSeen(li.getPositionBudget()),
-                            li.getDescription() + (po.getStatus() == PoStatus.ACTIVE ? "" : " (PO closed)")));
+                            li.getDescription() + switch (po.displayStatus(clock.today())) { case "ACTIVE" -> ""; case "ENDED" -> " (PO ended)"; default -> " (PO closed)"; }));
             return all;
         }
         Map<Long, SlotUsage> usage = slotUsage();
@@ -721,7 +764,7 @@ public class PurchaseOrderService {
         return toDto(po, usage, sharedProjects());
     }
 
-    private static PurchaseOrderDto toDto(PurchaseOrder po, Map<Long, SlotUsage> usage, Map<Long, Map<Long, String>> shared) {
+    private PurchaseOrderDto toDto(PurchaseOrder po, Map<Long, SlotUsage> usage, Map<Long, Map<Long, String>> shared) {
         Map<Long, String> sh = shared.getOrDefault(po.getId(), Map.of());
         List<LineItemDto> lines = po.getLineItems().stream().map(li -> {
             SlotUsage u = usage.getOrDefault(li.getId(), new SlotUsage(0, 0, 0));
@@ -729,7 +772,7 @@ public class PurchaseOrderService {
                     li.getAllocatedAmount(), u.active(), u.openVacancies(), available(li, usage), budgetIfSeen(li.getPositionBudget()));
         }).toList();
         return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
-                po.getStartDate(), po.getEndDate(), po.getCurrency(), po.getStatus().name(), po.getTotalValue(), lines,
+                po.getStartDate(), po.getEndDate(), po.getCurrency(), po.displayStatus(clock.today()), po.getTotalValue(), lines,
                 new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()), po.getSpocName(), po.getSpocEmail());
     }
 }

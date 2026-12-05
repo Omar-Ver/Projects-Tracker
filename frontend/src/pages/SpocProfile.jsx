@@ -135,7 +135,7 @@ export default function SpocProfile() {
           <div className="flex flex-col gap-3 border-b border-slate-100 p-4 dark:border-slate-800 sm:flex-row sm:items-center">
             <h2 className="flex flex-1 items-center gap-2 font-semibold"><FileText className="h-4 w-4 text-indigo-500" />Assigned POs <span className="font-normal text-slate-400">({mine.length})</span></h2>
             <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800" role="tablist">
-              {[['ALL', 'All'], ['ACTIVE', 'Active'], ['CLOSED', 'Closed']].map(([k, l]) => (
+              {[['ALL', 'All'], ['ACTIVE', 'Active'], ['ENDED', 'Ended'], ['CLOSED', 'Closed']].map(([k, l]) => (
                 <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                   className={`rounded-md px-2.5 py-1 font-semibold ${tab === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}>{l}</button>
               ))}

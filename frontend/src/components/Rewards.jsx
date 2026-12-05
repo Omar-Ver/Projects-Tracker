@@ -115,7 +115,7 @@ export function RewardModal({ emp, onClose, onSaved }) {
             <Field label="PO number" required>
               <select className="input" value={f.poId} onChange={set('poId')}>
                 <option value="">Select the PO…</option>
-                {pos.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}{p.status === 'CLOSED' ? ' (closed)' : ''}</option>)}
+                {pos.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}{p.status !== 'ACTIVE' ? ` (${p.status.toLowerCase()})` : ''}</option>)}
               </select>
             </Field>
             <Field label="Line item" required error={errors.lineItemId} hint={po ? 'The PO line the reward is billed against' : 'Choose the PO first'}>

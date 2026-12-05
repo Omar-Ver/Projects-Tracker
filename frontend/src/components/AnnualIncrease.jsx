@@ -100,8 +100,8 @@ function ImportTab({ onDone }) {
               <button key={k} onClick={() => setShow(k)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${show === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{label}</button>
             ))}
           </div>
-          <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
-            <table className="w-full table-fixed text-sm">
+          <div className="max-h-80 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full min-w-[34rem] table-fixed text-sm sm:min-w-0">
               <colgroup><col className="w-[34%]" /><col className="w-[18%]" /><col className="w-[12%]" /><col className="w-[18%]" /><col className="w-[18%]" /></colgroup>
               <thead className="sticky top-0 bg-white dark:bg-slate-900"><tr>
                 <th className="th whitespace-normal">Employee</th><th className="th whitespace-normal text-right">Salary {future ? 'on that date' : 'now'}</th>

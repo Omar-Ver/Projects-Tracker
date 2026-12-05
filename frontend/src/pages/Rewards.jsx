@@ -53,7 +53,7 @@ export default function Rewards() {
           <select className="input lg:w-44" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
             <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
           </select>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {[['', 'All'], ['pending', 'Not invoiced'], ['invoiced', 'Invoiced']].map(([k, label]) => (
               <button key={k || 'all'} onClick={() => setState(k)}
                 className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${state === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>{label}</button>
@@ -66,7 +66,8 @@ export default function Rewards() {
             {totals.map(([c, v]) => <span key={c}>Total <b className="tabular-nums text-slate-700 dark:text-slate-200">{money(v, c)}</b></span>)}
           </p>
         )}
-        <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[42rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
           <colgroup><col className="w-[28%]" /><col className="w-[16%]" /><col className="w-[22%]" /><col className="w-[16%]" /><col className="w-[18%]" /></colgroup>
           <thead><tr>
             <th className="th whitespace-normal">Employee</th>
@@ -98,6 +99,7 @@ export default function Rewards() {
             ))}
           </tbody>
         </table>
+        </div>
         {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
         {rows && shown.length === 0 && (
           <Empty icon={Gift} title={rows.length ? 'No matching rewards' : 'No rewards yet'}>

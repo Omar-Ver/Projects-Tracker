@@ -196,7 +196,7 @@ class BulkMergeReportsIntegrationTest {
         assertThat(limited.get("rows").get(0).has("salary")).isFalse();
         List<String> datasets = new ArrayList<>();
         call(editor, get("/api/reports/options"), null, 200).get("datasets").forEach(x -> datasets.add(x.get("key").asText()));
-        assertThat(datasets).containsExactly("workforce", "employees", "pos");
+        assertThat(datasets).containsExactly("projects", "workforce", "employees", "pos");
         call(editor, post("/api/reports/run"), Map.of("dataset", "billing"), 422);
         call(as("qa-bulk-noreports"), post("/api/reports/run"), Map.of("dataset", "workforce"), 403);
     }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
@@ -51,17 +51,14 @@ function Generator({ onIssued }) {
       .finally(() => setLoading(false))
   }, [period, projectId, poNumber, version]) // eslint-disable-line
 
-  // POs with billable time this month that aren't (fully) invoiced yet: a pop-up once per month, then a banner
+  // POs with billable time this month that aren't (fully) invoiced yet: a banner whose Review button opens the list
   const [billing, setBilling] = useState(null)
   const [gapsOpen, setGapsOpen] = useState(false)
-  const shownFor = useRef(null)
   useEffect(() => {
     if (!period) return
     let cancel = false
     api.get('/api/invoices/billing-state' + qs({ year, month })).then((s) => {
-      if (cancel) return
-      setBilling(s)
-      if (s.notInvoiced + s.partly > 0 && shownFor.current !== period) { shownFor.current = period; setGapsOpen(true) }
+      if (!cancel) setBilling(s)
     }).catch(() => setBilling(null))
     return () => { cancel = true }
   }, [period, version]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -245,7 +242,8 @@ function Issued({ viewing, setViewing }) {
   return (
     <div className="card overflow-hidden">
       {confirmDialog}
-      <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
+      <div className="overflow-x-auto">
+      <table className="w-full min-w-[34rem] table-fixed divide-y divide-slate-200 sm:min-w-0 dark:divide-slate-800">
         <colgroup><col className="w-[30%]" /><col className="w-[28%]" /><col className="w-[20%]" /><col className="w-[22%]" /></colgroup>
         <thead><tr>
           <th className="th whitespace-normal">Invoice</th><th className="th whitespace-normal">Scope</th>
@@ -274,6 +272,7 @@ function Issued({ viewing, setViewing }) {
           ))}
         </tbody>
       </table>
+      </div>
       {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
       {rows && rows.length === 0 && <Empty icon={FileText} title="No invoices issued yet">Generate a month and click “Issue” to store an immutable invoice.</Empty>}
     </div>
@@ -287,7 +286,7 @@ function InvoiceDocument({ p, title, issuedAt }) {
   const oneCur = p.currency && p.currency !== 'MIXED'
   const amt = (v, c) => (oneCur && c === p.currency ? plainAmount(v) : money(v, c))
   return (
-    <div className="card p-6 print:border-0 print:p-0">
+    <div className="card p-4 sm:p-6 print:border-0 print:p-0">
       {/* Company letterhead (Settings → Company) */}
       <div className="mb-5 flex items-start gap-3 border-b-4 border-indigo-500 pb-4">
         {settings?.logoDataUrl && <img src={settings.logoDataUrl} alt="" className="h-12 w-12 object-contain" />}
@@ -306,7 +305,7 @@ function InvoiceDocument({ p, title, issuedAt }) {
         <div className="text-left sm:text-right">
           <p className="text-sm text-slate-500">{p.projectName || 'All projects'}{p.poNumber ? ` · ${p.poNumber}` : ''}</p>
           <p className="text-xs uppercase tracking-wide text-slate-500">Amount due</p>
-          <p className="text-3xl font-bold tabular-nums">{money(p.total, p.currency)}</p>
+          <p className="break-words text-2xl font-bold tabular-nums sm:text-3xl">{money(p.total, p.currency)}</p>
         </div>
       </div>
 
@@ -314,29 +313,31 @@ function InvoiceDocument({ p, title, issuedAt }) {
         <Empty icon={FileText} title="Nothing billable">No employees were active on the selected POs during this month.</Empty>
       ) : (
         <>
-          {/* 4 fixed-width columns that wrap: no sideways scrolling. Amounts are in the invoice currency (in the headers). */}
+          {/* 4 fixed-width columns that wrap: no sideways scrolling. Amounts are in the invoice currency (in the headers).
+              Phones: each line is a small two-column block (the table comes back for print). */}
           <div className="mt-5">
-            <table className="w-full table-fixed divide-y divide-slate-200 text-sm dark:divide-slate-800">
-              <colgroup><col className="w-[32%]" /><col className="w-[28%]" /><col className="w-[19%]" /><col className="w-[21%]" /></colgroup>
-              <thead><tr>
+            {oneCur && <p className="mb-1 text-right text-xs text-slate-500 sm:hidden print:hidden">Amounts in {p.currency}</p>}
+            <table className="block w-full divide-y divide-slate-200 text-sm sm:table sm:table-fixed print:table print:table-fixed dark:divide-slate-800">
+              <colgroup className="hidden sm:table-column-group print:table-column-group"><col className="w-[32%]" /><col className="w-[28%]" /><col className="w-[19%]" /><col className="w-[21%]" /></colgroup>
+              <thead className="hidden sm:table-header-group print:table-header-group"><tr>
                 <th className="th whitespace-normal">Employee</th>
                 <th className="th whitespace-normal">PO / line item</th>
                 <th className="th whitespace-normal">Billing period / days</th>
                 <th className="th whitespace-normal text-right">Amount / rate{oneCur && <span className="font-normal normal-case"> ({p.currency})</span>}</th>
               </tr></thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="block divide-y divide-slate-100 sm:table-row-group print:table-row-group dark:divide-slate-800">
                 {p.lines.map((l, i) => (
-                  <tr key={i} className={`align-top ${l.kind === 'REWARD' ? 'bg-emerald-50/60 dark:bg-emerald-500/5' : l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}`}>
-                    <td className="px-3 py-2.5">
+                  <tr key={i} className={`grid grid-cols-2 gap-x-3 gap-y-2 px-2 py-3 align-top sm:table-row sm:p-0 print:table-row ${l.kind === 'REWARD' ? 'bg-emerald-50/60 dark:bg-emerald-500/5' : l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}`}>
+                    <td className="block min-w-0 sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
                       <p className="break-words font-medium">{l.employeeName}</p>
                       <p className="font-mono text-xs text-slate-500">{l.employeeId}</p>
                       {l.note && <p className={`text-xs [overflow-wrap:anywhere] ${l.kind === 'REWARD' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{l.note}</p>}
                     </td>
-                    <td className="px-3 py-2.5">
-                      <p className="font-semibold">{l.poNumber} · L{l.lineNumber}</p>
+                    <td className="block min-w-0 text-right sm:table-cell sm:px-3 sm:py-2.5 sm:text-left print:table-cell print:px-3 print:py-2.5 print:text-left">
+                      <p className="break-words font-semibold">{l.poNumber} · L{l.lineNumber}</p>
                       {l.lineDescription && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{l.lineDescription}</p>}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="block min-w-0 sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
                       {l.kind === 'REWARD'
                         ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">One-time reward</span>
                         : <>
@@ -346,23 +347,23 @@ function InvoiceDocument({ p, title, issuedAt }) {
                             {l.proRated && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">PRO-RATA</span>}</p>
                         </>}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
-                      <p className="font-semibold">{amt(l.amount, l.currency)}</p>
+                    <td className="block min-w-0 text-right tabular-nums sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
+                      <p className="break-words font-semibold">{amt(l.amount, l.currency)}</p>
                       {l.kind !== 'REWARD' && <p className="text-xs text-slate-500">of {amt(l.monthlyRate, l.currency)}/mo</p>}
                     </td>
                   </tr>
                 ))}
               </tbody>
-              <tfoot>
+              <tfoot className="block sm:table-footer-group print:table-footer-group">
                 {p.subtotals.length > 1 && p.subtotals.map((s) => (
-                  <tr key={s.poNumber} className="text-slate-500">
-                    <td className="px-4 py-2" colSpan={3}>Subtotal {s.poNumber} ({s.lines} line{s.lines > 1 ? 's' : ''})</td>
-                    <td className="px-4 py-2 text-right tabular-nums">{amt(s.amount, s.currency)}</td>
+                  <tr key={s.poNumber} className="flex justify-between gap-3 text-slate-500 sm:table-row print:table-row">
+                    <td className="block px-2 py-2 sm:table-cell sm:px-4 print:table-cell print:px-4" colSpan={3}>Subtotal {s.poNumber} ({s.lines} line{s.lines > 1 ? 's' : ''})</td>
+                    <td className="block px-2 py-2 text-right tabular-nums sm:table-cell sm:px-4 print:table-cell print:px-4">{amt(s.amount, s.currency)}</td>
                   </tr>
                 ))}
-                <tr className="border-t-2 border-slate-300 text-base font-bold dark:border-slate-700">
-                  <td className="px-4 py-3" colSpan={3}>Total</td>
-                  <td className="px-3 py-3 text-right tabular-nums [overflow-wrap:anywhere]">{amt(p.total, p.currency)}</td>
+                <tr className="flex justify-between gap-3 border-t-2 border-slate-300 text-base font-bold sm:table-row print:table-row dark:border-slate-700">
+                  <td className="block px-2 py-3 sm:table-cell sm:px-4 print:table-cell print:px-4" colSpan={3}>Total</td>
+                  <td className="block px-2 py-3 text-right tabular-nums [overflow-wrap:anywhere] sm:table-cell sm:px-3 print:table-cell print:px-3">{amt(p.total, p.currency)}</td>
                 </tr>
               </tfoot>
             </table>

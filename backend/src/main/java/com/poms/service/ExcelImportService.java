@@ -467,7 +467,8 @@ public class ExcelImportService {
             if (e == null || r.po == null) continue;
             PoLineItem li = lineByKey.get(r.po + "#" + r.lineNo);
             BigDecimal rate = r.price != null ? r.price : li.getMonthlyRate();
-            LocalDate start = r.hired.isBefore(li.getPurchaseOrder().getStartDate()) ? li.getPurchaseOrder().getStartDate() : r.hired;
+            // joined in the month before the PO starts: keep the real start (billed on this PO); earlier: the PO start
+            LocalDate start = ProRata.billingStart(r.hired, li.getPurchaseOrder().getStartDate());
             PoAssignment a = new PoAssignment(e, li, start, rate);
             if (r.project != null && !r.project.equalsIgnoreCase(poProject.get(r.po))) a.setProject(projectByName.get(r.project));
             if (r.kind == Kind.RESIGNED) a.close(r.lwd.isBefore(start) ? start : r.lwd, "RESIGNED");

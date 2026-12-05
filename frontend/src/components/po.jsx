@@ -12,6 +12,7 @@ import ActionCenter from './ActionCenter'
 import { PositionModal } from './Positions'
 import PastWorkModal from './PastWork'
 import PoConsumption from './PoConsumption'
+import PoFileUpdate from './PoFileUpdate'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
@@ -89,8 +90,10 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
         <div className="flex items-center gap-2">
           {expanded ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
           <div>
-            <p className="font-semibold">{po.poNumber} <StatusBadge status={po.status} className="ml-1" /></p>
-            <p className="text-xs text-slate-500">{po.projectName} · {fmtDate(po.startDate)} → {fmtDate(po.endDate)}</p>
+            <p className="font-semibold">{po.poNumber} <StatusBadge status={po.status} className="ml-1"
+              title={po.status === 'ENDED' ? `The PO period ended on ${fmtDate(po.endDate)}. Extend the end date to make it active again, or close it.` : undefined} /></p>
+            <p className="text-xs text-slate-500">{po.projectName} · {fmtDate(po.startDate)} → {fmtDate(po.endDate)}
+              {po.status === 'ENDED' && <span className="font-medium text-orange-700 dark:text-orange-300"> · ended {fmtDate(po.endDate)}</span>}</p>
             {po.spocName && <p className="text-xs text-slate-500">SPOC: {can.see.spoc
               // the card header is a button, so this is a link-like span rather than a nested <a>
               ? <span role="link" tabIndex={0} title="Open SPOC profile"
@@ -105,8 +108,10 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           <Stat label="PO value (subtotal)" value={money(m.totalValue, po.currency)} />
           <Stat label="Billing now / mo" value={money(billingNow, po.currency)} />
           <Stat label="Utilized" value={`${money(m.utilized, po.currency)} (${m.utilizationPct}%)`} />
-          <Stat label="Remaining" value={money(m.remaining, po.currency)} danger={Number(m.remaining) < 0}
-            sub={<span className={Number(m.remainingAfterPlan) < 0 ? 'text-rose-600' : ''} title="Left at the PO end if current staff and open vacancies are billed until then">{plainAmount(m.remainingAfterPlan)} after planned billing</span>} />
+          {closed
+            ? <Stat label="Remaining" value="—" sub={<span title="A closed PO has nothing left to bill, so its unused value is not counted as remaining. Reopen the PO to count it again.">PO closed · not counted</span>} />
+            : <Stat label="Remaining" value={money(m.remaining, po.currency)} danger={Number(m.remaining) < 0}
+                sub={<span className={Number(m.remainingAfterPlan) < 0 ? 'text-rose-600' : ''} title="Left at the PO end if current staff and open vacancies are billed until then">{plainAmount(m.remainingAfterPlan)} after planned billing</span>} />}
           <Stat label="Staff" value={`${m.activeEmployees} active · ${m.resigningEmployees} resigning · ${m.openVacancies} vacant`} />
         </div>
       </button>
@@ -136,22 +141,23 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
       {expanded && (
         <div className="border-t border-slate-200 dark:border-slate-800">
           {/* Fixed-width wrapping columns (no sideways scroll); amounts in {po.currency}, shown once in the headers */}
-          <table className="w-full table-fixed divide-y divide-slate-100 dark:divide-slate-800">
-            <colgroup>
+          {/* phones: each line is a stacked block with labels; from md up a table */}
+          <table className="block w-full divide-y divide-slate-100 md:table md:table-fixed dark:divide-slate-800">
+            <colgroup className="hidden md:table-column-group">
               <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[17%]" /><col className="w-[15%]" /><col />
             </colgroup>
-            <thead className="bg-slate-50 dark:bg-slate-800/40"><tr>
+            <thead className="hidden bg-slate-50 md:table-header-group dark:bg-slate-800/40"><tr>
               <SortTh k="line">Line item</SortTh>
               <SortTh k="rate" className="text-right" sub={`(${po.currency})`}>Rate / mo</SortTh>
               <SortTh k="util">Utilization</SortTh>
               <SortTh k="remaining" className="text-right">Remaining</SortTh>
               <th className="th whitespace-normal">Assigned / vacancies</th>
             </tr></thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="block divide-y divide-slate-100 md:table-row-group dark:divide-slate-800">
               {sortedLines.map((li) => (
                 <Fragment key={li.lineItemId}>
-                <tr className="group align-top">
-                  <td className="px-4 py-3 text-sm">
+                <tr className="group grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 align-top md:table-row md:p-0">
+                  <td className="col-span-2 block text-sm md:table-cell md:px-4 md:py-3">
                     <p className="font-semibold">Line {li.lineNumber}</p>
                     <p className="text-xs leading-snug text-slate-600 [overflow-wrap:anywhere] dark:text-slate-300" title={li.description}>{li.description}</p>
                     <div className="mt-1 flex items-center gap-2">
@@ -186,14 +192,18 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       </p>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right text-sm tabular-nums"><LineRates li={li} /></td>
-                  <td className="px-4 py-3 text-sm">
+                  <td className="block text-sm tabular-nums md:table-cell md:px-4 md:py-3 md:text-right">
+                    <MobileLabel>Rate / mo ({po.currency})</MobileLabel><LineRates li={li} />
+                  </td>
+                  <td className="block text-sm md:table-cell md:px-4 md:py-3">
+                    <MobileLabel>Utilization</MobileLabel>
                     <ProgressBar value={li.metrics.utilizationPct} tone={li.metrics.utilizationPct > 100 ? 'bg-rose-500' : li.metrics.utilizationPct > 85 ? 'bg-amber-500' : 'bg-indigo-500'} />
                     <p className="mt-1 text-xs tabular-nums"><b>{li.metrics.utilizationPct}%</b> <span className="text-slate-500">used</span></p>
                     <p className="text-xs tabular-nums text-slate-500">{plainAmount(li.metrics.utilized)} of {plainAmount(li.metrics.totalValue)}</p>
                   </td>
-                  <td className="px-4 py-3 text-right text-sm tabular-nums">
-                    {(() => {
+                  <td className="block text-sm tabular-nums md:table-cell md:px-4 md:py-3 md:text-right">
+                    <MobileLabel>Remaining</MobileLabel>
+                    {closed ? <><p className="font-medium text-slate-400">—</p><p className="text-[11px] text-slate-500">PO closed</p></> : (() => {
                       const left = lineLeft(li)
                       const afterPlan = Number(li.metrics.remainingAfterPlan)
                       return <>
@@ -205,7 +215,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       </>
                     })()}
                   </td>
-                  <td className="px-4 py-3 text-sm">
+                  <td className="col-span-2 block text-sm md:table-cell md:px-4 md:py-3">
+                    <MobileLabel>Assigned / vacancies</MobileLabel>
                     <div className="flex flex-wrap gap-1.5">
                       {li.employees.map((e) => (
                         <Link key={e.id} to={`/employees/${e.id}`}
@@ -242,8 +253,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                   </td>
                 </tr>
                 {openLines.has(li.lineItemId) && (
-                  <tr className="bg-slate-50/70 dark:bg-slate-800/30">
-                    <td colSpan={5} className="px-4 pb-3 pt-1">
+                  <tr className="block bg-slate-50/70 md:table-row dark:bg-slate-800/30">
+                    <td colSpan={5} className="block px-4 pb-3 pt-1 md:table-cell">
                       <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.emp.edit} onChanged={onChanged} />
                     </td>
                   </tr>
@@ -302,7 +313,8 @@ function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
       )}
       {addPast && <PastWorkModal line={{ lineItemId: li.lineItemId, lineNumber: li.lineNumber, description: li.description, monthlyRate: li.monthlyRate, poNumber: po.poNumber }}
         onClose={() => setAddPast(false)} onSaved={() => { setAddPast(false); onChanged() }} />}
-      <table className="w-full table-fixed text-xs">
+      <div className="overflow-x-auto">
+      <table className="w-full min-w-[34rem] table-fixed text-xs md:min-w-0">
         <colgroup><col className="w-[30%]" /><col className="w-[24%]" /><col className="w-[15%]" /><col className="w-[15%]" /><col className="w-[16%]" /></colgroup>
         <thead><tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
           <th className="px-3 py-2 font-semibold">Person</th>
@@ -367,6 +379,7 @@ function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
           <td className="px-3 py-2 text-slate-500">{li.metrics.utilizationPct}% of {plainAmount(li.metrics.totalValue)}</td>
         </tr></tfoot>
       </table>
+      </div>
       {editing?.kind === 'start' && <StartDateModal po={po} li={li} target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged() }} />}
       {editing && editing.kind !== 'start' && <RateModal po={po} li={li} target={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged() }} />}
     </div>
@@ -475,6 +488,11 @@ function StartDateModal({ po, li, target, onClose, onSaved }) {
       </div>
     </Modal>
   )
+}
+
+/** A column name shown above a value on phones, where the table header is hidden. */
+function MobileLabel({ children }) {
+  return <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400 md:hidden">{children}</p>
 }
 
 function Stat({ label, value, danger, sub }) {
@@ -615,7 +633,7 @@ export function LineModal({ open, onClose, po, line, onSaved }) {
             }} />
         </Field>
         <Field label="Headcount (decimals allowed)" required error={errors.headcount}
-          hint={`${Math.ceil(Number(f.headcount || 0))} people slot(s)${editing ? ` · ${taken} currently taken` : ''}`}>
+          hint={`${Math.ceil(Number(f.headcount || 0))} people slot(s)${editing ? ` · ${taken} currently taken${taken > Math.ceil(Number(f.headcount || 0)) ? ' (allowed: no free slots for new hires)' : ''}` : ''}`}>
           <input type="number" min="0" step="any" className={`input ${errors.headcount ? 'input-error' : ''}`} value={f.headcount}
             onChange={(e) => setF({ ...f, headcount: e.target.value, qty: undefined })} />
         </Field>
@@ -679,24 +697,64 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
 
   // ---- read a PO file (Ariba .htm/.pdf, Excel/CSV) into the form
   const [importOpen, setImportOpen] = useState(false)
-  const [file, setFile] = useState(null)
+  const [files, setFiles] = useState([])
   const [instructions, setInstructions] = useState('')
+  const [mapping, setMapping] = useState({ description: 'description', headcount: 'months', skip: '' })
   const [parsing, setParsing] = useState(false)
   const [parsed, setParsed] = useState(null)
+  const [existing, setExisting] = useState(null) // {po, parsed}: the file is for a PO we already have
   const [created, setCreated] = useState(null) // the new PO, for the position-budget step
   // lines read from a Qty follow the PO period: headcount = Qty ÷ PO months
   useEffect(() => {
     if (!months) return
     setLines((ls) => ls.map((l) => (l.qtyDriven && l.qty !== undefined && l.qty !== '' ? { ...l, headcount: String(Number((Number(l.qty) / months).toFixed(6))) } : l)))
   }, [months])
+  // the mapping choices become instructions, before the typed ones (so typed ones win)
+  const allInstructions = () => [
+    mapping.description === 'part' ? 'description = part' : '',
+    mapping.headcount === 'qty' ? 'headcount = qty' : '',
+    mapping.skip.trim() ? `skip lines ${mapping.skip.trim()}` : '',
+    instructions,
+  ].filter((s) => s && s.trim()).join('\n')
+
+  // read every file; files for the same PO are combined (a later file's line replaces the same line number)
+  const readFiles = async () => {
+    const all = []
+    for (const f of files) {
+      const fd = new FormData()
+      fd.append('file', f)
+      const ins = allInstructions()
+      if (ins) fd.append('instructions', ins)
+      all.push(await api.form('/api/purchase-orders/parse-file', fd))
+    }
+    const numbers = [...new Set(all.map((r) => (r.poNumber || '').toUpperCase()).filter(Boolean))]
+    if (numbers.length > 1) throw new Error(`The files are for different POs (${numbers.join(', ')}). Read the files of one PO at a time.`)
+    const pick = (k) => all.map((r) => r[k]).find((v) => v != null && v !== '')
+    const byLine = new Map()
+    all.forEach((r) => r.lines.forEach((l) => byLine.set(String(l.lineNumber).trim().toUpperCase(), l)))
+    const lines = [...byLine.values()].sort((a, b) => (Number(a.lineNumber) - Number(b.lineNumber)) || String(a.lineNumber).localeCompare(String(b.lineNumber)))
+    return {
+      fileName: all.map((r) => r.fileName).join(', '), format: [...new Set(all.map((r) => r.format))].join(' + '),
+      poNumber: pick('poNumber'), currency: pick('currency'), startDate: pick('startDate'), endDate: pick('endDate'), months: pick('months'),
+      projectName: pick('projectName'), spocName: pick('spocName'), spocEmail: pick('spocEmail'), total: all.length === 1 ? all[0].total : null,
+      linesTotal: lines.reduce((s, l) => s + Number(l.subtotal ?? (l.qty != null && l.unitPrice != null ? l.qty * l.unitPrice : 0)), 0),
+      lines, applied: [...new Set(all.flatMap((r) => r.applied))],
+      // with several files, only the warnings that still apply to the combined result
+      warnings: [...new Set(all.flatMap((r) => r.warnings.filter((w) => all.length === 1 || !/PO number|no PO period|lines add up/i.test(w))))],
+    }
+  }
+
   const readFile = async () => {
-    if (!file) return
+    if (!files.length) return
     setParsing(true)
     try {
-      const fd = new FormData()
-      fd.append('file', file)
-      if (instructions.trim()) fd.append('instructions', instructions)
-      const r = await api.form('/api/purchase-orders/parse-file', fd)
+      const r = await readFiles()
+      // a PO we already have: offer to update it (with a preview) instead of creating a duplicate
+      if (r.poNumber) {
+        const list = await api.get('/api/purchase-orders')
+        const found = list.find((p) => p.poNumber.toUpperCase() === r.poNumber.toUpperCase())
+        if (found) { setExisting({ po: found, parsed: r }); return }
+      }
       const wanted = (r.projectName || '').toLowerCase()
       const project = wanted ? projects.find((p) => p.name.toLowerCase() === wanted) || projects.find((p) => p.name.toLowerCase().includes(wanted)) : null
       setForm((f) => ({
@@ -712,8 +770,8 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         qty: l.qty == null ? undefined : String(l.qty),
         qtyDriven: l.qty != null && (l.headcount == null || (r.months && Math.abs(Number(l.headcount) - Number(l.qty) / r.months) < 1e-5)),
       })))
-      setParsed({ ...r, projectMatched: project?.name })
-      toast.success('File read', `${r.lines.length} line(s) found. Check the fields, then create the PO.`)
+      setParsed({ ...r, projectMatched: project?.name, isNew: true })
+      toast.success(r.poNumber ? `New PO ${r.poNumber}` : 'File read', `${r.lines.length} line(s) mapped. Check the fields, then create the PO.`)
     } catch (e) { toast.error('Could not read the file', errorText(e)) } finally { setParsing(false) }
   }
 
@@ -731,7 +789,7 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
       toast.success('Purchase order created', `${form.poNumber.toUpperCase()} with ${lines.length} line item(s)`)
       setForm({ poNumber: '', projectId: '', startDate: '', endDate: '', currency: 'EGP', spocName: '', spocEmail: '' })
       setLines([{ ...blankLine(), lineNumber: '10' }]); setErrors({})
-      setParsed(null); setFile(null); setInstructions(''); setImportOpen(false)
+      setParsed(null); setFiles([]); setInstructions(''); setImportOpen(false)
       onCreated()
       if (can.see.budget) setCreated(r) // next: position budget per line
       else onClose()
@@ -744,6 +802,11 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
   if (open && created) {
     return <PositionBudgetsModal po={created} justCreated onClose={() => { setCreated(null); onClose() }} onSaved={onCreated} />
   }
+  if (open && existing) {
+    return <PoFileUpdate po={existing.po} parsed={existing.parsed} qtyIsHeadcount={mapping.headcount === 'qty'}
+      onBack={() => setExisting(null)} onClose={() => { setExisting(null); onClose() }}
+      onDone={() => { setExisting(null); setFiles([]); setParsed(null); setImportOpen(false); onCreated(); onClose() }} />
+  }
 
   return (
     <Modal open={open} onClose={onClose} title="New purchase order" width="max-w-3xl"
@@ -755,19 +818,37 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
       <div className="mb-5 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 p-3 dark:border-indigo-500/40 dark:bg-indigo-500/5">
         <button type="button" className="flex w-full items-center gap-2 text-left text-sm font-semibold text-indigo-700 dark:text-indigo-300" onClick={() => setImportOpen((o) => !o)} aria-expanded={importOpen}>
           {importOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-          <FileUp className="h-4 w-4" />Fill from a PO file
-          <span className="font-normal text-slate-500">Ariba PO (.htm / .pdf) or Excel / CSV line list</span>
+          <FileUp className="h-4 w-4" />Fill from PO files
+          <span className="font-normal text-slate-500">Ariba PO (.htm / .pdf) or Excel / CSV line list · an existing PO is updated instead</span>
         </button>
         {importOpen && (
           <div className="mt-3 space-y-3">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="PO file" required>
-                <input type="file" className="input py-1.5 text-sm" accept=".htm,.html,.pdf,.xlsx,.xls,.csv,.txt"
-                  onChange={(e) => { setFile(e.target.files?.[0] || null); setParsed(null) }} />
+              <Field label="PO file(s)" required hint="Pick several files of the same PO to read them together.">
+                <input type="file" multiple className="input py-1.5 text-sm" accept=".htm,.html,.pdf,.xlsx,.xls,.csv,.txt"
+                  onChange={(e) => { setFiles([...(e.target.files || [])]); setParsed(null) }} />
+                {files.length > 1 && <p className="mt-1 text-xs text-slate-500">{files.length} files: {files.map((f) => f.name).join(', ')}</p>}
               </Field>
-              <Field label="Instructions (optional)" hint="One per line. Leave empty to read the file as it is.">
+              <Field label="Instructions (optional)" hint="One per line. They override the options below.">
                 <textarea rows={3} className="input font-mono text-xs" value={instructions} onChange={(e) => setInstructions(e.target.value)}
-                  placeholder={'months 9\nstart 2026-04-01\nskip line 5\nproject E-Shop'} />
+                  placeholder={'months 9\nstart 2026-04-01\nproject E-Shop'} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Field label="Line description from">
+                <select className="input text-sm" value={mapping.description} onChange={(e) => setMapping({ ...mapping, description: e.target.value })}>
+                  <option value="description">The line's description text</option>
+                  <option value="part">The Part # / code</option>
+                </select>
+              </Field>
+              <Field label="Headcount from">
+                <select className="input text-sm" value={mapping.headcount} onChange={(e) => setMapping({ ...mapping, headcount: e.target.value })}>
+                  <option value="months">Qty ÷ PO months</option>
+                  <option value="qty">Qty is the headcount</option>
+                </select>
+              </Field>
+              <Field label="Skip lines (optional)">
+                <input className="input text-sm" placeholder="e.g. 5, 7-9" value={mapping.skip} onChange={(e) => setMapping({ ...mapping, skip: e.target.value })} />
               </Field>
             </div>
             <details className="text-xs text-slate-600 dark:text-slate-400">
@@ -780,11 +861,13 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
                 <li><code>description = part</code> (use the Part # / code) or <code>description = description</code> (the line's description text, default)</li>
                 <li><code>headcount = qty</code>: the Qty already is the headcount (don't divide by months).</li>
               </ul>
-              <p className="mt-1">The file is read on this server; nothing is sent anywhere else. Nothing is saved until you click Create PO.</p>
+              <p className="mt-1">The files are read on this server; nothing is sent anywhere else. If the PO number already exists you get a preview of the
+                changes to that PO; otherwise the whole PO is filled in below. Nothing is saved until you confirm.</p>
             </details>
             <div className="flex items-center gap-2">
-              <button type="button" className="btn-primary px-3 py-1.5 text-sm" disabled={!file || parsing} onClick={readFile}>{parsing ? 'Reading…' : 'Read file'}</button>
-              {parsed && <span className="text-xs text-emerald-700 dark:text-emerald-400">Read {parsed.fileName} ({parsed.format}): {parsed.lines.length} line(s){parsed.total != null ? `, PO total ${plainAmount(parsed.total)} ${parsed.currency || ''}` : ''}</span>}
+              <button type="button" className="btn-primary px-3 py-1.5 text-sm" disabled={!files.length || parsing} onClick={readFile}>{parsing ? 'Reading…' : files.length > 1 ? `Read ${files.length} files` : 'Read file'}</button>
+              {parsed && <span className="text-xs text-emerald-700 dark:text-emerald-400">Read {parsed.fileName} ({parsed.format}): {parsed.lines.length} line(s){parsed.total != null ? `, PO total ${plainAmount(parsed.total)} ${parsed.currency || ''}` : ''}
+                {parsed.isNew && parsed.poNumber && <> · <b>{parsed.poNumber}</b> is a new PO: everything is filled in below, check it and press Create PO.</>}</span>}
             </div>
             {parsed && (parsed.applied.length > 0 || parsed.warnings.length > 0 || parsed.projectName) && (
               <div className="space-y-1 text-xs">
@@ -817,16 +900,16 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
         </div>
         <div className="space-y-2">
           {lines.map((l, i) => (
-            <div key={i} className="grid grid-cols-12 gap-2">
+            <div key={i} className="grid grid-cols-6 gap-2 rounded-lg border border-slate-200 p-2 sm:grid-cols-12 sm:border-0 sm:p-0 dark:border-slate-800">
               <input className="input col-span-2" placeholder="Line #" value={l.lineNumber} onChange={(e) => setLine(i, 'lineNumber', e.target.value)} />
-              <input className="input col-span-3" placeholder="Role / description" value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} />
+              <input className="input col-span-4 sm:col-span-3" placeholder="Role / description" value={l.description} onChange={(e) => setLine(i, 'description', e.target.value)} />
               <input className="input col-span-2" type="number" min="0" placeholder="Rate/mo" value={l.monthlyRate} onChange={(e) => setLine(i, 'monthlyRate', e.target.value)} />
-              <input className="input col-span-1 px-2" type="number" min="0" step="any" placeholder="Qty" title={months ? `PO Qty (units): headcount = Qty ÷ ${months} months` : 'PO Qty (set the PO dates first)'}
+              <input className="input col-span-2 px-2 sm:col-span-1" type="number" min="0" step="any" placeholder="Qty" title={months ? `PO Qty (units): headcount = Qty ÷ ${months} months` : 'PO Qty (set the PO dates first)'}
                 disabled={!months} value={l.qty ?? (months ? lineUnits(l.headcount, months) : '')}
                 onChange={(e) => { const q = e.target.value; setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: q, qtyDriven: true, headcount: q === '' ? '' : String(Number((Number(q) / months).toFixed(6))) } : x))) }} />
-              <input className="input col-span-1 px-2" type="number" min="0" step="any" title="Headcount (decimals allowed)" value={l.headcount}
+              <input className="input col-span-2 px-2 sm:col-span-1" type="number" min="0" step="any" placeholder="Headcount" title="Headcount (decimals allowed)" value={l.headcount}
                 onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, headcount: e.target.value, qty: undefined, qtyDriven: false } : x)))} />
-              <div className="col-span-2 flex flex-col justify-center text-right text-xs tabular-nums text-slate-500" title="Rate × headcount × PO months">
+              <div className="col-span-5 flex flex-col justify-center text-xs tabular-nums text-slate-500 sm:col-span-2 sm:text-right" title="Rate × headcount × PO months">
                 <span className="font-semibold text-slate-700 dark:text-slate-200">{plainAmount(lineBudgetOf(l.monthlyRate, l.headcount, months))}</span>
                 <span>budget</span>
               </div>

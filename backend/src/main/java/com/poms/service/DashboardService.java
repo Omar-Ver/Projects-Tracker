@@ -28,8 +28,8 @@ import java.util.stream.Collectors;
  *   <li><b>Utilized</b> - pro-rata cost actually consumed up to the system date.</li>
  *   <li><b>Committed</b> - utilized + forecast cost of current staff (to their LWD or PO end) +
  *       open vacancies (from their available date to PO end).</li>
- *   <li><b>Remaining</b> - total value - utilized (what is left right now).</li>
- *   <li><b>Remaining after plan</b> - total value - committed.</li>
+ *   <li><b>Remaining</b> - total value - utilized (what is left right now); 0 for a closed PO.</li>
+ *   <li><b>Remaining after plan</b> - total value - committed; 0 for a closed PO.</li>
  * </ul>
  */
 @Service
@@ -78,7 +78,7 @@ public class DashboardService {
                         .findFirst().orElse(shown);
             }
             poRows.add(new PoRow(po.getId(), po.getPoNumber(), shown.getId(), shown.getName(),
-                    po.getStatus().name(), po.getCurrency(), po.getStartDate(), po.getEndDate(),
+                    po.displayStatus(today), po.getCurrency(), po.getStartDate(), po.getEndDate(),
                     sum(lines.stream().map(LineRow::metrics).toList()), lines, po.getSpocName()));
         }
 
@@ -97,7 +97,46 @@ public class DashboardService {
         int lineCount = poRows.stream().mapToInt(p -> p.lineItems().size()).sum();
         Totals totals = new Totals(projectRows.size(), poRows.size(), lineCount,
                 sum(poRows.stream().map(PoRow::metrics).toList()));
-        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows, revenue(f, poRows, today));
+        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows, revenue(f, poRows, today),
+                facets(f, byLine, openByLine));
+    }
+
+    // ------------------------------------------------------------------ filter drop-downs
+
+    /** Each drop-down lists what the lines matching every other filter have (its own selection is left out). */
+    private Facets facets(DashboardFilter f, Map<Long, List<PoAssignment>> byLine, Map<Long, List<VacantPosition>> openByLine) {
+        DashboardFilter noPo = new DashboardFilter(f.q(), null, f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc());
+        DashboardFilter noProject = new DashboardFilter(f.q(), f.poNumber(), null, f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc());
+        DashboardFilter noSpoc = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), null);
+        DashboardFilter noStatus = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), null, f.month(), f.spoc());
+        Map<String, Set<Long>> poNumbers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER), projectNames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER),
+                spocs = new TreeMap<>(String.CASE_INSENSITIVE_ORDER), statuses = new LinkedHashMap<>();
+        for (String s : List.of("HIRED", "RESIGNING", "RESIGNED", "VACANT")) statuses.put(s, new HashSet<>());
+        for (PurchaseOrder po : orders.findAllWithDetails()) {
+            for (PoLineItem li : po.getLineItems()) {
+                List<PoAssignment> as = byLine.getOrDefault(li.getId(), List.of());
+                List<VacantPosition> vs = openByLine.getOrDefault(li.getId(), List.of());
+                if (matches(noPo, po, li, as, vs)) poNumbers.computeIfAbsent(po.getPoNumber(), k -> new HashSet<>()).add(po.getId());
+                if (matches(noProject, po, li, as, vs)) {
+                    // a project sees its own POs and the POs its people or vacancies are on
+                    projectNames.computeIfAbsent(po.getProject().getName(), k -> new HashSet<>()).add(po.getId());
+                    as.stream().map(PoAssignment::getProject).filter(Objects::nonNull)
+                            .forEach(p -> projectNames.computeIfAbsent(p.getName(), k -> new HashSet<>()).add(po.getId()));
+                    vs.stream().map(VacantPosition::getProject).filter(Objects::nonNull)
+                            .forEach(p -> projectNames.computeIfAbsent(p.getName(), k -> new HashSet<>()).add(po.getId()));
+                }
+                if (matches(noSpoc, po, li, as, vs))
+                    spocs.computeIfAbsent(po.getSpocName() == null ? "none" : po.getSpocName(), k -> new HashSet<>()).add(po.getId());
+                if (matches(noStatus, po, li, as, vs))
+                    for (String s : statuses.keySet()) if (statusMatch(s, as, vs)) statuses.get(s).add(po.getId());
+            }
+        }
+        statuses.values().removeIf(Set::isEmpty);
+        return new Facets(facetList(poNumbers), facetList(projectNames), facetList(spocs), facetList(statuses));
+    }
+
+    private static List<FacetValue> facetList(Map<String, Set<Long>> m) {
+        return m.entrySet().stream().map(e -> new FacetValue(e.getKey(), e.getValue().size())).toList();
     }
 
     // ------------------------------------------------------------------ per line item
@@ -113,7 +152,7 @@ public class DashboardService {
 
         for (PoAssignment a : as) {
             Employee e = a.getEmployee();
-            LocalDate start = ProRata.max(a.getStartDate(), po.getStartDate());
+            LocalDate start = ProRata.billingStart(a.getStartDate(), po.getStartDate());
             LocalDate end = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
             BigDecimal used = ProRata.amountBetween(a.getMonthlyRate(), start, ProRata.minOpen(end, today));
             BigDecimal ahead = BigDecimal.ZERO;
@@ -148,7 +187,8 @@ public class DashboardService {
         }
         chips.sort(Comparator.comparing(EmployeeChip::employeeId));
         BigDecimal committed = utilized.add(forecast);
-        Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, vs.size());
+        // a closed PO has nothing left to bill: its unused value is not "remaining" (until it is reopened)
+        Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, vs.size(), po.getStatus() == PoStatus.CLOSED);
         return new LineRow(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
                 PurchaseOrderService.available(li, usage), m, chips, vacancyChips, users, PurchaseOrderService.budgetIfSeen(li.getPositionBudget()));
     }
@@ -232,21 +272,29 @@ public class DashboardService {
 
     // ------------------------------------------------------------------ roll-ups
 
-    private static Metrics metrics(BigDecimal total, BigDecimal utilized, BigDecimal committed, long active, long resigning, long vacancies) {
-        BigDecimal remaining = total.subtract(utilized);          // what is left right now
-        BigDecimal afterPlan = total.subtract(committed);         // left at the PO end if current staff / vacancies are billed until then
+    /** @param closed the PO is closed: nothing is left on it, so remaining (now and after plan) is 0 */
+    private static Metrics metrics(BigDecimal total, BigDecimal utilized, BigDecimal committed, long active, long resigning, long vacancies, boolean closed) {
+        BigDecimal remaining = closed ? BigDecimal.ZERO : total.subtract(utilized);     // what is left right now
+        BigDecimal afterPlan = closed ? BigDecimal.ZERO : total.subtract(committed);    // left at the PO end if current staff / vacancies are billed until then
+        return metrics(total, utilized, committed, remaining, afterPlan, active, resigning, vacancies);
+    }
+
+    private static Metrics metrics(BigDecimal total, BigDecimal utilized, BigDecimal committed, BigDecimal remaining, BigDecimal afterPlan,
+                                   long active, long resigning, long vacancies) {
         double pct = total.signum() == 0 ? 0 : utilized.multiply(BigDecimal.valueOf(100)).divide(total, 1, RoundingMode.HALF_UP).doubleValue();
         return new Metrics(scale(total), scale(utilized), scale(committed), scale(remaining), scale(afterPlan), pct, active, resigning, vacancies);
     }
 
+    /** Roll-up: remaining is added up from the parts (not value - utilized), so closed POs add nothing to it. */
     private static Metrics sum(List<Metrics> list) {
-        BigDecimal t = BigDecimal.ZERO, u = BigDecimal.ZERO, c = BigDecimal.ZERO;
+        BigDecimal t = BigDecimal.ZERO, u = BigDecimal.ZERO, c = BigDecimal.ZERO, rem = BigDecimal.ZERO, after = BigDecimal.ZERO;
         long a = 0, r = 0, v = 0;
         for (Metrics m : list) {
             t = t.add(m.totalValue()); u = u.add(m.utilized()); c = c.add(m.committed());
+            rem = rem.add(m.remaining()); after = after.add(m.remainingAfterPlan());
             a += m.activeEmployees(); r += m.resigningEmployees(); v += m.openVacancies();
         }
-        return metrics(t, u, c, a, r, v);
+        return metrics(t, u, c, rem, after, a, r, v);
     }
 
     private static BigDecimal scale(BigDecimal b) { return b.setScale(2, RoundingMode.HALF_UP); }

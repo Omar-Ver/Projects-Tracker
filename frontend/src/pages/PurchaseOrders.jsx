@@ -74,7 +74,8 @@ export default function PurchaseOrders() {
           <option value="none">No SPOC yet</option>
         </select>
         <Tabs active={status} onChange={setStatus} tabs={[
-          { key: 'ALL', label: 'All', count: count('ALL') }, { key: 'ACTIVE', label: 'Active', count: count('ACTIVE') }, { key: 'CLOSED', label: 'Closed', count: count('CLOSED') },
+          { key: 'ALL', label: 'All', count: count('ALL') }, { key: 'ACTIVE', label: 'Active', count: count('ACTIVE') },
+          { key: 'ENDED', label: 'Ended', count: count('ENDED') }, { key: 'CLOSED', label: 'Closed', count: count('CLOSED') },
         ]} />
         {(q || project || spoc) && <button className="btn-secondary px-2.5" onClick={() => { setQ(''); setProject(''); setSpoc('') }} title="Clear filters"><FilterX className="h-4 w-4" /></button>}
       </div>

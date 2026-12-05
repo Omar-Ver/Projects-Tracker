@@ -102,6 +102,12 @@ public class PurchaseOrderController {
         return parser.parse(file, instructions);
     }
 
+    @PutMapping("/purchase-orders/{id}/from-file")
+    @Operation(summary = "Update an existing PO from a file: header where given, lines matched by line number (updated or added)")
+    public PurchaseOrderDto updateFromFile(@PathVariable Long id, @Valid @RequestBody PoFileUpdateRequest req) {
+        return service.updateFromFile(id, req);
+    }
+
     @PutMapping("/purchase-orders/{id}/assignments/{assignmentId}/start-date")
     @Operation(summary = "Change the date a person started on a line")
     public PurchaseOrderDto assignmentStart(@PathVariable Long id, @PathVariable Long assignmentId, @Valid @RequestBody AssignmentStartRequest req) {

@@ -116,7 +116,7 @@ class ResignationAndHistoryIntegrationTest {
         // past PO work for Ali on line 20, before he joined line 10
         LocalDate from = t.minusMonths(7), to = t.minusMonths(3).minusDays(1);
         call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.plusDays(3).toString()), 422);   // not past
-        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", t.minusMonths(9).toString(), "endDate", to.toString()), 422);  // before the PO
+        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", t.minusMonths(10).toString(), "endDate", to.toString()), 422);  // before the PO's lead-in month
         JsonNode withPast = call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
         JsonNode added = null;
         for (JsonNode h : withPast.get("poHistory")) if (EmployeeService.ADDED_LATER.equals(h.get("endReason").asText())) added = h;

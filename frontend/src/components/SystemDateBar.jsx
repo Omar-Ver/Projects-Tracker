@@ -92,10 +92,13 @@ export default function SystemDateBar() {
         </button>
       </div>
       {/* phones: badge + run job */}
-      <div className="flex items-center gap-2 sm:hidden">
-        <span className={`h-2 w-2 animate-pulse rounded-full ${date.simulated ? 'bg-amber-300' : 'bg-cyan-300'}`} />
+      <div className="flex min-w-0 items-center gap-1.5 sm:hidden">
+        <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${date.simulated ? 'bg-amber-300' : 'bg-cyan-300'}`} />
         <span className="whitespace-nowrap font-mono text-xs font-semibold">{Number(date.systemDate.slice(8))} {MONTHS_SHORT[Number(date.systemDate.slice(5, 7)) - 1]}</span>
-        <button onClick={runJob} disabled={running} className="rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-bold text-slate-950 disabled:opacity-60">{running ? 'Running…' : 'Run job'}</button>
+        <button onClick={runJob} disabled={running} title="Run the daily lifecycle job now" aria-label="Run job"
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-cyan-500 px-2 py-1.5 text-xs font-bold text-slate-950 disabled:opacity-60">
+          <Play size={12} fill="currentColor" /><span className="max-[359px]:hidden">{running ? 'Running…' : 'Run job'}</span>
+        </button>
       </div>
     </>
   )

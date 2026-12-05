@@ -67,6 +67,33 @@ export default function Dashboard() {
       .catch(() => {})
   }, [version])
 
+  // Drop-down choices narrow each other: each lists what the lines matching the *other* filters have (worked out by the
+  // server, with the same rules as the figures), e.g. picking a SPOC leaves only that SPOC's POs, projects and statuses.
+  // Anything already picked stays in its list so it can be unticked.
+  const dropdowns = useMemo(() => {
+    const f = data?.facets
+    const poHint = (n) => { const p = options.pos.find((x) => x.poNumber === n); return p ? p.spocName || p.projectName : '' }
+    const count = (n) => `${n} PO${n === 1 ? '' : 's'}`
+    const keep = (list, picked) => [...list, ...picked.filter((v) => !list.some((o) => o.value === v)).map((v) => ({ value: v, label: v === 'none' ? 'No SPOC yet' : STATUS_OPTIONS.find((s) => s.value === v)?.label || v, hint: 'no match' }))]
+    if (!f) {
+      return {
+        poNumbers: options.pos.map((p) => ({ value: p.poNumber, label: p.poNumber, hint: p.spocName || p.projectName })),
+        projects: options.projects.map((p) => ({ value: p.name, label: p.name })),
+        spocs: [...[...new Set(options.pos.map((p) => p.spocName).filter(Boolean))].sort().map((n) => ({ value: n, label: n, hint: count(options.pos.filter((p) => p.spocName === n).length) })),
+          { value: 'none', label: 'No SPOC yet', hint: count(options.pos.filter((p) => !p.spocName).length) }],
+        statuses: STATUS_OPTIONS,
+      }
+    }
+    return {
+      poNumbers: keep(f.poNumbers.map((x) => ({ value: x.value, label: x.value, hint: poHint(x.value) })), filters.poNumbers),
+      projects: keep(f.projects.map((x) => ({ value: x.value, label: x.value, hint: count(x.pos) })), filters.projects),
+      spocs: keep([...f.spocs.filter((x) => x.value !== 'none'), ...f.spocs.filter((x) => x.value === 'none')]
+        .map((x) => ({ value: x.value, label: x.value === 'none' ? 'No SPOC yet' : x.value, hint: count(x.pos) })), filters.spocs),
+      statuses: keep(STATUS_OPTIONS.filter((s) => f.statuses.some((x) => x.value === s.value))
+        .map((s) => ({ ...s, hint: count(f.statuses.find((x) => x.value === s.value).pos) })), filters.statuses),
+    }
+  }, [data, options, filters.poNumbers, filters.projects, filters.spocs, filters.statuses])
+
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
   const setList = (k) => (v) => setFilters((f) => ({ ...f, [k]: v }))
   const active = Object.values(filters).some((v) => (Array.isArray(v) ? v.length : v))
@@ -80,6 +107,9 @@ export default function Dashboard() {
   const currencies = [...new Set(pos.map((p) => p.currency).filter(Boolean))]
   const totalCur = currencies.length === 1 ? currencies[0] : undefined
   const unit = totalCur || defaultCurrency()
+  // a closed PO's unused value is not "remaining" (the server counts it as 0 until the PO is reopened)
+  const closedPos = pos.filter((p) => p.status === 'CLOSED').length
+  const closedNote = closedPos ? ` · ${closedPos} closed PO${closedPos === 1 ? '' : 's'} not counted` : ''
   // compact number (e.g. 349.5M) in the card, exact amount on hover
   const amount = (v) => (v == null ? '—' : compactNumber(v))
   const full = (v) => (v == null ? undefined : money(v, totalCur))
@@ -116,15 +146,10 @@ export default function Dashboard() {
           <input className="input pl-9" placeholder="Search PO #, project, client, line item, employee ID or name…" value={filters.q} onChange={set('q')} />
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-          <MultiSelect label="PO numbers" allLabel="All PO numbers" value={filters.poNumbers} onChange={setList('poNumbers')}
-            options={options.pos.map((p) => ({ value: p.poNumber, label: p.poNumber, hint: p.spocName || p.projectName }))} />
-          <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')}
-            options={options.projects.map((p) => ({ value: p.name, label: p.name }))} />
-          <MultiSelect label="Project SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')}
-            options={[...[...new Set(options.pos.map((p) => p.spocName).filter(Boolean))].sort().map((n) => ({
-              value: n, label: n, hint: `${options.pos.filter((p) => p.spocName === n).length} PO`,
-            })), { value: 'none', label: 'No SPOC yet', hint: `${options.pos.filter((p) => !p.spocName).length} PO` }]} />
-          <MultiSelect label="Status" allLabel="Any status" value={filters.statuses} onChange={setList('statuses')} options={STATUS_OPTIONS} />
+          <MultiSelect label="PO numbers" allLabel="All PO numbers" value={filters.poNumbers} onChange={setList('poNumbers')} options={dropdowns.poNumbers} />
+          <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')} options={dropdowns.projects} />
+          <MultiSelect label="Project SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')} options={dropdowns.spocs} />
+          <MultiSelect label="Status" allLabel="Any status" value={filters.statuses} onChange={setList('statuses')} options={dropdowns.statuses} />
           <input className="input" placeholder="Line item (e.g. 10, Java)" value={filters.lineItem} onChange={set('lineItem')} />
           <input className="input" placeholder="Employee ID" value={filters.employeeId} onChange={set('employeeId')} />
         </div>
@@ -192,7 +217,7 @@ export default function Dashboard() {
           <KpiCard icon={Wallet} label="Total PO value" unit={unit} value={amount(m?.totalValue)} title={full(m?.totalValue)} hint={data ? `${data.totals.poCount} POs · ${data.totals.lineItemCount} lines` : ''} />
           <KpiCard icon={TrendingUp} tone="violet" label="Utilized" unit={unit} value={amount(m?.utilized)} title={full(m?.utilized)} hint={m ? `${m.utilizationPct}% of value · billed to date` : ''} />
           <KpiCard icon={CircleDollarSign} tone="sky" label="Committed" unit={unit} value={amount(m?.committed)} title={full(m?.committed)} hint="Utilized + forecast to PO end" />
-          <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" unit={unit} value={amount(m?.remaining)} title={full(m?.remaining)} hint={m ? (Number(m.remaining) < 0 ? 'Over-billed! Value − utilized' : `Value − utilized · ${amount(m.remainingAfterPlan)} after planned billing`) : ''} />
+          <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" unit={unit} value={amount(m?.remaining)} title={full(m?.remaining)} hint={m ? (Number(m.remaining) < 0 ? `Over-billed! Value − utilized${closedNote}` : `Value − utilized · ${amount(m.remainingAfterPlan)} after planned billing${closedNote}`) : ''} />
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <KpiCard icon={Users} tone="emerald" label="Active employees" value={m?.activeEmployees ?? '—'} hint="Hired and working" />
@@ -211,8 +236,26 @@ export default function Dashboard() {
       <section className="mt-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">By project</h2>
         <div className="card overflow-hidden">
+          {/* Phones: one card per project instead of a five-column table */}
+          <ul className="divide-y divide-slate-100 sm:hidden dark:divide-slate-800">
+            {data?.projects.map((p) => {
+              const full = options.projects.find((x) => x.id === p.projectId)
+              const cur = projectCur(p.projectId)
+              return (
+                <ProjectMobileRow key={p.projectId} title={p.projectName} m={p.metrics} amt={(v) => money(v, cur)}
+                  subtitle={`${p.clientName ? `${p.clientName} · ` : ''}${p.poCount} PO${p.poCount === 1 ? '' : 's'}`}
+                  actions={can.projects && <>
+                    <IconButton icon={Pencil} label="Edit project" onClick={() => full && setEditProject(full)} />
+                    {can.del.projects && <IconButton icon={Trash2} label="Delete project" danger onClick={() => full && setDeleteProject(full)} />}
+                  </>} />
+              )
+            })}
+            {data && data.projects.length > 0 && (
+              <ProjectMobileRow total title="Overall total" subtitle={`${data.totals.poCount} POs`} m={m} amt={(v) => money(v, totalCur)} />
+            )}
+          </ul>
           {/* Fixed-width columns that wrap: no sideways scrolling. Amounts in one currency show it once, in the header. */}
-          <table className="w-full table-fixed divide-y divide-slate-200 dark:divide-slate-800">
+          <table className="hidden w-full table-fixed divide-y divide-slate-200 sm:table dark:divide-slate-800">
             <colgroup>
               <col className="w-[26%]" /><col className="w-[17%]" /><col className="w-[21%]" /><col className="w-[19%]" /><col className="w-[17%]" />
             </colgroup>
@@ -308,6 +351,37 @@ export default function Dashboard() {
 
 
 /** Compact headcount: active · resigning · vacant, with colour only where it matters. */
+/** A project (or the overall total) as a card on phones. */
+function ProjectMobileRow({ title, subtitle, m, amt, actions, total }) {
+  return (
+    <li className={`p-4 ${total ? 'bg-slate-50 dark:bg-slate-800/40' : ''}`}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="break-words font-semibold">{title}</p>
+          <p className="break-words text-xs text-slate-500">{subtitle}</p>
+        </div>
+        {actions && <div className="flex shrink-0 gap-0.5">{actions}</div>}
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">PO value</p>
+          <p className="break-words font-semibold tabular-nums">{amt(m.totalValue)}</p>
+        </div>
+        <div className="min-w-0 text-right">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Remaining</p>
+          <p className={`break-words font-semibold tabular-nums ${Number(m.remaining) < 0 ? 'text-rose-600' : 'text-emerald-700 dark:text-emerald-400'}`}>{amt(m.remaining)}</p>
+          <p className={`text-[11px] tabular-nums ${Number(m.remainingAfterPlan) < 0 ? 'text-rose-600' : 'text-slate-500'}`}>{amt(m.remainingAfterPlan)} after plan</p>
+        </div>
+      </div>
+      <div className="mt-3">
+        <ProgressBar value={m.utilizationPct} />
+        <p className="mt-1 text-xs tabular-nums text-slate-500">Utilized {amt(m.utilized)} · {m.utilizationPct}%</p>
+      </div>
+      <div className="mt-2"><People m={m} /></div>
+    </li>
+  )
+}
+
 function People({ m }) {
   return (
     <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
