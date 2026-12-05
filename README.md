@@ -237,6 +237,14 @@ Each PO can have a SPOC (client single point of contact), set on New PO / Edit P
 the **Project SPOC** page (tick a whole project, e.g. all CBU POs). Filter by SPOC on the dashboard (multi-select)
 and on the Purchase Orders page.
 
+**SPOC profiles:** click a SPOC's name (on the Project SPOC page or on a PO card) to open their profile. It shows their
+details (email, phone, job title, company / department, notes) and every PO they are assigned to, with active / closed
+tabs and search. Click a PO to open it. **Create profile** adds the details for a SPOC who so far is only a name on
+POs. **New SPOC profile** adds someone before they have POs. A profile is linked to POs by the SPOC name (case-insensitive).
+Renaming a profile renames the SPOC on its POs, and its email is copied to them, both recorded in the PO history.
+Deleting a profile keeps the SPOC name on the POs. Viewing needs the *Project SPOC* section. Creating and editing need
+*POs & Vacancies*, and deleting also needs *Delete Records*.
+
 ### Re-allocating an employee
 
 **Re-allocate** (employee list or profile) opens a pop-up: 1) same or different project, 2) PO number,

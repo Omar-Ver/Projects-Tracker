@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Long> {
+    /** POs whose SPOC is this person (names compare case-insensitively). */
+    List<PurchaseOrder> findBySpocNameIgnoreCase(String spocName);
+
     boolean existsByPoNumberIgnoreCase(String poNumber);
     boolean existsByPoNumberIgnoreCaseAndIdNot(String poNumber, Long id);
     long countByProjectId(Long projectId);

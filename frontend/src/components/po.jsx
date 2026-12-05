@@ -1,7 +1,7 @@
 // Shared purchase-order UI: the PO card (lines, staff, vacancies, actions) and the dialogs to create
 // and edit projects, POs and line items. Used by the Dashboard and the Purchase Orders page.
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, FileUp, AlertTriangle, BarChart3 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
@@ -15,6 +15,7 @@ import PoConsumption from './PoConsumption'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
+  const navigate = useNavigate()
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -90,7 +91,13 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           <div>
             <p className="font-semibold">{po.poNumber} <StatusBadge status={po.status} className="ml-1" /></p>
             <p className="text-xs text-slate-500">{po.projectName} · {fmtDate(po.startDate)} → {fmtDate(po.endDate)}</p>
-            {po.spocName && <p className="text-xs text-slate-500">SPOC: <span className="font-medium text-slate-700 dark:text-slate-200">{po.spocName}</span></p>}
+            {po.spocName && <p className="text-xs text-slate-500">SPOC: {can.see.spoc
+              // the card header is a button, so this is a link-like span rather than a nested <a>
+              ? <span role="link" tabIndex={0} title="Open SPOC profile"
+                  className="cursor-pointer font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+                  onClick={(e) => { e.stopPropagation(); navigate(`/spocs/${encodeURIComponent(po.spocName)}`) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); navigate(`/spocs/${encodeURIComponent(po.spocName)}`) } }}>{po.spocName}</span>
+              : <span className="font-medium text-slate-700 dark:text-slate-200">{po.spocName}</span>}</p>}
             {needBudget.length > 0 && <p className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3 w-3" />{needBudget.length === po.lineItems.length && needBudget.length > 1 ? 'All' : needBudget.length} line{needBudget.length === 1 ? '' : 's'} need{needBudget.length === 1 ? 's' : ''} a position budget</p>}
           </div>
         </div>

@@ -90,6 +90,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/purchase-orders/*/position-budget-suggestions", "/api/purchase-orders/*/line-items/*/position-budget")
                         .hasAnyAuthority("PERM_SEE_POSITION_BUDGET", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/purchase-orders/*/consumption").hasAnyAuthority("PERM_SEE_POS", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/spocs", "/api/spocs/**").hasAnyAuthority("PERM_SEE_SPOC", "PERM_ADMIN")
                     // reports only read data (running one is a POST so the definition can be long)
                     .requestMatchers("/api/reports", "/api/reports/**").hasAnyAuthority("PERM_SEE_REPORTS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
@@ -97,6 +98,7 @@ public class SecurityConfig {
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/spocs/**").access(allOf("DELETE", "POS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES_EDIT"))
                     // merging removes one of the two records
                     .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES_EDIT"))
@@ -108,7 +110,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
                     // changes, by area
                     .requestMatchers("/api/projects/**").hasAuthority("PERM_PROJECTS")
-                    .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**").hasAuthority("PERM_POS")
+                    .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**", "/api/spocs", "/api/spocs/**").hasAuthority("PERM_POS")
                     // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/*/last-working-day", "/api/employees/bulk/last-working-day", "/api/employees/renewals/**")

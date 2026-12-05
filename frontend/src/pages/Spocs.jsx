@@ -1,29 +1,38 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Contact, Search, UserCog, Mail, ArrowRight } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Contact, Search, UserCog, Mail, ArrowRight, UserPlus, IdCard } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
 import { Empty, Field, Modal, PageHeader, Spinner, StatusBadge, useDebounced } from '../components/ui'
+import { SpocProfileModal, spocPath } from './SpocProfile'
 
 const NONE = '__none__'
 
-/** Project SPOCs: who is the client contact for which POs, and bulk assignment. */
+/** Project SPOCs: who is the client contact for which POs, their profiles, and bulk assignment. */
 export default function Spocs() {
   const { can } = useAuth()
   const { version, refresh } = useSystem()
+  const navigate = useNavigate()
   const [pos, setPos] = useState(null)
+  const [profiles, setProfiles] = useState(null)
   const [q, setQ] = useState('')
   const [assign, setAssign] = useState(null) // { name, email, poIds }
+  const [newProfile, setNewProfile] = useState(null) // { name, email } to create a profile
   const dq = useDebounced(q, 200)
 
-  useEffect(() => { api.get('/api/purchase-orders').then(setPos).catch(() => setPos([])) }, [version])
+  useEffect(() => {
+    api.get('/api/purchase-orders').then(setPos).catch(() => setPos([]))
+    api.get('/api/spocs').then(setProfiles).catch(() => setProfiles([]))
+  }, [version])
 
   const groups = useMemo(() => {
     const m = new Map()
+    // SPOCs with a profile show even before they have POs; names match case-insensitively
+    ;(profiles || []).forEach((s) => m.set(s.name.toLowerCase(), { name: s.name, email: s.email, profile: s, pos: [] }))
     ;(pos || []).forEach((p) => {
-      const key = p.spocName || NONE
-      const g = m.get(key) || { name: p.spocName, email: null, pos: [] }
+      const key = p.spocName ? p.spocName.toLowerCase() : NONE
+      const g = m.get(key) || { name: p.spocName, email: null, profile: null, pos: [] }
       if (!g.email && p.spocEmail) g.email = p.spocEmail
       g.pos.push(p)
       m.set(key, g)
@@ -31,10 +40,10 @@ export default function Spocs() {
     const needle = dq.trim().toLowerCase()
     return [...m.entries()]
       .map(([key, g]) => ({ key, ...g, pos: g.pos.sort((a, b) => a.poNumber.localeCompare(b.poNumber)) }))
-      .filter((g) => !needle || [g.name, g.email, ...g.pos.flatMap((p) => [p.poNumber, p.projectName])]
+      .filter((g) => !needle || [g.name, g.email, g.profile?.jobTitle, g.profile?.organization, ...g.pos.flatMap((p) => [p.poNumber, p.projectName])]
         .some((x) => x && x.toLowerCase().includes(needle)))
       .sort((a, b) => (a.key === NONE) - (b.key === NONE) || (a.name || '').localeCompare(b.name || ''))
-  }, [pos, dq])
+  }, [pos, profiles, dq])
 
   const totalOf = (list) => {
     const byCur = {}
@@ -46,8 +55,11 @@ export default function Spocs() {
   return (
     <div>
       <PageHeader title="Project SPOC"
-        subtitle="The client contact (single point of contact) responsible for each PO. Click a SPOC's POs to open them filtered."
-        actions={can.pos && <button className="btn-primary" onClick={() => setAssign({ name: '', email: '', poIds: [] })}><UserCog className="h-4 w-4" />Assign SPOC</button>} />
+        subtitle="The client contact (single point of contact) responsible for each PO. Click a SPOC to open their profile and POs."
+        actions={can.pos && <>
+          <button className="btn-secondary" onClick={() => setNewProfile({ name: '', email: '' })}><UserPlus className="h-4 w-4" />New SPOC profile</button>
+          <button className="btn-primary" onClick={() => setAssign({ name: '', email: '', poIds: [] })}><UserCog className="h-4 w-4" />Assign SPOC</button>
+        </>} />
 
       <div className="card mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
         <div className="relative flex-1">
@@ -57,7 +69,7 @@ export default function Spocs() {
         {pos && <p className="text-xs text-slate-500">{named} SPOC{named === 1 ? '' : 's'} · {pos.filter((p) => p.spocName).length} of {pos.length} POs assigned</p>}
       </div>
 
-      {!pos ? <div className="flex justify-center p-16"><Spinner /></div> : groups.length === 0 ? (
+      {!pos || !profiles ? <div className="flex justify-center p-16"><Spinner /></div> : groups.length === 0 ? (
         <div className="card"><Empty icon={Contact} title="No matches">Change the search.</Empty></div>
       ) : (
         <div className="grid gap-4 2xl:grid-cols-2">
@@ -68,19 +80,29 @@ export default function Spocs() {
                   {g.key === NONE ? '?' : g.name.split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase()}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="break-words font-semibold">{g.key === NONE ? 'No SPOC yet' : g.name}</p>
+                  {g.key === NONE
+                    ? <p className="font-semibold">No SPOC yet</p>
+                    : <Link to={spocPath(g.name)} className="break-words font-semibold hover:text-indigo-600 hover:underline dark:hover:text-indigo-400" title="Open profile">{g.name}</Link>}
+                  {(g.profile?.jobTitle || g.profile?.organization) &&
+                    <p className="text-xs text-slate-500">{[g.profile.jobTitle, g.profile.organization].filter(Boolean).join(' · ')}</p>}
                   {g.email && <a href={`mailto:${g.email}`} className="flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"><Mail className="h-3 w-3" />{g.email}</a>}
-                  <p className="text-xs text-slate-500">{g.pos.length} PO{g.pos.length === 1 ? '' : 's'} · {totalOf(g.pos)}</p>
+                  <p className="text-xs text-slate-500">{g.pos.length} PO{g.pos.length === 1 ? '' : 's'}{g.pos.length ? ` · ${totalOf(g.pos)}` : ''}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  <Link to={`/purchase-orders?spoc=${encodeURIComponent(g.key === NONE ? 'none' : g.name)}`} className="btn-secondary px-2.5 py-1.5 text-xs">
-                    Open POs<ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
+                  {g.key !== NONE && (g.profile || !can.pos
+                    ? <Link to={spocPath(g.name)} className="btn-secondary px-2.5 py-1.5 text-xs"><IdCard className="h-3.5 w-3.5" />Profile</Link>
+                    : <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setNewProfile({ name: g.name, email: g.email || '' })}
+                        title="Add phone, job title and notes for this SPOC"><UserPlus className="h-3.5 w-3.5" />Create profile</button>)}
+                  {g.pos.length > 0 && (
+                    <Link to={`/purchase-orders?spoc=${encodeURIComponent(g.key === NONE ? 'none' : g.name)}`} className="btn-ghost px-2 py-1 text-xs">
+                      Open POs<ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  )}
                   {can.pos && (
                     <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setAssign(g.key === NONE
                       ? { name: '', email: '', poIds: g.pos.map((p) => p.id) }
                       : { name: g.name, email: g.email || '', poIds: g.pos.map((p) => p.id), rename: g.name })}>
-                      {g.key === NONE ? 'Assign…' : 'Edit…'}
+                      {g.key === NONE ? 'Assign…' : 'Edit POs…'}
                     </button>
                   )}
                 </div>
@@ -100,6 +122,8 @@ export default function Spocs() {
           ))}
         </div>
       )}
+      {newProfile && <SpocProfileModal initial={newProfile} onClose={() => setNewProfile(null)}
+        onSaved={(saved) => { setNewProfile(null); refresh(); navigate(spocPath(saved.name)) }} />}
       {assign && <AssignSpocModal initial={assign} pos={pos || []} onClose={() => setAssign(null)} onSaved={() => { setAssign(null); refresh() }} />}
     </div>
   )

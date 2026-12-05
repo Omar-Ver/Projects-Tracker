@@ -20,6 +20,7 @@ import AddCandidate from './pages/AddCandidate'
 import Invoices from './pages/Invoices'
 import Rewards from './pages/Rewards'
 import Spocs from './pages/Spocs'
+import SpocProfile from './pages/SpocProfile'
 import AuditLog from './pages/AuditLog'
 import Admin from './pages/Settings'
 import Administration from './pages/Administration'
@@ -208,6 +209,7 @@ function Shell() {
           <Route path="/invoices" element={only(can.see.invoices, <Invoices />)} />
           <Route path="/rewards" element={only(can.see.rewards, <Rewards />)} />
           <Route path="/spocs" element={only(can.see.spoc, <Spocs />)} />
+          <Route path="/spocs/:name" element={only(can.see.spoc, <SpocProfile />)} />
           <Route path="/reports" element={only(can.see.reports, <Reports />)} />
           <Route path="/audit" element={only(can.audit, <AuditLog />)} />
           <Route path="/administration" element={only(can.admin, <Administration />)} />

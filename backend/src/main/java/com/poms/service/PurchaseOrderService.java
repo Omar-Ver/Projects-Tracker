@@ -24,12 +24,14 @@ public class PurchaseOrderService {
     private final SettingsService settings;
     private final AuditService audit;
     private final EmployeeRewardRepository rewards;
+    private final SpocProfileRepository spocProfiles;
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
                                 InvoiceRepository invoices, SettingsService settings, AuditService audit,
-                                EmployeeRewardRepository rewards) {
+                                EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles) {
         this.rewards = rewards;
+        this.spocProfiles = spocProfiles;
         this.projects = projects; this.orders = orders; this.lineItems = lineItems;
         this.assignments = assignments; this.vacancies = vacancies;
         this.invoices = invoices; this.settings = settings; this.audit = audit;
@@ -162,8 +164,9 @@ public class PurchaseOrderService {
                 Normalizer.isBlank(req.currency()) ? settings.currency() : req.currency().toUpperCase(Locale.ROOT));
         long months = Math.max(1, ChronoUnit.MONTHS.between(req.startDate().withDayOfMonth(1), req.endDate().withDayOfMonth(1)) + 1);
         for (LineItemRequest li : req.lineItems()) po.addLineItem(newLine(li, months));
-        po.setSpocName(trimToNull(req.spocName()));
-        po.setSpocEmail(trimToNull(req.spocEmail()));
+        String[] spocOf = spoc(req.spocName(), req.spocEmail());
+        po.setSpocName(spocOf[0]);
+        po.setSpocEmail(spocOf[1]);
         PurchaseOrderDto dto = toDto(orders.save(po), Map.of(), Map.of());
         audit.record("PO_CREATED", "PurchaseOrder", dto.id(), number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
         return dto;
@@ -186,7 +189,8 @@ public class PurchaseOrderService {
             changes.add("period " + req.startDate() + " → " + req.endDate());
         String currency = req.currency().toUpperCase(Locale.ROOT);
         if (!po.getCurrency().equals(currency)) changes.add("currency → " + currency);
-        String spoc = trimToNull(req.spocName()), spocEmail = trimToNull(req.spocEmail());
+        String[] spocOf = spoc(req.spocName(), req.spocEmail());
+        String spoc = spocOf[0], spocEmail = spocOf[1];
         if (!Objects.equals(po.getSpocName(), spoc)) changes.add("SPOC " + Objects.requireNonNullElse(po.getSpocName(), "none") + " → " + Objects.requireNonNullElse(spoc, "none"));
         po.setSpocName(spoc);
         po.setSpocEmail(spocEmail);
@@ -491,7 +495,8 @@ public class PurchaseOrderService {
     /** Set or clear the SPOC on several POs at once (Project SPOC page). */
     @Transactional
     public List<PurchaseOrderDto> assignSpoc(SpocAssignRequest req) {
-        String spoc = trimToNull(req.spocName()), email = trimToNull(req.spocEmail());
+        String[] spocOf = spoc(req.spocName(), req.spocEmail());
+        String spoc = spocOf[0], email = spocOf[1];
         List<PurchaseOrder> list = orders.findAllById(req.poIds());
         if (list.size() != new HashSet<>(req.poIds()).size()) throw ApiException.rule("One or more POs were not found.");
         for (PurchaseOrder po : list) {
@@ -512,6 +517,15 @@ public class PurchaseOrderService {
     static BigDecimal budgetIfSeen(BigDecimal b) { return com.poms.security.Access.seesBudget() ? b : null; }
 
     private static String trimToNull(String s) { return s == null || s.isBlank() ? null : s.trim().replaceAll("\\s+", " "); }
+
+    /** [name, email] for a PO's SPOC: a name matching a SPOC profile takes the profile's spelling, and its email when none is given. */
+    private String[] spoc(String name, String email) {
+        String n = trimToNull(name), e = trimToNull(email);
+        if (n == null) return new String[]{null, e};
+        return spocProfiles.findByNameIgnoreCase(n)
+                .map(p -> new String[]{p.getName(), e != null ? e : p.getEmail()})
+                .orElse(new String[]{n, e});
+    }
 
     // ------------------------------------------------------------------ positions opened by hand (PO optional)
 
