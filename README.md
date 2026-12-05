@@ -41,6 +41,30 @@ Sign in with those details. You'll be asked to choose your own password, then yo
 | http://localhost:8080/swagger-ui.html | Interactive API documentation (after signing in) |
 | http://localhost:8080/actuator/health | Health check for monitoring (`{"status":"UP"}`) |
 
+### Run it in Docker and share it on the office network
+
+The only thing you need is **Docker Desktop**. This setup runs PostgreSQL and the app in containers, and colleagues on the same network (or VPN) can use it from their browsers.
+
+```powershell
+.\docker-run.ps1 -OpenFirewall
+```
+
+The first run does the following:
+- creates `.env` with a random database password. Keep this file, because the database needs that password.
+- builds the app image. If Java 21 and Node are installed it builds the jar on this PC, which works behind the company proxy. Otherwise it builds everything inside Docker (`-FromSource`).
+- starts both containers and waits until the app is healthy.
+- with `-OpenFirewall`, allows the port in Windows Firewall for Domain/Private networks only. You'll get an administrator prompt.
+- prints the addresses colleagues should open, such as `http://<this PC>:8090`, and on the very first start the `admin` username and temporary password.
+
+| Command | What |
+|---|---|
+| `.\docker-run.ps1` | Back up the database, rebuild and restart (use it after `git pull` too) |
+| `.\docker-run.ps1 -SkipBuild` | Restart without rebuilding |
+| `.\docker-run.ps1 -Stop` | Stop both containers (data is kept in the Docker volume `poms_pgdata`) |
+| `.\docker-run.ps1 -BackupOnly` | Write a database backup to `backups\` |
+
+To use a different port, set `APP_PORT=...` in `.env`. The site is served over plain http, which is fine for an office network. Before making it reachable from outside the office, read [DEPLOYMENT.md](DEPLOYMENT.md) to add HTTPS. The PC running Docker has to stay on for colleagues to use the app.
+
 ### Development mode (hot reload)
 
 Terminal 1, the API on :8080:

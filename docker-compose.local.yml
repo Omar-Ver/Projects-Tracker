@@ -1,12 +1,17 @@
-# This PC: PostgreSQL + the app in Docker, using the jar built here (the company proxy blocks npm/Maven
-# inside Docker builds, so the from-source Dockerfile can't run here).
+# This PC (or any PC with Docker): PostgreSQL + the app in Docker, shared with colleagues on the same network.
+# Normally started through .\docker-run.ps1, which picks the build mode, creates .env and prints the network address.
 #
-#   Build the jar:   .\build.ps1 -SkipTests ; Copy-Item backend\target\po-management-system-1.0.0.jar docker-local\app.jar
+# Two ways to build the app image:
+#   - Dockerfile.local (default): packages the jar built on this PC by build.ps1. Needed behind the company proxy,
+#     which blocks npm/Maven inside Docker builds.
+#   - Dockerfile (APP_DOCKERFILE=Dockerfile): builds everything inside Docker; only Docker is needed on the PC.
+#
 #   Start / update:  docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
 #   Stop:            docker compose -f docker-compose.yml -f docker-compose.local.yml stop
 #   Logs:            docker compose -f docker-compose.yml -f docker-compose.local.yml logs -f app
 #
-# Open http://localhost:8090 (port 8080 on this PC is taken by the PostgreSQL/PEM Apache service).
+# Open http://localhost:8090 here, or http://<this PC's name or IP>:8090 from other PCs on the network
+# (port 8080 on this PC is taken by the PostgreSQL/PEM Apache service). APP_PORT in .env changes the port.
 # The database lives in the Docker volume "poms_pgdata" and is not published outside Docker.
 name: poms
 
@@ -14,7 +19,7 @@ services:
   app:
     build:
       context: .
-      dockerfile: Dockerfile.local
+      dockerfile: ${APP_DOCKERFILE:-Dockerfile.local}
     image: poms:local
     environment:
       TZ: ${TZ:-Africa/Cairo}
@@ -22,4 +27,5 @@ services:
       # this PC keeps it. It still needs Settings -> System -> "Date simulation" switched on.
       ALLOW_DATE_SIMULATION: "true"
     ports: !override
-      - "8090:8080"
+      # all network interfaces, so other PCs on the network can open it (Windows Firewall must allow the port)
+      - "0.0.0.0:${APP_PORT:-8090}:8080"
