@@ -83,9 +83,11 @@ public class SecurityConfig {
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
+                    // Excel exports: only people given "Excel exports"
+                    .requestMatchers("/api/employees/export", "/api/exports/**").hasAnyAuthority("PERM_EXPORT_EXCEL", "PERM_ADMIN")
                     // sections and fields a role may see (administrators always can)
                     .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority("PERM_SEE_INVOICES", "PERM_ADMIN")
-                    .requestMatchers(HttpMethod.GET, "/api/rewards", "/api/employees/*/rewards").hasAnyAuthority("PERM_SEE_REWARDS", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.GET, "/api/rewards", "/api/employees/*/rewards", "/api/employees/*/rewards/**").hasAnyAuthority("PERM_SEE_REWARDS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/employees/*/salary-changes").hasAnyAuthority("PERM_SEE_SALARY_INCREASES", "PERM_ADMIN")
                     .requestMatchers("/api/purchase-orders/*/position-budget-suggestions", "/api/purchase-orders/*/line-items/*/position-budget")
                         .hasAnyAuthority("PERM_SEE_POSITION_BUDGET", "PERM_ADMIN")
@@ -110,12 +112,18 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
                     // changes, by area
                     .requestMatchers("/api/projects/**").hasAuthority("PERM_PROJECTS")
+                    // who a vacancy replaces / who filled it: its own permission, granted in Administration
+                    .requestMatchers("/api/vacancies/*/links").hasAnyAuthority("PERM_VACANCY_LINKS", "PERM_ADMIN")
                     .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**", "/api/spocs", "/api/spocs/**").hasAuthority("PERM_POS")
                     // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/*/last-working-day", "/api/employees/bulk/last-working-day", "/api/employees/renewals/**")
                         .hasAuthority("PERM_EMPLOYEES_RESIGN")
                     .requestMatchers("/api/employees/*/transfer").hasAuthority("PERM_EMPLOYEES_MOVE")
+                    // billing someone's unit price across several PO lines: its own permission, granted in Administration
+                    .requestMatchers("/api/employees/*/cost-splits", "/api/employees/*/cost-splits/**").hasAnyAuthority("PERM_COST_SPLIT", "PERM_ADMIN")
+                    // recording who replaces whom closes the leaver's vacancy: like filling it
+                    .requestMatchers("/api/employees/*/replaces").hasAuthority("PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/**").hasAuthority("PERM_EMPLOYEES_EDIT")
                     .requestMatchers("/api/invoices/**").hasAuthority("PERM_INVOICES")
                     .requestMatchers("/api/**").denyAll()

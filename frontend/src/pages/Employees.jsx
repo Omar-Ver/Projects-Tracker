@@ -10,6 +10,8 @@ import AnnualIncreaseModal from '../components/AnnualIncrease'
 import Renewals from '../components/Renewals'
 import { AssignPoModal, PoMissingBadge, PositionModal } from '../components/Positions'
 import { BulkBar } from '../components/BulkActions'
+import { ExcelExportButton } from '../components/ExcelExport'
+import { CancelVacancyModal, VacancyLinksModal } from '../components/VacancyEdit'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -22,11 +24,13 @@ export default function Employees() {
         eyebrow="Workforce operations"
         title={<>Employees <span className="text-slate-400 dark:text-slate-600">/</span> Candidates</>}
         subtitle="Manage contract renewals, project assignments, and workforce status."
-        actions={(can.employees || can.admin) && (
+        actions={(can.employees || can.admin || can.exportExcel) && (
           <div className="flex flex-col items-stretch gap-2">
             {(can.emp.add || can.emp.fill) && <Link to="/add" className="btn-primary justify-center"><UserPlus className="h-4 w-4" />Add candidate</Link>}
             {/* administrators only */}
             {can.admin && <button className="btn-secondary justify-center" onClick={() => setIncreaseOpen(true)}><TrendingUp className="h-4 w-4" />Annual increase</button>}
+            {/* only users given "Excel exports"; starts on the open tab */}
+            <ExcelExportButton key={tab} source={{ vacancies: 'VACANCIES', renewals: 'RENEWALS' }[tab] || 'EMPLOYEES'} />
           </div>
         )}
       />
@@ -235,6 +239,9 @@ function VacancyTable() {
   const [rows, setRows] = useState(null)
   const [assigning, setAssigning] = useState(null)
   const [opening, setOpening] = useState(false)
+  // rows ticked for an Excel export (only for users given "Excel exports")
+  const [picked, setPicked] = useState(() => new Map())
+  const pick = (v) => setPicked((m) => { const n = new Map(m); n.has(v.id) ? n.delete(v.id) : n.set(v.id, v); return n })
 
   useEffect(() => {
     api.get('/api/vacancies' + qs({ status })).then(setRows).catch(() => setRows([]))
@@ -250,15 +257,10 @@ function VacancyTable() {
     ].some((x) => x && String(x).toLowerCase().includes(needle))))
   }, [rows, dq, project])
 
-  const cancel = async (v) => {
-    const where = v.poMissing ? `${v.projectName} (no PO yet)` : `${v.poNumber} line ${v.lineNumber}`
-    if (!window.confirm(`Cancel vacancy #${v.id} on ${where}?${v.poMissing ? '' : ' The slot will be released.'}`)) return
-    try {
-      await api.post(`/api/vacancies/${v.id}/cancel`)
-      toast.success('Vacancy cancelled', `#${v.id} on ${where}`)
-      refresh()
-    } catch (e) { toast.error('Could not cancel', e.message) }
-  }
+  // cancelling asks for the reason; "Replacing / filled by" links the vacancy to the people involved
+  const [cancelling, setCancelling] = useState(null)
+  const [linking, setLinking] = useState(null)
+  const canLink = can.vacancyLinks
 
   return (
     <div className="card overflow-hidden">
@@ -280,7 +282,23 @@ function VacancyTable() {
           ))}
         </div>
       </div>
-      {rows && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">{shown.length} of {rows.length} vacancies</p>}
+      {rows && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">
+          <span>{shown.length} of {rows.length} vacancies</span>
+          {can.exportExcel && shown.length > 0 && (
+            <button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+              onClick={() => setPicked(shown.every((v) => picked.has(v.id)) ? new Map() : new Map(shown.map((v) => [v.id, v])))}>
+              {shown.every((v) => picked.has(v.id)) ? 'Unselect all' : 'Select all shown'}
+            </button>
+          )}
+          {picked.size > 0 && <>
+            <span className="font-semibold text-indigo-700 dark:text-indigo-300">{picked.size} selected</span>
+            <button type="button" className="underline underline-offset-2" onClick={() => setPicked(new Map())}>clear</button>
+            <ExcelExportButton key={picked.size} className="btn-secondary px-2 py-1 text-xs" label={`Export ${picked.size} to Excel`} source="VACANCIES"
+              selected={[...picked.values()].map((v) => ({ id: v.id, label: v.role }))} />
+          </>}
+        </div>
+      )}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[44rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
           <colgroup>
@@ -294,7 +312,10 @@ function VacancyTable() {
             {shown.map((v) => (
               <tr key={v.id} className="align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
                 <td className="px-4 py-3 text-sm">
-                  <p className="break-words font-semibold">{v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
+                  <p className="break-words font-semibold">
+                    {can.exportExcel && <input type="checkbox" className="mr-2 h-4 w-4 cursor-pointer align-[-2px] accent-indigo-600" checked={picked.has(v.id)}
+                      onChange={() => pick(v)} aria-label={`Select vacancy #${v.id}`} />}
+                    {v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
                   {v.notes && <p className="break-words text-xs text-slate-500">{v.notes}</p>}
                 </td>
                 <td className="px-4 py-3 text-sm">
@@ -311,12 +332,23 @@ function VacancyTable() {
                 </td>
                 <td className="px-4 py-3 text-sm">
                   <StatusBadge status={v.status} />
-                  {v.status === 'OPEN' && (can.emp.fill || can.pos) && (
+                  {/* phones hide the "Replacing / filled by" column: show it here */}
+                  <div className="mt-1 space-y-0.5 text-xs md:hidden">
+                    {v.vacatedByName && <p className="break-words"><span className="text-slate-400">Replacing</span> {v.vacatedByName}</p>}
+                    {v.filledByName && <p className="break-words"><span className="text-slate-400">Filled by</span> {v.filledByName}</p>}
+                  </div>
+                  {v.status === 'CANCELLED' && v.cancelReason && (
+                    <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-400" title={v.cancelledBy ? `Cancelled by ${v.cancelledBy}` : undefined}>
+                      <span className="text-slate-400">Reason:</span> {v.cancelReason}</p>
+                  )}
+                  {v.status !== 'CANCELLED' && canLink && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {v.poMissing
+                      {v.status === 'OPEN' && (v.poMissing
                         ? can.pos && <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
-                        : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>}
-                      {can.pos && <button onClick={() => cancel(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
+                        : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>)}
+                      <button onClick={() => setLinking(v)} className="btn-secondary px-2 py-1 text-xs" title="Set who this vacancy replaces and who filled it">
+                        <Users className="h-3.5 w-3.5" />Replacing / filled by</button>
+                      {v.status === 'OPEN' && can.pos && <button onClick={() => setCancelling(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
                     </div>
                   )}
                 </td>
@@ -329,6 +361,8 @@ function VacancyTable() {
       </div>
       <PositionModal open={opening} onClose={() => setOpening(false)} />
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
+      {cancelling && <CancelVacancyModal vacancy={cancelling} onClose={() => setCancelling(null)} onDone={() => { setCancelling(null); refresh() }} />}
+      {linking && <VacancyLinksModal vacancy={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); refresh() }} />}
     </div>
   )
 }

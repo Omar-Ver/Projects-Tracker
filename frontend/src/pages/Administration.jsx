@@ -11,7 +11,7 @@ import { fmtDateTime } from '../format'
 import { ConfirmDialog, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle } from '../components/ui'
 
 const KINDS = [
-  { key: 'SECTION', title: 'Sections they can open', hint: 'Pages in the sidebar. The Dashboard is always open.', icon: LayoutGrid },
+  { key: 'SECTION', title: 'Sections they can open', hint: 'Pages in the sidebar.', icon: LayoutGrid },
   { key: 'FIELD', title: 'Sensitive fields they can see', hint: 'Hidden fields come back empty from the server.', icon: EyeOff },
   { key: 'CHANGE', title: 'What they may change', hint: 'Without these, the sections they open are read-only.', icon: Wrench },
 ]
@@ -48,7 +48,7 @@ function accessParts(perms, catalog) {
   const changes = by('CHANGE').filter((p) => has.has(p.key) && !(allEmp && EMP_KEYS.includes(p.key))).map((p) => p.label)
   if (allEmp) changes.splice(Math.min(2, changes.length), 0, 'All employee actions')
   return {
-    sees: sections.length === by('SECTION').length ? 'All sections' : sections.length ? sections.join(', ') : 'Dashboard only',
+    sees: sections.length === by('SECTION').length ? 'All sections' : sections.length ? sections.join(', ') : 'No sections',
     hidden: hidden.length ? hidden.join(', ') : null,
     changes: changes.length ? changes.join(', ') : 'Read-only',
   }

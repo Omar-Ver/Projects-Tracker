@@ -124,9 +124,15 @@ export function AuthProvider({ children }) {
     return {
       emp, projects: has('PROJECTS'), pos: has('POS'), employees: Object.values(emp).some(Boolean), invoices: has('INVOICES'),
       delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
+      // Excel exports from the Employees / Candidates page (granted in Administration)
+      exportExcel: has('ADMIN') || has('EXPORT_EXCEL'),
+      // setting whom a vacancy replaces / who filled it (granted in Administration)
+      vacancyLinks: has('ADMIN') || has('VACANCY_LINKS'),
+      // billing a candidate's unit price across several PO lines (granted in Administration)
+      costSplit: has('ADMIN') || has('COST_SPLIT'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields
       see: Object.fromEntries([
-        ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
+        ['dashboard', 'SEE_DASHBOARD'], ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
         ['invoices', 'SEE_INVOICES'], ['rewards', 'SEE_REWARDS'], ['reports', 'SEE_REPORTS'], ['contacts', 'SEE_CONTACTS'],
         ['salary', 'SEE_SALARY'], ['budget', 'SEE_POSITION_BUDGET'], ['margins', 'SEE_MARGINS'], ['increases', 'SEE_SALARY_INCREASES'],
       ].map(([k, perm]) => [k, has('ADMIN') || has(perm)])),

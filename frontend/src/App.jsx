@@ -34,7 +34,7 @@ export const NAV_GROUPS = [
     { to: '/admin', label: 'System Settings', icon: ShieldCheck, needs: 'admin' },
   ] },
   { label: 'Operations', items: [
-    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, needs: 'see.dashboard' },
     { to: '/projects', label: 'Projects', icon: FolderKanban, needs: 'see.projects' },
     { to: '/purchase-orders', label: 'Purchase Orders', icon: ClipboardList, needs: 'see.pos' },
   ] },
@@ -83,7 +83,10 @@ function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const peekTimer = useRef(null)
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => allows(can, n.needs)) })).filter((g) => g.items.length)
-  const only = (ok, el) => (ok ? el : <Navigate to="/dashboard" replace />)
+  // where to land: the first page in the sidebar they may open (the Dashboard for most people)
+  const home = groups.flatMap((g) => g.items).find((n) => n.to !== '/administration' && n.to !== '/admin')?.to
+    || groups[0]?.items[0]?.to || '/no-access'
+  const only = (ok, el) => (ok ? el : <Navigate to={home} replace />)
   const expanded = pinned || peek                   // desktop only; the drawer is always full width
   const compact = !expanded                         // desktop rail: icons only
 
@@ -199,8 +202,9 @@ function Shell() {
 
       <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
         <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/" element={<Navigate to={home} replace />} />
+          <Route path="/dashboard" element={only(can.see.dashboard, <Dashboard />)} />
+          <Route path="/no-access" element={<NoAccess />} />
           <Route path="/projects" element={only(can.see.projects, <Projects />)} />
           <Route path="/purchase-orders" element={only(can.see.pos, <PurchaseOrders />)} />
           <Route path="/employees" element={only(can.see.employees, <Employees />)} />
@@ -215,7 +219,7 @@ function Shell() {
           <Route path="/administration" element={only(can.admin, <Administration />)} />
           <Route path="/admin" element={only(can.admin, <Admin />)} />
           <Route path="/settings" element={<Navigate to="/admin" replace />} />
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
         <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 pb-4 text-xs text-slate-500 dark:text-slate-400 print:hidden">
           <span>Advansys ESC · Workforce &amp; Purchase Order Management</span>
@@ -260,6 +264,17 @@ function UserMenu() {
         </div>
       )}
       <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} />
+    </div>
+  )
+}
+
+/** Signed in, but no section has been switched on for them yet. */
+function NoAccess() {
+  return (
+    <div className="card mx-auto mt-10 max-w-md p-6 text-center">
+      <ShieldCheck className="mx-auto h-8 w-8 text-slate-400" />
+      <p className="mt-3 font-semibold">No pages are open to you yet</p>
+      <p className="mt-1 text-sm text-slate-500">Ask an administrator to give you access to the Dashboard or another section in Users &amp; Roles.</p>
     </div>
   )
 }

@@ -28,6 +28,11 @@ public class RewardController {
     @GetMapping("/employees/{id}/rewards")
     public List<RewardDto> list(@PathVariable Long id) { return service.list(id); }
 
+    @GetMapping("/employees/{id}/rewards/month-total")
+    public com.poms.web.dto.RewardDtos.MonthTotal monthTotal(@PathVariable Long id, @RequestParam String month) {
+        return service.monthTotal(id, month);
+    }
+
     @PostMapping("/employees/{id}/rewards")
     @ResponseStatus(HttpStatus.CREATED)
     public RewardDto add(@PathVariable Long id, @Valid @RequestBody RewardRequest req) { return service.create(id, req); }

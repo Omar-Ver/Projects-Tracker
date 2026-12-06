@@ -55,9 +55,12 @@ public class ActionService {
     private final ClockService clock;
     private final com.poms.repository.PurchaseOrderRepository orders;
     private final com.poms.repository.EmployeeRepository employees;
+    private final CostSplitService costSplits;
 
     public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
-                         com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees) {
+                         com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees,
+                         CostSplitService costSplits) {
+        this.costSplits = costSplits;
         this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders; this.employees = employees;
     }
 
@@ -82,25 +85,37 @@ public class ActionService {
      */
     private List<LineAlert> lineAlerts(Long poId, LocalDate today) {
         java.time.YearMonth thisMonth = java.time.YearMonth.from(today), next = thisMonth.plusMonths(1), after = next.plusMonths(1);
-        java.util.Map<Long, List<PoAssignment>> byLine = new java.util.HashMap<>();
-        for (PoAssignment a : assignments.findAllWithDetails()) byLine.computeIfAbsent(a.getLineItem().getId(), k -> new ArrayList<>()).add(a);
+        // what each line bills: its own people, less what cost splits move elsewhere, plus what they move here
+        class Need { BigDecimal billed = BigDecimal.ZERO, next = BigDecimal.ZERO, after = BigDecimal.ZERO, monthly = BigDecimal.ZERO;
+                     final java.util.LinkedHashSet<String> people = new java.util.LinkedHashSet<>(); }
+        java.util.Map<Long, Need> byLine = new java.util.HashMap<>();
+        CostSplitService.Plan plan = costSplits.plan();
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            Employee e = a.getEmployee();
+            PurchaseOrder own = a.getLineItem().getPurchaseOrder();
+            LocalDate from = ProRata.billingStart(a.getStartDate(), own.getStartDate());
+            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), own.getEndDate());
+            for (CostSplitService.Charge c : plan.charges(a, from, to)) {
+                Need need = byLine.computeIfAbsent(c.line().getId(), k -> new Need());
+                need.billed = need.billed.add(ProRata.amountBetween(c.rate(), c.from(), ProRata.minOpen(c.to(), thisMonth.atEndOfMonth())));
+                BigDecimal n = ProRata.amountBetween(c.rate(), ProRata.max(c.from(), next.atDay(1)), ProRata.minOpen(c.to(), next.atEndOfMonth()));
+                need.next = need.next.add(n);
+                need.after = need.after.add(ProRata.amountBetween(c.rate(), ProRata.max(c.from(), after.atDay(1)), ProRata.minOpen(c.to(), after.atEndOfMonth())));
+                if (a.isActive() && n.signum() > 0) need.people.add(e.getEmployeeId() + " " + e.getFullName());
+            }
+            if (a.isActive())
+                for (CostSplitService.Charge c : plan.today(a, today)) {
+                    Need need = byLine.computeIfAbsent(c.line().getId(), k -> new Need());
+                    need.monthly = need.monthly.add(c.rate());
+                }
+        }
         List<LineAlert> out = new ArrayList<>();
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             if (po.getStatus() != PoStatus.ACTIVE || (poId != null && !po.getId().equals(poId))) continue;
             for (PoLineItem li : po.getLineItems()) {
-                List<PoAssignment> as = byLine.getOrDefault(li.getId(), List.of());
-                BigDecimal billed = BigDecimal.ZERO, needNext = BigDecimal.ZERO, needAfter = BigDecimal.ZERO, monthly = BigDecimal.ZERO;
-                List<String> people = new ArrayList<>();
-                for (PoAssignment a : as) {
-                    Employee e = a.getEmployee();
-                    LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
-                    LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
-                    billed = billed.add(ProRata.amountBetween(a.getMonthlyRate(), from, ProRata.minOpen(to, thisMonth.atEndOfMonth())));
-                    BigDecimal n = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(from, next.atDay(1)), ProRata.minOpen(to, next.atEndOfMonth()));
-                    needNext = needNext.add(n);
-                    needAfter = needAfter.add(ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(from, after.atDay(1)), ProRata.minOpen(to, after.atEndOfMonth())));
-                    if (a.isActive()) { monthly = monthly.add(a.getMonthlyRate()); if (n.signum() > 0) people.add(e.getEmployeeId() + " " + e.getFullName()); }
-                }
+                Need need = byLine.getOrDefault(li.getId(), new Need());
+                BigDecimal billed = need.billed, needNext = need.next, needAfter = need.after, monthly = need.monthly;
+                List<String> people = new ArrayList<>(need.people);
                 if (needNext.signum() == 0 && needAfter.signum() == 0) continue;   // nobody billed in the coming months
                 BigDecimal left = li.getAllocatedAmount().subtract(billed);
                 String reason;

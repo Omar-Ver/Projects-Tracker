@@ -32,10 +32,13 @@ public class MergeService {
     private final InvoiceRepository invoices;
     private final AuditService audit;
     private final EntityManager em;
+    private final com.poms.repository.CostSplitRepository costSplits;
 
     public MergeService(PurchaseOrderRepository orders, ProjectRepository projects, PoLineItemRepository lines, EmployeeRepository employees,
                         PoAssignmentRepository assignments, VacantPositionRepository vacancies, EmployeeRewardRepository rewards,
-                        SalaryChangeRepository salaryChanges, InvoiceRepository invoices, AuditService audit, EntityManager em) {
+                        SalaryChangeRepository salaryChanges, InvoiceRepository invoices, AuditService audit, EntityManager em,
+                        com.poms.repository.CostSplitRepository costSplits) {
+        this.costSplits = costSplits;
         this.orders = orders; this.projects = projects; this.lines = lines; this.employees = employees; this.assignments = assignments;
         this.vacancies = vacancies; this.rewards = rewards; this.salaryChanges = salaryChanges; this.invoices = invoices;
         this.audit = audit; this.em = em;
@@ -182,6 +185,9 @@ public class MergeService {
         int n = 0;
         for (EmployeeReward r : rewards.findByEmployeeIdOrderByBillingYearDescBillingMonthDescIdDesc(removeId)) { r.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " reward(s) moved");
+        n = 0;
+        for (CostSplit s : costSplits.findByEmployeeIdOrderByStartDateDescIdDesc(removeId)) { s.setEmployee(keep); n++; }
+        if (n > 0) details.add(n + " cost split(s) moved");
         n = 0;
         for (SalaryChange c : salaryChanges.findByEmployeeIdOrderByEffectiveDateDescIdDesc(removeId)) { c.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " salary increase(s) moved");

@@ -42,6 +42,19 @@ public class VacantPosition {
     private Project project;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
+    // why, when and by whom it was cancelled (null unless cancelled)
+    @Column(length = 500)
+    private String cancelReason;
+    private Instant cancelledAt;
+    @Column(length = 100)
+    private String cancelledBy;
+
+    public void cancel(String reason, String by) {
+        this.status = VacancyStatus.CANCELLED; this.cancelReason = reason; this.cancelledAt = Instant.now(); this.cancelledBy = by;
+    }
+    public String getCancelReason() { return cancelReason; }
+    public Instant getCancelledAt() { return cancelledAt; }
+    public String getCancelledBy() { return cancelledBy; }
 
     public BigDecimal getPositionBudget() { return positionBudget; }
     public void setPositionBudget(BigDecimal v) { this.positionBudget = v; }

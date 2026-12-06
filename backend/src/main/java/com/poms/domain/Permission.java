@@ -6,7 +6,7 @@ import java.util.Set;
 /**
  * What a user may do, grouped by kind:
  * <ul>
- *   <li>SECTION - which parts of the app they can open (the Dashboard is always open);</li>
+ *   <li>SECTION - which parts of the app they can open;</li>
  *   <li>FIELD - which sensitive fields they can see (hidden fields come back empty from the server);</li>
  *   <li>CHANGE - what they may create, edit or delete, plus the audit log and administration.</li>
  * </ul>
@@ -21,12 +21,16 @@ public enum Permission {
     EMPLOYEES_EDIT(Kind.CHANGE, "Edit employee profiles", "Edit details and HR fields, bulk edit, add past PO work, rewards"),
     EMPLOYEES_RESIGN(Kind.CHANGE, "Resignations & renewals", "Set or change last working days, renew or end contracts"),
     EMPLOYEES_MOVE(Kind.CHANGE, "Re-allocate employees", "Assign or move someone to another PO line"),
+    COST_SPLIT(Kind.CHANGE, "Split cost across PO lines", "From a candidate's profile, bill their unit price across several POs / line items for a month or a period"),
+    VACANCY_LINKS(Kind.CHANGE, "Vacancy replacing / filled by", "Set or change whom a vacant position replaces and who filled it (closes or re-opens it and links both people)"),
     INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
     DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
     AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),
+    EXPORT_EXCEL(Kind.CHANGE, "Excel exports", "Download Excel sheets of employees, vacant positions and upcoming renewals (all, by project or the selected rows)"),
     ADMIN(Kind.CHANGE, "Administration", "Manage users, roles, permissions, company settings and the system date"),
 
     // ---- sections they can open
+    SEE_DASHBOARD(Kind.SECTION, "Dashboard", "KPIs, PO and project overview, revenue and the dashboard filters"),
     SEE_PROJECTS(Kind.SECTION, "Projects", "Projects page"),
     SEE_POS(Kind.SECTION, "Purchase Orders", "Purchase orders, line items and open positions"),
     SEE_EMPLOYEES(Kind.SECTION, "Employees | Candidates", "Employee list, profiles and vacancies"),

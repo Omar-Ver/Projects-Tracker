@@ -6,13 +6,15 @@ import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
 import { Empty, Field, Modal, PageHeader, Spinner, StatusBadge, useDebounced } from '../components/ui'
 import { SpocProfileModal, spocPath } from './SpocProfile'
+import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
 
 const NONE = '__none__'
 
 /** Project SPOCs: who is the client contact for which POs, their profiles, and bulk assignment. */
 export default function Spocs() {
   const { can } = useAuth()
-  const { version, refresh } = useSystem()
+  const { version, refresh, date } = useSystem()
+  const today = date?.systemDate
   const navigate = useNavigate()
   const [pos, setPos] = useState(null)
   const [profiles, setProfiles] = useState(null)
@@ -86,7 +88,9 @@ export default function Spocs() {
                   {(g.profile?.jobTitle || g.profile?.organization) &&
                     <p className="text-xs text-slate-500">{[g.profile.jobTitle, g.profile.organization].filter(Boolean).join(' · ')}</p>}
                   {g.email && <a href={`mailto:${g.email}`} className="flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"><Mail className="h-3 w-3" />{g.email}</a>}
-                  <p className="text-xs text-slate-500">{g.pos.length} PO{g.pos.length === 1 ? '' : 's'}{g.pos.length ? ` · ${totalOf(g.pos)}` : ''}</p>
+                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500"><span>{g.pos.length} PO{g.pos.length === 1 ? '' : 's'}{g.pos.length ? ` · ${totalOf(g.pos)}` : ''}</span>
+                    {(() => { const n = g.pos.filter((p) => endsInDays(p, today) !== null).length
+                      return n > 0 && <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{n} ending soon</span> })()}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
                   {g.key !== NONE && (g.profile || !can.pos
@@ -110,9 +114,10 @@ export default function Spocs() {
               <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                 {g.pos.map((p) => (
                   <li key={p.id}>
-                    <Link to={`/purchase-orders?po=${encodeURIComponent(p.poNumber)}`} className="flex items-center gap-3 px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <Link to={`/purchase-orders?po=${encodeURIComponent(p.poNumber)}`} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40 ${endsInDays(p, today) !== null ? endingSoonRow : ''}`}>
                       <span className="font-semibold">{p.poNumber}</span><StatusBadge status={p.status} />
                       <span className="min-w-0 flex-1 truncate text-slate-500">{p.projectName}</span>
+                      <PoDates po={p} today={today} />
                       <span className="shrink-0 tabular-nums text-slate-600 dark:text-slate-300">{money(p.totalValue, p.currency)}</span>
                     </Link>
                   </li>

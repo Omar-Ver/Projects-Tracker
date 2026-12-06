@@ -327,10 +327,12 @@ function InvoiceDocument({ p, title, issuedAt }) {
               </tr></thead>
               <tbody className="block divide-y divide-slate-100 sm:table-row-group print:table-row-group dark:divide-slate-800">
                 {p.lines.map((l, i) => (
-                  <tr key={i} className={`grid grid-cols-2 gap-x-3 gap-y-2 px-2 py-3 align-top sm:table-row sm:p-0 print:table-row ${l.kind === 'REWARD' ? 'bg-emerald-50/60 dark:bg-emerald-500/5' : l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}`}>
+                  <tr key={i} className={`grid grid-cols-2 gap-x-3 gap-y-2 px-2 py-3 align-top sm:table-row sm:p-0 print:table-row ${l.kind === 'REWARD' ? 'bg-emerald-50/60 dark:bg-emerald-500/5' : l.adjustment === 'ONE_OFF' ? 'bg-orange-50 dark:bg-orange-500/10' : l.adjustment === 'ONGOING' ? 'bg-violet-50 dark:bg-violet-500/10' : l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}`}>
                     <td className="block min-w-0 sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
                       <p className="break-words font-medium">{l.employeeName}</p>
                       <p className="font-mono text-xs text-slate-500">{l.employeeId}</p>
+                      {l.adjustment === 'ONE_OFF' && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-800 dark:bg-orange-500/20 dark:text-orange-300">ONE-OFF ADJUSTMENT</span>}
+                      {l.adjustment === 'ONGOING' && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:bg-violet-500/20 dark:text-violet-300">ONGOING ADJUSTMENT</span>}
                       {l.note && <p className={`text-xs [overflow-wrap:anywhere] ${l.kind === 'REWARD' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{l.note}</p>}
                     </td>
                     <td className="block min-w-0 text-right sm:table-cell sm:px-3 sm:py-2.5 sm:text-left print:table-cell print:px-3 print:py-2.5 print:text-left">

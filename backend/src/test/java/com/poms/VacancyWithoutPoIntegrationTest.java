@@ -131,7 +131,9 @@ class VacancyWithoutPoIntegrationTest {
 
         // cancelling a PO-less position works too
         JsonNode third = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Third QA"), 201);
-        send(post("/api/vacancies/" + third.get("id").asLong() + "/cancel"), Map.of(), 200);
+        send(post("/api/vacancies/" + third.get("id").asLong() + "/cancel"), Map.of(), 400);   // a reason is required
+        assertThat(send(post("/api/vacancies/" + third.get("id").asLong() + "/cancel"), Map.of("reason", "Client paused the hire"), 200)
+                .get("cancelReason").asText()).isEqualTo("Client paused the hire");
         assertThat(listedAsNoPo(third.get("id").asLong())).isFalse();
     }
 }

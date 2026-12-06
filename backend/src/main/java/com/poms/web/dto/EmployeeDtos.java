@@ -126,7 +126,15 @@ public final class EmployeeDtos {
                              String filledByEmployeeId, String filledByName, LocalDate filledAt, String currency,
                              BigDecimal positionBudget, String notes, Long projectId,
                              /* opened before its PO arrived: no PO line yet */
-                             boolean poMissing, java.time.Instant createdAt) {}
+                             boolean poMissing, java.time.Instant createdAt,
+                             /* why it was cancelled, when and by whom (CANCELLED only) */
+                             String cancelReason, java.time.Instant cancelledAt, String cancelledBy) {}
+
+    /** Cancelling a vacancy needs a reason. */
+    public record VacancyCancelRequest(@jakarta.validation.constraints.NotBlank(message = "Give the reason for cancelling") @Size(max = 500) String reason) {}
+
+    /** Who the vacancy replaces and who filled it (the final state; null clears). */
+    public record VacancyLinksRequest(Long vacatedByEmployeeId, Long filledByEmployeeId) {}
 
     public record EmployeeDetail(Long id, String employeeId, String fullName, String email, String phone, String role,
                                  LocalDate hireDate, LocalDate lastWorkingDay, String status, BigDecimal monthlySalary,
@@ -137,7 +145,27 @@ public final class EmployeeDtos {
                                  BigDecimal positionBudget, String resignationReason, LocalDate resignedOn, String notes,
                                  LocalDate contractEndDate, boolean systemEmployeeId,
                                  /* unit price minus position budget / minus salary: only for roles that may see margins */
-                                 BigDecimal marginOnBudget, BigDecimal marginOnSalary) {}
+                                 BigDecimal marginOnBudget, BigDecimal marginOnSalary,
+                                 /* who replaced whom, oldest first, with this person in it (self = true); empty if none */
+                                 List<ReplacementStep> replacementChain) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
+
+    /**
+     * One person in a replacement chain. vacancyId / replacedOn: the replacement vacancy this person filled and when
+     * (null for the first person in the chain).
+     */
+    public record ReplacementStep(Long employeePk, String employeeId, String fullName, String role, String status,
+                                  LocalDate lastWorkingDay, Long vacancyId, LocalDate replacedOn, boolean self) {}
+
+    /**
+     * Someone a new hire can replace: leaving or gone and not replaced yet, or working on the chosen line.
+     * onThisLine: currently on the chosen PO line. openVacancyId: their open replacement vacancy (closed by the replacement).
+     */
+    public record ReplacementCandidate(Long employeePk, String employeeId, String fullName, String role, String status,
+                                       LocalDate lastWorkingDay, String projectName, String poNumber, String lineNumber,
+                                       Long openVacancyId, boolean onThisLine) {}
+
+    /** Record that this person replaces {@code leaverId} (null removes the link). The leaver's last working day only if they have none. */
+    public record ReplacesRequest(Long leaverId, LocalDate leaverLastWorkingDay) {}
 }

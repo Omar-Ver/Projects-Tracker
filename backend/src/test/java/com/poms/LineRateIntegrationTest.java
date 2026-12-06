@@ -227,6 +227,50 @@ class LineRateIntegrationTest {
         // after the PO ends -> rejected with a field message
         JsonNode err = send(put(url), Map.of("startDate", "2027-01-15"), 422);
         assertThat(err.get("fieldErrors").get("startDate").asText()).contains("2026-12-31");
+
+        // the current line has no end of its own: setting one is refused
+        String period = "/api/purchase-orders/" + poId + "/assignments/" + assignmentId + "/period";
+        JsonNode cur = send(put(period), Map.of("startDate", "2026-02-01", "endDate", "2026-06-30"), 422);
+        assertThat(cur.get("fieldErrors").get("endDate").asText()).contains("re-allocate");
+    }
+
+    @Test
+    void aContractThatAlreadyEndedIsAddedAsResignedHistoryAndItsLinePeriodStaysInsideIt() throws Exception {
+        long projectId = fetch("/api/projects").get(0).get("id").asLong();
+        JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-CONTRACT-1", "projectId", projectId,
+                "startDate", "2026-01-01", "endDate", "2026-12-31", "currency", "EGP",
+                "lineItems", List.of(Map.of("lineNumber", "1", "description", "Dev", "monthlyRate", 30000, "headcount", 1))), 201);
+        long poId = po.get("id").asLong(), lineId = po.get("lineItems").get(0).get("id").asLong();
+        String today = fetch("/api/system/date").get("systemDate").asText();
+        String hire = "2026-02-01", contractEnd = "2026-05-31";
+        assertThat(contractEnd.compareTo(today)).isNegative();
+
+        // hire date + a contract end that has passed -> Resigned on the contract end, the line period is history
+        JsonNode emp = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Ended Contract", "email", "ended.contract@example.test",
+                "phone", "+201000000911", "role", "Dev", "hireDate", hire, "lineItemId", lineId,
+                "extra", Map.of("contractEndDate", contractEnd)), 201);
+        assertThat(emp.get("status").asText()).isEqualTo("RESIGNED");
+        assertThat(emp.get("lastWorkingDay").asText()).isEqualTo(contractEnd);
+        assertThat(emp.get("currentAssignment").isNull()).isTrue();
+        JsonNode h = emp.get("poHistory").get(0);
+        assertThat(h.get("startDate").asText()).isEqualTo(hire);
+        assertThat(h.get("endDate").asText()).isEqualTo(contractEnd);
+        // ...and it took no slot: a normal hire still fits on the line
+        JsonNode normal = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Normal Hire", "email", "normal.hire@example.test",
+                "phone", "+201000000912", "role", "Dev", "hireDate", "2026-06-01", "lineItemId", lineId), 201);
+        assertThat(normal.get("status").asText()).isEqualTo("HIRED");
+
+        // the ended period can be moved, inside the contract only
+        long aid = 0;
+        for (JsonNode u : fetch("/api/dashboard?poNumber=PO-CONTRACT-1").get("purchaseOrders").get(0).get("lineItems").get(0).get("users"))
+            if (u.get("employeeId").asText().equals(emp.get("employeeId").asText())) aid = u.get("assignmentId").asLong();
+        String period = "/api/purchase-orders/" + poId + "/assignments/" + aid + "/period";
+        JsonNode past = send(put(period), Map.of("startDate", "2026-03-01", "endDate", "2026-06-15"), 422);
+        assertThat(past.get("fieldErrors").get("endDate").asText()).contains(contractEnd);
+        send(put(period), Map.of("startDate", "2026-03-01", "endDate", "2026-04-30"), 200);
+        JsonNode moved = fetch("/api/employees/" + emp.get("id").asLong()).get("poHistory").get(0);
+        assertThat(moved.get("startDate").asText()).isEqualTo("2026-03-01");
+        assertThat(moved.get("endDate").asText()).isEqualTo("2026-04-30");
     }
 
     @Test

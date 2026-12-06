@@ -31,7 +31,8 @@ public final class DtoMapper {
                 v.getAvailableFrom(),
                 by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(),
                 po == null ? null : po.getCurrency(),
-                com.poms.security.Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt());
+                com.poms.security.Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt(),
+                v.getCancelReason(), v.getCancelledAt(), v.getCancelledBy());
     }
 
     public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) {
@@ -45,7 +46,8 @@ public final class DtoMapper {
                 e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
     }
 
-    public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today) {
+    public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today,
+                                        List<com.poms.web.dto.EmployeeDtos.ReplacementStep> chain) {
         PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
         List<AssignmentDto> history = assignments.stream().filter(a -> !a.isActive()).map(DtoMapper::assignment).toList();
         boolean sal = com.poms.security.Access.seesSalary(), bud = com.poms.security.Access.seesBudget(), con = com.poms.security.Access.seesContacts();
@@ -55,7 +57,7 @@ public final class DtoMapper {
                 vacancies.stream().map(DtoMapper::vacancy).toList(),
                 e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), bud ? e.getPositionBudget() : null,
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()));
+                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain);
     }
 
     /** Unit price minus a cost, for roles that may see margins. */

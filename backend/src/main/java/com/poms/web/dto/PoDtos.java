@@ -100,6 +100,8 @@ public final class PoDtos {
     public record PositionBudgetRequest(@NotNull(message = "Position budget is required") @PositiveOrZero BigDecimal positionBudget) {}
 
     public record AssignmentStartRequest(@NotNull(message = "Start date is required") LocalDate startDate) {}
+    /** endDate only for time that has ended (the current line runs to the PO end or the last working day). */
+    public record AssignmentPeriodRequest(@NotNull(message = "Start date is required") LocalDate startDate, LocalDate endDate) {}
 
     /** Change an open vacancy's monthly rate (what the replacement will be billed). */
     /**

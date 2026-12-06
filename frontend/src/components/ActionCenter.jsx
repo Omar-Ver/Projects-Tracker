@@ -7,6 +7,7 @@ import { fmtDate, money, plainAmount, fmtHc } from '../format'
 import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
 import { AssignPoModal, PoMissingBadge } from './Positions'
+import { CancelVacancyModal } from './VacancyEdit'
 
 const REASON = {
   PO_CLOSED: { label: 'PO closed', tone: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' },
@@ -65,6 +66,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   const [lwdFor, setLwdFor] = useState(null) // item id key
   const [lwd, setLwd] = useState('')
   const [busy, setBusy] = useState(false)
+  const [cancelling, setCancelling] = useState(null)   // vacancy being cancelled (asks for the reason)
 
   const items = data?.items || []
   const lines = data?.lines || []
@@ -91,17 +93,13 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
     } catch (e) { toast.error('Could not set last working day', errorText(e)) } finally { setBusy(false) }
   }
   const cancelVacancy = async (i) => {
-    setBusy(true)
-    try {
-      await api.post(`/api/vacancies/${i.vacancyId}/cancel`)
-      toast.success('Vacancy cancelled', `${i.poNumber} line ${i.lineNumber}`)
-      refresh()
-    } catch (e) { toast.error('Could not cancel vacancy', errorText(e)) } finally { setBusy(false) }
+    // asks for the reason first
+    setCancelling({ id: i.vacancyId, role: i.name, poNumber: i.poNumber, lineNumber: i.lineNumber, projectName: i.projectName })
   }
 
   return (
     <>
-      <Modal open={open && !moving && !assigning} onClose={onClose} width="max-w-4xl"
+      <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl"
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Action needed'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
         {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 && noPo.length === 0 ? (
@@ -222,6 +220,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
         )}
       </Modal>
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
+      {cancelling && <CancelVacancyModal vacancy={cancelling} onClose={() => setCancelling(null)} onDone={() => { setCancelling(null); refresh() }} />}
       <ReallocateModal open={!!moving} onClose={() => setMoving(null)} onSaved={refresh}
         emp={moving && { id: moving.employeePk, employeeId: moving.employeeId, fullName: moving.name }}
         current={moving && { poNumber: moving.poNumber, projectName: moving.projectName, lineNumber: moving.lineNumber,

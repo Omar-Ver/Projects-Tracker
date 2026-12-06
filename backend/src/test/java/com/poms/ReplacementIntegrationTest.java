@@ -164,8 +164,8 @@ class ReplacementIntegrationTest {
         assertThat(eNow.get("lastWorkingDay").asText()).isEqualTo(today.plusDays(20).toString());
         assertThat(eNow.get("replacementRequested").asBoolean()).isTrue();
         assertThat(eNow.get("vacanciesCreated").get(0).get("filledByEmployeeId").asText()).isEqualTo(f.get("employeeId").asText());
-        // someone not on the line can't be "replaced" there
-        hire("Gamal Seventh", line20, today, Map.of("replacesEmployeeId", e), 422);
+        // someone already replaced (E by Farid) can't be replaced again, from any line
+        assertThat(hire("Gamal Seventh", line20, today, Map.of("replacesEmployeeId", e), 409).get("fieldErrors").get("replacesEmployeeId").asText()).contains("Farid Sixth");
 
         // a position opened by hand on a line that already has an open one asks first
         send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "QA", "lineItemId", line20), 201);

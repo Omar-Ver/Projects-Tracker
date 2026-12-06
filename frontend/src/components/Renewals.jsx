@@ -8,6 +8,7 @@ import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, todayIso } from '../format'
 import { Field, Modal, Spinner } from './ui'
+import { ExcelExportButton } from './ExcelExport'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const SHORT = MONTHS.map((m) => m.slice(0, 3))
@@ -208,6 +209,8 @@ export default function Renewals() {
             </>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <ExcelExportButton key={chosen.length} className={toolBtn} label={chosen.length ? `Export (${chosen.length})` : 'Export'} source="RENEWALS"
+              selected={chosen.map((r) => ({ id: r.id, label: r.fullName }))} renewal={{ month: shownMonth, type: view, overdue: late }} />
             {can.emp.resign && <>
               <button onClick={() => bulk('renew')} className={`${toolBtn} hover:border-emerald-400/30 hover:bg-emerald-400/10 hover:text-emerald-700 dark:hover:text-emerald-200`}>
                 <RefreshCw size={14} />Renew{chosen.length ? ` (${chosen.length})` : ''}

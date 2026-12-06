@@ -27,6 +27,8 @@ public class InvoiceLine {
     @Column(name = "line_type", nullable = false, length = 20) private String lineType = "SERVICE";
     private Long rewardId;
     @Column(length = 500) private String note;
+    /** Cost split on this row: null, ONE_OFF (one month) or ONGOING (a period); colours the billing sheet. */
+    @Column(length = 20) private String adjustment;
 
     protected InvoiceLine() {}
     public InvoiceLine(String poNumber, String lineNumber, String lineDescription, String employeeCode, String employeeName,
@@ -54,6 +56,8 @@ public class InvoiceLine {
     public String getLineType() { return lineType; }
     public Long getRewardId() { return rewardId; }
     public String getNote() { return note; }
+    public String getAdjustment() { return adjustment; }
+    public InvoiceLine withAdjustment(String adjustment) { this.adjustment = adjustment; return this; }
     public InvoiceLine withMeta(String lineType, Long rewardId, String note) {
         this.lineType = lineType == null ? "SERVICE" : lineType; this.rewardId = rewardId; this.note = note; return this;
     }

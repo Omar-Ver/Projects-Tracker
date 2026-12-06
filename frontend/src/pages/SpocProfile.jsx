@@ -7,6 +7,7 @@ import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge, useDebounced } from '../components/ui'
+import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
 
 /** Link to a SPOC's profile page (works whether or not a profile has been created yet). */
 export const spocPath = (name) => `/spocs/${encodeURIComponent(name)}`
@@ -17,7 +18,8 @@ const initials = (name) => name.split(' ').filter(Boolean).map((s) => s[0]).slic
 export default function SpocProfile() {
   const { name } = useParams() // already decoded by the router
   const { can } = useAuth()
-  const { version, refresh } = useSystem()
+  const { version, refresh, date } = useSystem()
+  const today = date?.systemDate
   const navigate = useNavigate()
   const toast = useToast()
   const [pos, setPos] = useState(null)
@@ -36,7 +38,11 @@ export default function SpocProfile() {
 
   const profile = useMemo(() => (profiles || []).find((p) => same(p.name, name)), [profiles, name])
   const mine = useMemo(() => (pos || []).filter((p) => same(p.spocName, name))
-    .sort((a, b) => (a.status === 'ACTIVE' ? 0 : 1) - (b.status === 'ACTIVE' ? 0 : 1) || (b.endDate || '').localeCompare(a.endDate || '')), [pos, name])
+    // ending soon first (soonest on top), then the other active POs, then the rest; latest end date first within each
+    .sort((a, b) => { const sa = endsInDays(a, today), sb = endsInDays(b, today)
+      if ((sa !== null) !== (sb !== null)) return sa !== null ? -1 : 1
+      if (sa !== null) return sa - sb
+      return (a.status === 'ACTIVE' ? 0 : 1) - (b.status === 'ACTIVE' ? 0 : 1) || (b.endDate || '').localeCompare(a.endDate || '') }), [pos, name, today])
   const shown = useMemo(() => {
     const needle = dq.trim().toLowerCase()
     return mine.filter((p) => (tab === 'ALL' || p.status === tab)
@@ -154,10 +160,10 @@ export default function SpocProfile() {
               {shown.map((p) => (
                 <li key={p.id}>
                   <Link to={`/purchase-orders?po=${encodeURIComponent(p.poNumber)}`} title={`Open ${p.poNumber}`}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40 ${endsInDays(p, today) !== null ? endingSoonRow : ''}`}>
                     <span className="flex min-w-[9rem] items-center gap-2"><span className="font-semibold">{p.poNumber}</span><StatusBadge status={p.status} /></span>
                     <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-300">{p.projectName}</span>
-                    <span className="text-xs text-slate-500">{fmtDate(p.startDate)} → {fmtDate(p.endDate)}</span>
+                    <PoDates po={p} today={today} />
                     <span className="w-36 shrink-0 text-right tabular-nums font-medium">{money(p.totalValue, p.currency)}</span>
                     <ArrowRight className="h-4 w-4 shrink-0 text-slate-300" />
                   </Link>

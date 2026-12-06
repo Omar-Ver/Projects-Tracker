@@ -311,7 +311,7 @@ function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
           <button className="btn-secondary px-2 py-1 text-xs" onClick={() => setAddPast(true)}><Plus className="h-3 w-3" />Add past person</button>
         </div>
       )}
-      {addPast && <PastWorkModal line={{ lineItemId: li.lineItemId, lineNumber: li.lineNumber, description: li.description, monthlyRate: li.monthlyRate, poNumber: po.poNumber }}
+      {addPast && <PastWorkModal line={{ lineItemId: li.lineItemId, lineNumber: li.lineNumber, description: li.description, monthlyRate: li.monthlyRate, poNumber: po.poNumber, poStartDate: po.startDate, poEndDate: po.endDate }}
         onClose={() => setAddPast(false)} onSaved={() => { setAddPast(false); onChanged() }} />}
       <div className="overflow-x-auto">
       <table className="w-full min-w-[34rem] table-fixed text-xs md:min-w-0">
@@ -334,9 +334,9 @@ function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
                 <p className="whitespace-nowrap">
                   {fmtDate(u.from)} →
                   {canEdit && (
-                    <button className="ml-1 align-middle text-indigo-600 hover:text-indigo-800 dark:text-indigo-400" title="Change start date on this line"
-                      aria-label={`Change ${u.fullName}'s start date`}
-                      onClick={() => setEditing({ kind: 'start', id: u.assignmentId, name: u.fullName, start: u.startDate || u.from, to: u.to })}>
+                    <button className="ml-1 align-middle text-indigo-600 hover:text-indigo-800 dark:text-indigo-400" title={u.active ? 'Change the start date on this line' : 'Change the start and end dates on this line'}
+                      aria-label={`Change ${u.fullName}'s dates on this line`}
+                      onClick={() => setEditing({ kind: 'start', id: u.assignmentId, name: u.fullName, start: u.startDate || u.from, to: u.to, active: u.active, status: u.status })}>
                       <Pencil className="inline h-3 w-3" />
                     </button>
                   )}
@@ -457,33 +457,53 @@ function RateModal({ po, li, target, onClose, onSaved }) {
   )
 }
 
-/** Move the date a person started on this line (billing on the line follows it). */
+/**
+ * A person's period on this line: the start, and for time that has ended the end too (billing on the line follows
+ * it). The current line has no end of its own: it runs to the PO end or the last working day.
+ */
 function StartDateModal({ po, li, target, onClose, onSaved }) {
   const toast = useToast()
-  const [date, setDate] = useState(target.start || '')
+  const [start, setStart] = useState(target.start || '')
+  const [end, setEnd] = useState(target.active ? '' : (target.to || ''))
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
+  const endChanged = !target.active && end !== (target.to || '')
   const save = async () => {
     setSaving(true); setErrors({})
     try {
-      await api.put(`/api/purchase-orders/${po.poId ?? po.id}/assignments/${target.id}/start-date`, { startDate: date })
-      toast.success('Start date updated', `${target.name}: ${fmtDate(target.start)} → ${fmtDate(date)}`)
+      await api.put(`/api/purchase-orders/${po.poId ?? po.id}/assignments/${target.id}/period`, { startDate: start, endDate: target.active ? null : end || null })
+      toast.success('Dates on the line updated', `${target.name}: ${fmtDate(start)} → ${target.active ? (target.to ? fmtDate(target.to) : 'PO end') : fmtDate(end)}`)
       onSaved()
-    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not change the start date', errorText(e)) } finally { setSaving(false) }
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not change the dates', errorText(e)) } finally { setSaving(false) }
   }
-  const ready = !!date && date !== target.start
+  const ready = !!start && (target.active || !!end) && (start !== target.start || endChanged)
   return (
-    <Modal open onClose={onClose} title={`Change start date · ${target.name}`}
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ready || saving} onClick={save}>Save start date</button></>}>
+    <Modal open onClose={onClose} title={`Dates on this line · ${target.name}`}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ready || saving} onClick={save}>Save dates</button></>}>
       <div className="space-y-4 text-sm">
-        <p className="text-slate-600 dark:text-slate-400">PO <b>{po.poNumber}</b> · line {li.lineNumber} ({li.description}). {target.name} currently starts on this line on <b>{fmtDate(target.start)}</b>{target.to ? <> and ends on <b>{fmtDate(target.to)}</b></> : null}.</p>
-        <Field label="New start date on this line" required error={errors.startDate}>
-          <input type="date" autoFocus className={`input sm:w-56 ${errors.startDate ? 'input-error' : ''}`} max={target.to || undefined} value={date} onChange={(e) => setDate(e.target.value)} />
-        </Field>
+        <p className="text-slate-600 dark:text-slate-400">PO <b>{po.poNumber}</b> ({fmtDate(po.startDate)} → {fmtDate(po.endDate)}) · line {li.lineNumber} ({li.description}).
+          {' '}{target.name} is on this line from <b>{fmtDate(target.start)}</b> to <b>{target.to ? fmtDate(target.to) : 'the PO end'}</b>.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Start on this line" required error={errors.startDate}>
+            <input type="date" autoFocus className={`input ${errors.startDate ? 'input-error' : ''}`} max={(target.active ? target.to : end) || undefined}
+              value={start} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          {target.active ? (
+            <Field label="End on this line" error={errors.endDate}
+              hint={target.status === 'RESIGNING' ? 'Their last working day. Change it from the Resignation panel.' : 'Runs until the PO ends. To end it, re-allocate them or set a last working day.'}>
+              <input type="text" disabled className="input" value={target.to ? fmtDate(target.to) : 'PO end (still on this line)'} />
+            </Field>
+          ) : (
+            <Field label="End on this line" required error={errors.endDate} hint="Before today, and not past their last working day or contract end">
+              <input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} min={start || undefined} max={po.endDate || undefined}
+                value={end} onChange={(e) => setEnd(e.target.value)} />
+            </Field>
+          )}
+        </div>
         <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400">
-          Billing on this line (utilization, remaining, invoices you generate from now on) follows the new date. Days before the PO start are never billed.
-          The date can't overlap the person's other allocations. If this is their first allocation and it started on their hire date, the hire date moves too.
-          Issued invoices never change. Re-generate a month if it needs the new date.
+          The dates must fit the person: inside the PO, not before their hire date, not past their last working day or contract end,
+          and not overlapping their other lines. If this is their first line and it started on their hire date, the hire date moves too.
+          Billing on this line follows the new dates; issued invoices never change (re-generate a month if it needs them).
         </p>
       </div>
     </Modal>

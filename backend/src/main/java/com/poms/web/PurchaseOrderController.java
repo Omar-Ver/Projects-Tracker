@@ -114,6 +114,13 @@ public class PurchaseOrderController {
         return service.changeAssignmentStart(id, assignmentId, req.startDate());
     }
 
+    @PutMapping("/purchase-orders/{id}/assignments/{assignmentId}/period")
+    @Operation(summary = "Change a person's start (and, for time that has ended, end) date on a line")
+    public PurchaseOrderDto assignmentPeriod(@PathVariable Long id, @PathVariable Long assignmentId,
+                                             @Valid @RequestBody com.poms.web.dto.PoDtos.AssignmentPeriodRequest req) {
+        return service.changeAssignmentPeriod(id, assignmentId, req.startDate(), req.endDate());
+    }
+
     @PostMapping("/vacancies")
     @ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     @Operation(summary = "Open a vacant position on a project; the PO line is optional (PO not received yet)")

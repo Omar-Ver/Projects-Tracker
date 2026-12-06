@@ -58,7 +58,9 @@ export default function AddCandidate() {
   useEffect(() => { if (date && !form.hireDate) setForm((f) => ({ ...f, hireDate: date.systemDate })) }, [date]) // eslint-disable-line
   // full lines are listed too: a new hire there can only replace someone on the line
   // someone entered after they already left (resignation date passed) can be put on any line, closed POs too
-  const pastLeaver = !!form.resignedOn && !!date?.systemDate && form.resignedOn <= date.systemDate
+  // a contract end that has already passed (no resignation date) means the same: they left on it, added as history
+  const contractEnded = !form.resignedOn && !!form.contractEndDate && !!date?.systemDate && form.contractEndDate < date.systemDate
+  const pastLeaver = (!!form.resignedOn && !!date?.systemDate && form.resignedOn <= date.systemDate) || contractEnded
   useEffect(() => {
     api.get('/api/allocation-options?includeFull=true' + (pastLeaver ? '&forHistory=true' : '')).then(setOptions).catch(() => {})
   }, [pastLeaver])
@@ -67,11 +69,14 @@ export default function AddCandidate() {
   const [occ, setOcc] = useState(null)          // who holds the chosen line
   const [replaces, setReplaces] = useState('')  // '' (not answered) | 'extra' | employee pk
   const [leaverLwd, setLeaverLwd] = useState('')
+  // everyone the hire can replace: people on this line, and anyone leaving / gone and not replaced yet
+  const [candidates, setCandidates] = useState([])
   useEffect(() => {
-    setOcc(null); setReplaces(''); setLeaverLwd('')
+    setOcc(null); setReplaces(''); setLeaverLwd(''); setCandidates([])
     if (allocMode !== 'line' || !lineItemId) return
     let cancel = false
     api.get(`/api/po-lines/${lineItemId}/occupancy`).then((r) => !cancel && setOcc(r)).catch(() => {})
+    api.get('/api/employees/replacement-candidates' + qs({ lineItemId })).then((r) => !cancel && setCandidates(r)).catch(() => {})
     return () => { cancel = true }
   }, [allocMode, lineItemId])
 
@@ -154,8 +159,12 @@ export default function AddCandidate() {
   const allocationMissing = !selected
   const hasConflicts = Object.keys(conflicts).length > 0
   const occupied = !pastLeaver && allocMode === 'line' && occ && (occ.people.length > 0 || occ.openVacancies.length > 0)
-  const leaver = occupied && replaces && replaces !== 'extra' ? occ.people.find((p) => String(p.employeePk) === replaces) : null
-  const answerMissing = occupied && (!replaces || (leaver?.status === 'HIRED' && !leaverLwd))
+  // the person this hire replaces: on the line (the question below) or anyone picked in the "Replacing" list
+  const leaver = allocMode === 'line' && replaces && replaces !== 'extra'
+    ? (occ?.people.find((p) => String(p.employeePk) === replaces)
+      || (() => { const c = candidates.find((x) => String(x.employeePk) === replaces); return c && { ...c, name: c.fullName } })())
+    : null
+  const answerMissing = (occupied && !replaces) || (leaver?.status === 'HIRED' && !leaverLwd)
   const canSubmit = !missing.length && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
 
   // ---- resume upload
@@ -320,8 +329,11 @@ export default function AddCandidate() {
             <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
             <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate}
               onChange={(e) => { const hireDate = e.target.value; setForm((f) => ({ ...f, hireDate, ...(endByHand.current || !hireDate ? {} : { contractEndDate: contractEndFromHire(hireDate, date?.systemDate) }) })) }} /></Field>
-            <Field label="Contract end date" hint={endByHand.current ? 'Set by hand' : 'Follows the hire date (one year from joining); change it if needed'}>
-              <input type="date" className="input" value={form.contractEndDate} onChange={(e) => { endByHand.current = true; set('contractEndDate')(e) }} />
+            <Field label="Contract end date" error={errorFor('contractEndDate')}
+              hint={contractEnded ? `Already passed: added as Resigned, with ${fmtDate(form.hireDate)} → ${fmtDate(form.contractEndDate)} as their history on the PO line`
+                : endByHand.current ? 'Set by hand. A date that has already passed adds them as Resigned (history)' : 'Follows the hire date (one year from joining); change it if needed'}>
+              <input type="date" className={`input ${contractEnded ? 'border-amber-400 ring-2 ring-amber-400/20' : ''}`} min={form.hireDate || undefined}
+                value={form.contractEndDate} onChange={(e) => { endByHand.current = true; set('contractEndDate')(e) }} />
             </Field>
             {can.see.salary && (
               <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
@@ -412,6 +424,12 @@ export default function AddCandidate() {
                   {' '}· fills vacancy #{selected.vacancyId}
                 </>}
               </p>
+            )}
+            {allocMode === 'line' && lineItemId && can.emp.fill && (
+              <ReplacingPicker candidates={candidates} replaces={replaces} leaver={leaver} hireDate={form.hireDate}
+                onLine={!!occ?.people.some((p) => String(p.employeePk) === replaces)}
+                onChange={(v) => { setReplaces(v || (occupied ? 'extra' : '')); setLeaverLwd('') }}
+                leaverLwd={leaverLwd} setLeaverLwd={setLeaverLwd} error={!occupied && (errorFor('replacesEmployeeId') || errorFor('replacedLastWorkingDay'))} />
             )}
             {occupied && (
               <ReplacementQuestion occ={occ} replaces={replaces} setReplaces={setReplaces} leaverLwd={leaverLwd} setLeaverLwd={setLeaverLwd}
@@ -513,6 +531,44 @@ function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverL
           {' '}instead of taking another slot.</p>
       )}
       {error && <p className="mt-2 text-xs font-medium text-rose-600">{error}</p>}
+    </div>
+  )
+}
+
+/**
+ * "Replacing": anyone this hire replaces, on this line or not (leaving, or gone in the last year, and not replaced yet).
+ * Their open replacement vacancy is closed by this hire, and both profiles show the link.
+ */
+function ReplacingPicker({ candidates, replaces, leaver, onLine, onChange, leaverLwd, setLeaverLwd, hireDate, error }) {
+  const value = replaces && replaces !== 'extra' ? replaces : ''
+  const here = candidates.filter((c) => c.onThisLine), others = candidates.filter((c) => !c.onThisLine)
+  const label = (c) => [`${c.fullName} · ${c.employeeId}`, c.status.charAt(0) + c.status.slice(1).toLowerCase() + (c.lastWorkingDay ? ` (last day ${fmtDate(c.lastWorkingDay)})` : ''),
+    `${c.poNumber} L${c.lineNumber}`, c.openVacancyId && `vacancy #${c.openVacancyId}`].filter(Boolean).join(' · ')
+  const picked = candidates.find((c) => String(c.employeePk) === value)
+  return (
+    <div className="mt-3">
+      <Field label="Replacing" error={error || undefined} hint="Optional. Pick who this hire replaces: their open vacancy is closed, and both profiles show who replaced whom.">
+        <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Not replacing anyone</option>
+          {here.length > 0 && <optgroup label="On this line now">{here.map((c) => <option key={c.employeePk} value={c.employeePk}>{label(c)}</option>)}</optgroup>}
+          {others.length > 0 && <optgroup label="Leaving or left, not replaced yet">{others.map((c) => <option key={c.employeePk} value={c.employeePk}>{label(c)}</option>)}</optgroup>}
+        </select>
+      </Field>
+      {picked && (
+        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+          {picked.openVacancyId ? <>Closes {picked.fullName}'s open vacancy #{picked.openVacancyId}: this hire fills it.</>
+            : <>{picked.fullName} has no open vacancy: one is recorded as filled by this hire.</>}
+          {!picked.onThisLine && <> This hire still goes on the line chosen above ({picked.fullName} was on {picked.poNumber} line {picked.lineNumber}).</>}
+        </p>
+      )}
+      {leaver?.status === 'HIRED' && !onLine && (
+        <Field label={`${leaver.name}'s last working day`} required className="mt-2" hint="Records their resignation; this hire is their replacement.">
+          <input type="date" className="input max-w-xs" value={leaverLwd} onChange={(e) => setLeaverLwd(e.target.value)} />
+        </Field>
+      )}
+      {leaver && hireDate && leaver.lastWorkingDay && hireDate <= leaver.lastWorkingDay && !onLine && (
+        <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">Overlap: the new hire joins on {fmtDate(hireDate)}, before {leaver.name}'s last day ({fmtDate(leaver.lastWorkingDay)}). That's allowed for a handover.</p>
+      )}
     </div>
   )
 }

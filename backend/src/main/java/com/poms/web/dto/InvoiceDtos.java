@@ -36,13 +36,27 @@ public final class InvoiceDtos {
                                  int activeDays, int totalDays, BigDecimal monthlyRate, BigDecimal amount,
                                  boolean proRated, String note, String currency,
                                  /* SERVICE = monthly pro-rata line, REWARD = one-time reward */
-                                 String kind, Long rewardId) {
+                                 String kind, Long rewardId,
+                                 /* cost split on this row: null, ONE_OFF (one month) or ONGOING (a period) */
+                                 String adjustment) {
+        public static final String ONE_OFF = "ONE_OFF", ONGOING = "ONGOING";
+        public InvoiceLineDto(String poNumber, String projectName, String lineNumber, String lineDescription,
+                              String employeeId, String employeeName, LocalDate periodFrom, LocalDate periodTo,
+                              int activeDays, int totalDays, BigDecimal monthlyRate, BigDecimal amount,
+                              boolean proRated, String note, String currency, String kind, Long rewardId) {
+            this(poNumber, projectName, lineNumber, lineDescription, employeeId, employeeName, periodFrom, periodTo,
+                    activeDays, totalDays, monthlyRate, amount, proRated, note, currency, kind, rewardId, null);
+        }
         public InvoiceLineDto(String poNumber, String projectName, String lineNumber, String lineDescription,
                               String employeeId, String employeeName, LocalDate periodFrom, LocalDate periodTo,
                               int activeDays, int totalDays, BigDecimal monthlyRate, BigDecimal amount,
                               boolean proRated, String note, String currency) {
             this(poNumber, projectName, lineNumber, lineDescription, employeeId, employeeName, periodFrom, periodTo,
-                    activeDays, totalDays, monthlyRate, amount, proRated, note, currency, "SERVICE", null);
+                    activeDays, totalDays, monthlyRate, amount, proRated, note, currency, "SERVICE", null, null);
+        }
+        public InvoiceLineDto withNote(String newNote) {
+            return new InvoiceLineDto(poNumber, projectName, lineNumber, lineDescription, employeeId, employeeName, periodFrom, periodTo,
+                    activeDays, totalDays, monthlyRate, amount, proRated, newNote, currency, kind, rewardId, adjustment);
         }
         public boolean reward() { return "REWARD".equals(kind); }
     }

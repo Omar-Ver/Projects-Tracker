@@ -11,7 +11,9 @@ import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../com
 import HistoryTimeline from '../components/History'
 import ReallocateModal from '../components/ReallocateModal'
 import { RewardsSection } from '../components/Rewards'
+import { CostSplitSection } from '../components/CostSplits'
 import PastWorkModal from '../components/PastWork'
+import { ReplacementSection } from '../components/Replacements'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -180,6 +182,8 @@ export default function EmployeeProfile() {
             )}
           </section>
 
+          <CostSplitSection emp={emp} />
+
           {can.see.rewards && <RewardsSection emp={emp} />}
 
           {/* History */}
@@ -212,6 +216,8 @@ export default function EmployeeProfile() {
             ) : <p className="px-5 pb-5 text-sm text-slate-500">No previous PO assignments.</p>}
           </section>
 
+          <ReplacementSection emp={emp} canEdit={can.emp.fill} onChanged={refresh} />
+
           <section className="card p-5">
             <h2 className="mb-4 flex items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />Change history</h2>
             <HistoryTimeline type="Employee" id={emp.id} compact />
@@ -225,6 +231,7 @@ export default function EmployeeProfile() {
                   <li key={v.id} className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={v.status} /> Vacancy #{v.id} on {v.poNumber} line {v.lineNumber} · available from {fmtDate(v.availableFrom)}
                     {v.filledByEmployeeId && <span className="text-slate-500">— filled by {v.filledByEmployeeId} ({v.filledByName})</span>}
+                    {v.status === 'CANCELLED' && v.cancelReason && <span className="text-slate-500">— cancelled: {v.cancelReason}</span>}
                     {v.status === 'OPEN' && <Link className="font-semibold text-indigo-600 hover:underline" to={`/add?vacancy=${v.id}`}>Onboard replacement →</Link>}
                   </li>
                 ))}

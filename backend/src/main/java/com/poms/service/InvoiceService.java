@@ -35,10 +35,12 @@ public class InvoiceService {
     private final RewardService rewards;
     private final PurchaseOrderRepository orders;
     private final ClockService clock;
+    private final CostSplitService costSplits;
 
     public InvoiceService(PoAssignmentRepository assignments, InvoiceRepository invoices, ProjectRepository projects,
                           SettingsService settings, AuditService audit, RewardService rewards,
-                          PurchaseOrderRepository orders, ClockService clock) {
+                          PurchaseOrderRepository orders, ClockService clock, CostSplitService costSplits) {
+        this.costSplits = costSplits;
         this.orders = orders;
         this.clock = clock;
         this.assignments = assignments; this.invoices = invoices; this.projects = projects;
@@ -58,28 +60,46 @@ public class InvoiceService {
                 .orElseThrow(() -> ApiException.rule("Unknown project.", Map.of("projectId", "Project not found.")));
 
         List<Row> rows = new ArrayList<>();
+        CostSplitService.Plan plan = costSplits.plan();
         for (PoAssignment a : assignments.findAllWithDetails()) {
-            PoLineItem li = a.getLineItem();
-            PurchaseOrder po = li.getPurchaseOrder();
-            if (poFilter != null && !po.getPoNumber().equalsIgnoreCase(poFilter)) continue;
-            if (req.projectId() != null && !a.effectiveProject().getId().equals(req.projectId())) continue;
-
+            PoLineItem own = a.getLineItem();
+            PurchaseOrder ownPo = own.getPurchaseOrder();
             Employee e = a.getEmployee();
-            LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
+            LocalDate from = ProRata.billingStart(a.getStartDate(), ownPo.getStartDate());
             LocalDate lwdOrEnd = ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay());
-            LocalDate to = ProRata.minOpen(lwdOrEnd, po.getEndDate());
+            LocalDate to = ProRata.minOpen(lwdOrEnd, ownPo.getEndDate());
             ProRata.Window w = ProRata.window(ym, from, to);
             if (w == null) continue;
 
-            BigDecimal amount = ProRata.amount(a.getMonthlyRate(), w.activeDays(), w.totalDays());
-            boolean starts = w.from().isAfter(monthStart);
-            boolean ends = w.to().isBefore(monthEnd);
-            boolean resignationEnd = ends && e.getLastWorkingDay() != null && e.getLastWorkingDay().equals(w.to());
-            String note = note(starts, ends, resignationEnd, a, e);
-            if (w.from().isBefore(po.getStartDate())) note = join(note, "Before PO start (PO from " + po.getStartDate() + ")");
-            rows.add(new Row(li.getId(), new InvoiceLineDto(po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
-                    li.getDescription(), e.getEmployeeId(), e.getFullName(), w.from(), w.to(), w.activeDays(), w.totalDays(),
-                    a.getMonthlyRate(), amount, !w.fullMonth(), note, po.getCurrency()), starts, resignationEnd));
+            // a cost split bills parts of the unit price on other lines; otherwise this is one charge on the person's own line
+            for (CostSplitService.Charge c : plan.charges(a, w.from(), w.to())) {
+                PoLineItem li = c.line();
+                PurchaseOrder po = li.getPurchaseOrder();
+                boolean onOwnLine = li.getId().equals(own.getId());
+                Project project = onOwnLine ? a.effectiveProject() : po.getProject();
+                if (poFilter != null && !po.getPoNumber().equalsIgnoreCase(poFilter)) continue;
+                if (req.projectId() != null && !project.getId().equals(req.projectId())) continue;
+                ProRata.Window cw = ProRata.window(ym, c.from(), c.to());
+                if (cw == null) continue;
+
+                BigDecimal amount = ProRata.amount(c.rate(), cw.activeDays(), cw.totalDays());
+                // the person's own start / end in the month (not where a split begins or ends)
+                boolean starts = cw.from().equals(w.from()) && w.from().isAfter(monthStart);
+                boolean ends = cw.to().equals(w.to()) && w.to().isBefore(monthEnd);
+                boolean resignationEnd = ends && e.getLastWorkingDay() != null && e.getLastWorkingDay().equals(w.to());
+                String note = note(starts, ends, resignationEnd, a, e);
+                if (cw.from().isBefore(po.getStartDate())) note = join(note, "Before PO start (PO from " + po.getStartDate() + ")");
+                if (c.isSplit()) note = join(note, splitNote(c, a, onOwnLine));
+                // a cost split for one month is a one-off adjustment, for a period an ongoing one
+                String adjustment = !c.isSplit() ? null
+                        : YearMonth.from(c.split().getStartDate()).equals(YearMonth.from(c.split().getEndDate())) ? InvoiceLineDto.ONE_OFF : InvoiceLineDto.ONGOING;
+                // "Net Monthly Pay" is the line item's unit price; the amount is what this row bills for the period
+                BigDecimal unitPrice = li.getMonthlyRate() != null ? li.getMonthlyRate() : c.rate();
+                rows.add(new Row(li.getId(), new InvoiceLineDto(po.getPoNumber(), project.getName(), li.getLineNumber(),
+                        li.getDescription(), e.getEmployeeId(), e.getFullName(), cw.from(), cw.to(), cw.activeDays(), cw.totalDays(),
+                        unitPrice, amount, !cw.fullMonth(), note, po.getCurrency(), "SERVICE", null, adjustment),
+                        starts && onOwnLine, resignationEnd && onOwnLine));
+            }
         }
 
         // Flag back-fill handovers: same line item, one person leaves and another starts within the month.
@@ -90,9 +110,7 @@ public class InvoiceService {
             boolean handover = peers.stream().anyMatch(Row::endsByResignation) && peers.stream().anyMatch(Row::startsInMonth);
             InvoiceLineDto d = r.dto();
             if (handover && (r.endsByResignation() || r.startsInMonth())) {
-                d = new InvoiceLineDto(d.poNumber(), d.projectName(), d.lineNumber(), d.lineDescription(), d.employeeId(),
-                        d.employeeName(), d.periodFrom(), d.periodTo(), d.activeDays(), d.totalDays(), d.monthlyRate(),
-                        d.amount(), d.proRated(), join(d.note(), "Backfill handover"), d.currency());
+                d = d.withNote(join(d.note(), "Backfill handover"));
             }
             lines.add(d);
         }
@@ -123,7 +141,7 @@ public class InvoiceService {
         for (InvoiceLineDto l : p.lines()) {
             inv.addLine(new InvoiceLine(l.poNumber(), l.lineNumber(), l.lineDescription(), l.employeeId(), l.employeeName(),
                     l.periodFrom(), l.periodTo(), l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount())
-                    .withMeta(l.kind(), l.rewardId(), l.note()));
+                    .withMeta(l.kind(), l.rewardId(), l.note()).withAdjustment(l.adjustment()));
         }
         invoices.save(inv);
         audit.record("INVOICE_ISSUED", "Invoice", inv.getId(), number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency());
@@ -191,7 +209,7 @@ public class InvoiceService {
                 l.getLineDescription(), l.getEmployeeCode(), l.getEmployeeName(), l.getPeriodFrom(), l.getPeriodTo(),
                 l.getActiveDays(), l.getTotalDays(), l.getMonthlyRate(), l.getAmount(),
                 !"REWARD".equals(l.getLineType()) && l.getActiveDays() != l.getTotalDays(),
-                l.getNote(), inv.getCurrency(), l.getLineType(), l.getRewardId())).toList();
+                l.getNote(), inv.getCurrency(), l.getLineType(), l.getRewardId(), l.getAdjustment())).toList();
         return new IssuedInvoice(summary(inv), assemble(inv.getBillingYear(), inv.getBillingMonth(), inv.getProjectId(),
                 projectName, inv.getPoNumber(), lines));
     }
@@ -227,4 +245,13 @@ public class InvoiceService {
     }
 
     private static String join(String a, String b) { return a == null ? b : a + " · " + b; }
+
+    /** On each row of a cost split: what part of the person's unit price this line carries. */
+    private static String splitNote(CostSplitService.Charge c, PoAssignment a, boolean onOwnLine) {
+        String pct = BigDecimal.valueOf(CostSplitService.pct(c.fraction())).stripTrailingZeros().toPlainString();
+        String of = " of unit price " + CostSplitService.money(a.getMonthlyRate());
+        return onOwnLine ? "Cost split: " + pct + "% here" + of + ", the rest on other PO lines"
+                : "Cost split: " + pct + "%" + of + " (own line " + a.getLineItem().getPurchaseOrder().getPoNumber()
+                  + " line " + a.getLineItem().getLineNumber() + ")";
+    }
 }

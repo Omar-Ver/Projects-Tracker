@@ -41,11 +41,13 @@ public class DashboardService {
     private final PurchaseOrderService poService;
     private final ClockService clock;
     private final InvoiceService invoices;
+    private final CostSplitService costSplits;
 
     public DashboardService(PurchaseOrderRepository orders, PoAssignmentRepository assignments,
                             VacantPositionRepository vacancies, PurchaseOrderService poService, ClockService clock,
-                            InvoiceService invoices) {
+                            InvoiceService invoices, CostSplitService costSplits) {
         this.invoices = invoices;
+        this.costSplits = costSplits;
         this.orders = orders; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
     }
@@ -53,8 +55,11 @@ public class DashboardService {
     @Transactional(readOnly = true)
     public DashboardResponse build(DashboardFilter f) {
         LocalDate today = clock.today();
-        Map<Long, List<PoAssignment>> byLine = assignments.findAllWithDetails().stream()
+        List<PoAssignment> all = assignments.findAllWithDetails();
+        Map<Long, List<PoAssignment>> byLine = all.stream()
                 .collect(Collectors.groupingBy(a -> a.getLineItem().getId()));
+        CostSplitService.Plan plan = costSplits.plan();
+        Map<Long, PoAssignment> byId = all.stream().collect(Collectors.toMap(PoAssignment::getId, a -> a));
         Map<Long, List<VacantPosition>> openByLine = vacancies.findAllWithDetails().stream()
                 .filter(v -> v.getStatus() == VacancyStatus.OPEN && v.hasPo())
                 .collect(Collectors.groupingBy(v -> v.getLineItem().getId()));
@@ -67,7 +72,9 @@ public class DashboardService {
                 List<PoAssignment> as = byLine.getOrDefault(li.getId(), List.of());
                 List<VacantPosition> vs = openByLine.getOrDefault(li.getId(), List.of());
                 if (!matches(f, po, li, as, vs)) continue;
-                lines.add(lineRow(po, li, as, vs, usage, today));
+                // people on other lines whose cost split charges part of their unit price to this line
+                List<PoAssignment> guests = plan.guestAssignments(li.getId()).stream().map(byId::get).filter(Objects::nonNull).toList();
+                lines.add(lineRow(po, li, as, guests, vs, usage, today, plan));
             }
             if (lines.isEmpty()) continue;
             // Filtering by a project that shares this PO (e.g. "Cash 25-2" on a "Cash" PO): show it under that project.
@@ -97,7 +104,9 @@ public class DashboardService {
         int lineCount = poRows.stream().mapToInt(p -> p.lineItems().size()).sum();
         Totals totals = new Totals(projectRows.size(), poRows.size(), lineCount,
                 sum(poRows.stream().map(PoRow::metrics).toList()));
-        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows, revenue(f, poRows, today),
+        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows,
+                // the revenue panel is on the Dashboard only; the PO and Projects pages reuse the rest of this data
+                com.poms.security.Access.can(Permission.SEE_DASHBOARD) ? revenue(f, poRows, today) : null,
                 facets(f, byLine, openByLine));
     }
 
@@ -141,29 +150,40 @@ public class DashboardService {
 
     // ------------------------------------------------------------------ per line item
 
-    private LineRow lineRow(PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs,
-                            Map<Long, PurchaseOrderService.SlotUsage> usage, LocalDate today) {
+    private LineRow lineRow(PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<PoAssignment> guests, List<VacantPosition> vs,
+                            Map<Long, PurchaseOrderService.SlotUsage> usage, LocalDate today, CostSplitService.Plan plan) {
         BigDecimal utilized = BigDecimal.ZERO;
         BigDecimal forecast = BigDecimal.ZERO;
         long active = 0, resigning = 0;
         List<EmployeeChip> chips = new ArrayList<>();
-        record Use(PoAssignment a, LocalDate from, LocalDate to, BigDecimal used, BigDecimal ahead) {}
+        record Use(PoAssignment a, LocalDate from, LocalDate to, BigDecimal rate, BigDecimal used, BigDecimal ahead) {}
         List<Use> uses = new ArrayList<>();
 
-        for (PoAssignment a : as) {
+        // the people on the line, then those on other lines whose cost split charges part of their price here
+        List<PoAssignment> everyone = new ArrayList<>(as);
+        everyone.addAll(guests);
+        for (PoAssignment a : everyone) {
             Employee e = a.getEmployee();
-            LocalDate start = ProRata.billingStart(a.getStartDate(), po.getStartDate());
-            LocalDate end = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
-            BigDecimal used = ProRata.amountBetween(a.getMonthlyRate(), start, ProRata.minOpen(end, today));
-            BigDecimal ahead = BigDecimal.ZERO;
+            boolean onLine = a.getLineItem().getId().equals(li.getId());
+            PurchaseOrder own = a.getLineItem().getPurchaseOrder();
+            LocalDate start = ProRata.billingStart(a.getStartDate(), own.getStartDate());
+            LocalDate end = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), own.getEndDate());
+            // only the time charged to this line (a cost split moves some of it to other lines)
+            List<CostSplitService.Charge> here = plan.chargesOn(a, start, end, li.getId());
+            if (here.isEmpty() && !onLine) continue;
+            BigDecimal used = BigDecimal.ZERO, ahead = BigDecimal.ZERO;
+            for (CostSplitService.Charge c : here) {
+                used = used.add(ProRata.amountBetween(c.rate(), c.from(), ProRata.minOpen(c.to(), today)));
+                if (a.isActive()) ahead = ahead.add(ProRata.amountBetween(c.rate(), ProRata.max(c.from(), today.plusDays(1)), c.to()));
+            }
             utilized = utilized.add(used);
-            if (a.isActive()) {
-                ahead = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(start, today.plusDays(1)), end);
-                forecast = forecast.add(ahead);
+            forecast = forecast.add(ahead);
+            if (a.isActive() && onLine) {
                 if (e.getStatus() == EmployeeStatus.RESIGNING) resigning++; else active++;
                 chips.add(new EmployeeChip(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), e.getLastWorkingDay()));
             }
-            uses.add(new Use(a, start, end, used, ahead));
+            if (onLine) uses.add(new Use(a, start, end, a.getMonthlyRate(), used, ahead));
+            else uses.add(new Use(a, here.get(0).from(), here.get(here.size() - 1).to(), here.get(0).rate(), used, ahead));
         }
         // Who used this line and how much (current people first, then past ones by most recent).
         // Share = what the person has used so far as a % of the line's budget: 0% when nothing was billed yet,
@@ -176,7 +196,7 @@ public class DashboardService {
                     double share = lineBudget.signum() <= 0 ? 0 : u.used().multiply(BigDecimal.valueOf(100))
                             .divide(lineBudget, 1, RoundingMode.HALF_UP).doubleValue();
                     return new LineUser(u.a().getId(), e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
-                            u.from(), u.to(), u.a().getMonthlyRate(), u.used(), u.ahead(), share, u.a().getStartDate());
+                            u.from(), u.to(), u.rate(), u.used(), u.ahead(), share, u.a().getStartDate());
                 }).toList();
         List<VacancyChip> vacancyChips = new ArrayList<>();
         for (VacantPosition v : vs) {

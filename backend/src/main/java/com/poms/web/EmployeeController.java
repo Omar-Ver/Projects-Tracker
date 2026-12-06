@@ -65,6 +65,17 @@ public class EmployeeController {
     @Operation(summary = "Permanently delete an employee entered by mistake (refused once they are on an issued invoice)")
     public void delete(@PathVariable Long id) { service.delete(id); }
 
+    @GetMapping("/employees/replacement-candidates")
+    @Operation(summary = "People a hire can replace: working on the given line, or leaving / gone in the last year and not replaced yet")
+    public List<ReplacementCandidate> replacementCandidates(@RequestParam(required = false) Long lineItemId,
+                                                            @RequestParam(required = false) Long forEmployee) {
+        return service.replacementCandidates(lineItemId, forEmployee);
+    }
+
+    @PutMapping("/employees/{id}/replaces")
+    @Operation(summary = "Record who this person replaces (closes the leaver's open replacement vacancy); leaverId null removes it")
+    public EmployeeDetail replaces(@PathVariable Long id, @RequestBody ReplacesRequest req) { return service.setReplaces(id, req); }
+
     @PostMapping("/employees/{id}/past-assignments")
     @Operation(summary = "Add past PO work that wasn't recorded at the time (PO line + period)")
     public EmployeeDetail addPast(@PathVariable Long id, @Valid @RequestBody PastAssignmentRequest req) { return service.addPastAssignment(id, req); }
@@ -94,8 +105,12 @@ public class EmployeeController {
     public List<VacancyDto> vacancies(@RequestParam(required = false) String status) { return service.listVacancies(status); }
 
     @PostMapping("/vacancies/{id}/cancel")
-    @Operation(summary = "Cancel an open vacancy")
-    public VacancyDto cancelVacancy(@PathVariable Long id) { return service.cancelVacancy(id); }
+    @Operation(summary = "Cancel an open vacancy (a reason is required)")
+    public VacancyDto cancelVacancy(@PathVariable Long id, @Valid @RequestBody VacancyCancelRequest req) { return service.cancelVacancy(id, req.reason()); }
+
+    @PutMapping("/vacancies/{id}/links")
+    @Operation(summary = "Set who a vacancy replaces and who filled it (filling closes it and links both people)")
+    public VacancyDto vacancyLinks(@PathVariable Long id, @RequestBody VacancyLinksRequest req) { return service.editVacancyLinks(id, req); }
 
     @PostMapping(value = "/resumes/parse", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Parse a PDF / DOCX / TXT resume and pre-check duplicates")

@@ -89,6 +89,20 @@ class RewardsAndSpocIntegrationTest {
         assertThat(r.get("poNumber").asText()).isEqualTo(po);
         assertThat(r.get("invoicedOn").size()).isZero();
 
+        // the pop-up's month total counts the reward on top of the line billing
+        JsonNode t = fetch("/api/employees/" + pk + "/rewards/month-total?month=" + month);
+        assertThat(t.get("rewards").decimalValue()).isEqualByComparingTo("5000");
+        assertThat(t.get("billing").decimalValue()).isPositive();
+
+        // after the PO ended: asked first (409), then added on "yes" with a note saying so
+        Map<String, Object> late = new java.util.HashMap<>(Map.of("amount", 250, "month", "2099-01", "lineItemId", cur.get("lineItemId").asLong(), "note", "Late bonus"));
+        JsonNode ask = send(post("/api/employees/" + pk + "/rewards"), late, 409);
+        assertThat(ask.get("fieldErrors").get("afterPoEnd").asText()).contains(po);
+        late.put("afterPoEnd", true);
+        JsonNode lateReward = send(post("/api/employees/" + pk + "/rewards"), late, 201);
+        assertThat(lateReward.get("note").asText()).startsWith("Late bonus | ").contains("Added after the PO end");
+        mvc.perform(delete("/api/employees/" + pk + "/rewards/" + lateReward.get("id").asLong())).andExpect(status().isNoContent());
+
         JsonNode after = fetch("/api/invoices/preview?year=" + month.getYear() + "&month=" + month.getMonthValue() + "&poNumber=" + po);
         assertThat(after.get("total").decimalValue()).isEqualByComparingTo(totalBefore.add(new BigDecimal("5000")));
         JsonNode line = null;

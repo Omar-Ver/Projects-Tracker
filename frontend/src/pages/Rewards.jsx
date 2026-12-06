@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Gift, Search } from 'lucide-react'
+import { Gift, Plus, Search } from 'lucide-react'
 import { api } from '../api'
-import { useSystem } from '../context'
+import { useAuth, useSystem } from '../context'
 import { fmtDate, money, plainAmount } from '../format'
 import { Empty, PageHeader, Spinner, useDebounced } from '../components/ui'
 import { monthLabel } from '../components/Rewards'
+import { RewardModal } from '../components/RewardModal'
 
 /** History of every one-time reward; a row opens the person's profile (rewards + change history). */
 export default function Rewards() {
-  const { version } = useSystem()
+  const { version, refresh } = useSystem()
+  const { can } = useAuth()
+  const [adding, setAdding] = useState(false)
   const navigate = useNavigate()
   const [rows, setRows] = useState(null)
   const [q, setQ] = useState('')
@@ -42,7 +45,9 @@ export default function Rewards() {
 
   return (
     <div>
-      <PageHeader title="Rewards" subtitle="Every one-time reward granted by the client. Click a row to open the person's profile and history." />
+      <PageHeader title="Rewards" subtitle="Every one-time reward granted by the client. Click a row to open the person's profile and history."
+        actions={can.emp.edit && <button className="btn-primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add reward</button>} />
+      {adding && <RewardModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh() }} />}
       <div className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 lg:flex-row lg:items-center">
           <div className="relative flex-1">

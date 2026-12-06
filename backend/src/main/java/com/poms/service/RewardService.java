@@ -4,6 +4,7 @@ import com.poms.common.ApiException;
 import com.poms.domain.*;
 import com.poms.repository.*;
 import com.poms.web.dto.InvoiceDtos.InvoiceLineDto;
+import com.poms.web.dto.RewardDtos.MonthTotal;
 import com.poms.web.dto.RewardDtos.RewardDto;
 import com.poms.web.dto.RewardDtos.RewardRequest;
 import org.springframework.security.core.Authentication;
@@ -11,6 +12,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -32,11 +34,12 @@ public class RewardService {
     private final PoAssignmentRepository assignments;
     private final InvoiceRepository invoices;
     private final AuditService audit;
+    private final ClockService clock;
 
     public RewardService(EmployeeRewardRepository rewards, EmployeeRepository employees, PoLineItemRepository lineItems,
-                         PoAssignmentRepository assignments, InvoiceRepository invoices, AuditService audit) {
+                         PoAssignmentRepository assignments, InvoiceRepository invoices, AuditService audit, ClockService clock) {
         this.rewards = rewards; this.employees = employees; this.lineItems = lineItems;
-        this.assignments = assignments; this.invoices = invoices; this.audit = audit;
+        this.assignments = assignments; this.invoices = invoices; this.audit = audit; this.clock = clock;
     }
 
     public record Billable(PurchaseOrder po, Project project, InvoiceLineDto line) {}
@@ -62,21 +65,68 @@ public class RewardService {
         PurchaseOrder po = li.getPurchaseOrder();
         YearMonth month = YearMonth.parse(req.month());
         LocalDate from = month.atDay(1), to = month.atEndOfMonth();
-        if (po.getStartDate().isAfter(to) || po.getEndDate().isBefore(from))
-            throw ApiException.rule("Month outside the PO period.", Map.of("month",
-                    "PO " + po.getPoNumber() + " runs " + po.getStartDate() + " to " + po.getEndDate() + "; pick a month inside it."));
+        if (po.getStartDate().isAfter(to))
+            throw ApiException.rule("Month before the PO starts.", Map.of("month",
+                    "PO " + po.getPoNumber() + " starts on " + po.getStartDate() + "; pick that month or a later one."));
+        // after the PO ended (or on a closed PO): allowed once the user confirms, and the reward says so in its note
+        String afterEnd = afterPoEnd(po, from);
+        if (afterEnd != null && !Boolean.TRUE.equals(req.afterPoEnd()))
+            throw ApiException.conflict("This reward is after the PO ended. Add it anyway?", Map.of("afterPoEnd", afterEnd));
         if (e.getHireDate().isAfter(to))
             throw ApiException.rule("Before the hire date.", Map.of("month", e.getFullName() + " joins on " + e.getHireDate() + "."));
         if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(from))
             throw ApiException.rule("After the last working day.", Map.of("month", e.getFullName() + " left on " + e.getLastWorkingDay() + "."));
+        String note = blank(req.note());
+        if (afterEnd != null) {
+            String auto = afterEnd + " Added after the PO end, confirmed by " + currentUser() + ".";
+            note = note == null ? auto : note + " | " + auto;
+            if (note.length() > 500) note = note.substring(0, 500);
+        }
         EmployeeReward r = rewards.save(new EmployeeReward(e, li, month, req.amount().setScale(2, RoundingMode.HALF_UP),
-                blank(req.reference()), blank(req.note()), currentUser()));
+                blank(req.reference()), note, currentUser()));
         audit.record("REWARD_ADDED", "Employee", e.getId(), e.getEmployeeId(), "One-time reward " + r.getAmount() + " " + po.getCurrency()
                 + " on " + po.getPoNumber() + " / line " + li.getLineNumber() + " for " + month
                 + (r.getReference() == null ? "" : ", ref " + r.getReference()));
         audit.record("REWARD_ADDED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
                 e.getEmployeeId() + " " + e.getFullName() + ": one-time reward " + r.getAmount() + " for " + month);
         return dto(r);
+    }
+
+    /** Why this reward is "after the PO": the PO is closed, has ended, or the billing month starts after its end date. Null if none. */
+    private String afterPoEnd(PurchaseOrder po, LocalDate monthStart) {
+        if (po.getStatus() == PoStatus.CLOSED) return "PO " + po.getPoNumber() + " is closed.";
+        if (po.getEndDate() != null && po.getEndDate().isBefore(monthStart))
+            return "PO " + po.getPoNumber() + " ended on " + po.getEndDate() + ", before this billing month.";
+        if ("ENDED".equals(po.displayStatus(clock.today()))) return "PO " + po.getPoNumber() + " ended on " + po.getEndDate() + ".";
+        return null;
+    }
+
+    /**
+     * The person's total for a month, shown before a reward is added: what their PO line(s) bill for the days they are on
+     * them (pro-rata, within the PO dates and up to their last working day) plus the rewards already on that month.
+     */
+    @Transactional(readOnly = true)
+    public MonthTotal monthTotal(Long employeePk, String monthText) {
+        Employee e = employees.findById(employeePk).orElseThrow(() -> ApiException.notFound("Employee " + employeePk + " not found."));
+        YearMonth month = YearMonth.parse(monthText);
+        BigDecimal billing = BigDecimal.ZERO, given = BigDecimal.ZERO;
+        String currency = null;
+        for (PoAssignment a : assignments.findByEmployeeIdOrderByStartDateDesc(e.getId())) {
+            PurchaseOrder po = a.getLineItem().getPurchaseOrder();
+            LocalDate from = ProRata.max(ProRata.billingStart(a.getStartDate(), po.getStartDate()), e.getHireDate());
+            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+            ProRata.Window w = from == null ? null : ProRata.window(month, from, to);
+            if (w == null || a.getMonthlyRate() == null) continue;
+            billing = billing.add(ProRata.amount(a.getMonthlyRate(), w.activeDays(), w.totalDays()));
+            if (currency == null) currency = po.getCurrency();
+        }
+        for (EmployeeReward r : rewards.findByEmployeeIdOrderByBillingYearDescBillingMonthDescIdDesc(e.getId())) {
+            if (r.getBillingYear() != month.getYear() || r.getBillingMonth() != month.getMonthValue()) continue;
+            given = given.add(r.getAmount());
+            if (currency == null) currency = r.getLineItem().getPurchaseOrder().getCurrency();
+        }
+        BigDecimal salary = com.poms.security.Access.seesSalary() ? e.getMonthlySalary() : null;
+        return new MonthTotal(month.toString(), currency, billing.setScale(2, RoundingMode.HALF_UP), given.setScale(2, RoundingMode.HALF_UP), salary);
     }
 
     @Transactional

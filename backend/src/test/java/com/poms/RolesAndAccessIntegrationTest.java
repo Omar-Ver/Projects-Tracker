@@ -178,4 +178,26 @@ class RolesAndAccessIntegrationTest {
         adminFix.put("fullName", rd.get("fullName").asText().trim() + " Jr");
         assertThat(call(admin, put("/api/employees/" + rd.get("id").asLong()), adminFix, 200).get("fullName").asText()).endsWith(" Jr");
     }
+
+    @Test
+    void theDashboardIsASectionThatCanBeSwitchedOff() throws Exception {
+        // with the section: the dashboard and its revenue panel
+        MockMvc withIt = as("qa-roles-pmo", "PERM_SEE_DASHBOARD", "PERM_SEE_POS");
+        assertThat(call(withIt, get("/api/dashboard"), null, 200).get("revenue").isNull()).isFalse();
+        // without it: the PO and Projects pages still get their PO data, but the dashboard-only revenue is left out
+        // (permissions are read from the saved user on each request, so this one is saved without the Dashboard)
+        if (!users.existsByUsername("qa-dash-off")) {
+            AppUser off = new AppUser("qa-dash-off", "QA", encoder.encode("qa-pass-123"), UserRole.CUSTOM);
+            off.setPermissionSet(java.util.EnumSet.of(com.poms.domain.Permission.SEE_POS));
+            off.setMustChangePassword(false);
+            users.save(off);
+        }
+        MockMvc without = as("qa-dash-off", "PERM_SEE_POS");
+        JsonNode d = call(without, get("/api/dashboard"), null, 200);
+        assertThat(d.get("revenue").isNull()).isTrue();
+        assertThat(d.get("purchaseOrders").isArray()).isTrue();
+        // every built-in role keeps it
+        for (UserRole r : UserRole.values())
+            if (r != UserRole.CUSTOM) assertThat(r.defaults()).contains(com.poms.domain.Permission.SEE_DASHBOARD);
+    }
 }

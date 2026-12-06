@@ -42,9 +42,12 @@ public class PoConsumptionService {
     private final EmployeeRewardRepository rewards;
     private final InvoiceRepository invoices;
     private final ClockService clock;
+    private final CostSplitService costSplits;
 
     public PoConsumptionService(PurchaseOrderRepository orders, PoAssignmentRepository assignments, VacantPositionRepository vacancies,
-                                EmployeeRewardRepository rewards, InvoiceRepository invoices, ClockService clock) {
+                                EmployeeRewardRepository rewards, InvoiceRepository invoices, ClockService clock,
+                                CostSplitService costSplits) {
+        this.costSplits = costSplits;
         this.orders = orders; this.assignments = assignments; this.vacancies = vacancies; this.rewards = rewards;
         this.invoices = invoices; this.clock = clock;
     }
@@ -70,33 +73,52 @@ public class PoConsumptionService {
         Map<Long, Integer> peoplePerLine = new HashMap<>();
         List<PersonRow> people = new ArrayList<>();
 
+        CostSplitService.Plan plan = costSplits.plan();
         for (PoAssignment a : assignments.findAllWithDetails()) {
-            if (!lineIds.contains(a.getLineItem().getId())) continue;
+            boolean onPo = lineIds.contains(a.getLineItem().getId());
             Employee e = a.getEmployee();
-            LocalDate from = ProRata.billingStart(a.getStartDate(), start);
-            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), end);
+            PurchaseOrder own = a.getLineItem().getPurchaseOrder();
+            LocalDate from = ProRata.billingStart(a.getStartDate(), own.getStartDate());
+            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), own.getEndDate());
             if (to.isBefore(from)) continue;
+            // the time charged to this PO's lines: all of it, or what a cost split moves here from another PO
+            List<CostSplitService.Charge> here = plan.charges(a, from, to).stream().filter(c -> lineIds.contains(c.line().getId())).toList();
+            if (here.isEmpty() && !onPo) continue;
             BigDecimal used = BigDecimal.ZERO, ahead = BigDecimal.ZERO;
-            for (YearMonth y = YearMonth.from(from); !y.isAfter(YearMonth.from(to)); y = y.plusMonths(1)) {
-                LocalDate ms = ProRata.max(y.atDay(1), from), me = ProRata.minOpen(y.atEndOfMonth(), to);
-                BigDecimal[] row = m.get(y);
-                if (row == null) continue;
-                if (!ms.isAfter(today)) {
-                    BigDecimal u = ProRata.amountBetween(a.getMonthlyRate(), ms, ProRata.minOpen(me, today));
-                    row[0] = row[0].add(u); used = used.add(u);
+            for (CostSplitService.Charge c : here) {
+                BigDecimal cUsed = BigDecimal.ZERO, cAhead = BigDecimal.ZERO;
+                for (YearMonth y = YearMonth.from(c.from()); !y.isAfter(YearMonth.from(c.to())); y = y.plusMonths(1)) {
+                    LocalDate ms = ProRata.max(y.atDay(1), c.from()), me = ProRata.minOpen(y.atEndOfMonth(), c.to());
+                    BigDecimal[] row = m.get(y);
+                    if (row == null) continue;
+                    if (!ms.isAfter(today)) {
+                        BigDecimal u = ProRata.amountBetween(c.rate(), ms, ProRata.minOpen(me, today));
+                        row[0] = row[0].add(u); cUsed = cUsed.add(u);
+                    }
+                    if (me.isAfter(today) && a.isActive()) {
+                        BigDecimal p = ProRata.amountBetween(c.rate(), ProRata.max(ms, today.plusDays(1)), me);
+                        row[1] = row[1].add(p); cAhead = cAhead.add(p);
+                    }
                 }
-                if (me.isAfter(today) && a.isActive()) {
-                    BigDecimal p = ProRata.amountBetween(a.getMonthlyRate(), ProRata.max(ms, today.plusDays(1)), me);
-                    row[1] = row[1].add(p); ahead = ahead.add(p);
-                }
-                LocalDate snap = y.atEndOfMonth().isAfter(today) && !y.isAfter(YearMonth.from(today)) ? today : y.atEndOfMonth();
-                if (!from.isAfter(snap) && !to.isBefore(snap)) heads.merge(y, 1, Integer::sum);
+                BigDecimal[] l = perLine.computeIfAbsent(c.line().getId(), k -> zeros());
+                l[0] = l[0].add(cUsed); l[1] = l[1].add(cAhead);
+                used = used.add(cUsed); ahead = ahead.add(cAhead);
             }
-            BigDecimal[] l = perLine.computeIfAbsent(a.getLineItem().getId(), k -> zeros());
-            l[0] = l[0].add(used); l[1] = l[1].add(ahead);
-            peoplePerLine.merge(a.getLineItem().getId(), 1, Integer::sum);
-            people.add(new PersonRow(e.getId(), e.getEmployeeId(), e.getFullName(), a.getLineItem().getLineNumber(), from, to,
-                    a.isActive(), money(used), money(ahead)));
+            if (onPo) {
+                // headcount: the people whose own line is on this PO
+                for (YearMonth y = YearMonth.from(from); !y.isAfter(YearMonth.from(to)); y = y.plusMonths(1)) {
+                    if (!m.containsKey(y)) continue;
+                    LocalDate snap = y.atEndOfMonth().isAfter(today) && !y.isAfter(YearMonth.from(today)) ? today : y.atEndOfMonth();
+                    if (!from.isAfter(snap) && !to.isBefore(snap)) heads.merge(y, 1, Integer::sum);
+                }
+                peoplePerLine.merge(a.getLineItem().getId(), 1, Integer::sum);
+                people.add(new PersonRow(e.getId(), e.getEmployeeId(), e.getFullName(), a.getLineItem().getLineNumber(), from, to,
+                        a.isActive(), money(used), money(ahead)));
+            } else {
+                String lines = here.stream().map(c -> c.line().getLineNumber()).distinct().reduce((x, y) -> x + ", " + y).orElse("");
+                people.add(new PersonRow(e.getId(), e.getEmployeeId(), e.getFullName(), lines + " (cost split)", here.get(0).from(),
+                        here.get(here.size() - 1).to(), a.isActive(), money(used), money(ahead)));
+            }
         }
         // open vacancies: planned from when they're available (never before tomorrow)
         for (VacantPosition v : vacancies.findAllWithDetails()) {
@@ -162,8 +184,12 @@ public class PoConsumptionService {
         double pctUsed = pct(consumed, value);
         // monthly run rate = what the people on it now cost per month; when that would use up the rest of the budget
         BigDecimal runRate = BigDecimal.ZERO;
-        for (PoAssignment a : assignments.findAllWithDetails())
-            if (a.isActive() && lineIds.contains(a.getLineItem().getId()) && a.getMonthlyRate() != null) runRate = runRate.add(a.getMonthlyRate());
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (!a.isActive() || a.getMonthlyRate() == null) continue;
+            // what they bill on this PO's lines today (a cost split may move part of it to or from other POs)
+            for (CostSplitService.Charge c : plan.today(a, today))
+                if (lineIds.contains(c.line().getId())) runRate = runRate.add(c.rate());
+        }
         BigDecimal remaining = value.subtract(consumed);
         LocalDate runsOut = null;
         if (runRate.signum() > 0 && remaining.signum() > 0 && !today.isAfter(end)) {

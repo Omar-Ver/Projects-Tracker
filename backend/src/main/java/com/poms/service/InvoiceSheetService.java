@@ -37,6 +37,15 @@ public class InvoiceSheetService {
     private static final int[] WIDTHS = {12, 8, 24, 16, 10, 28, 12, 10, 19, 19}; // characters
     private static final byte[] HEAD_BLUE = {(byte) 0xC5, (byte) 0xE6, (byte) 0xF5};
     private static final int HEAD_ROW = 3;
+    /** Row colours for adjustments: one-off (light orange) and ongoing (light purple). */
+    static final byte[] ONE_OFF_FILL = {(byte) 0xFC, (byte) 0xE4, (byte) 0xD6};
+    static final byte[] ONGOING_FILL = {(byte) 0xE4, (byte) 0xDF, (byte) 0xEC};
+
+    static byte[] tintOf(String adjustment) {
+        if (InvoiceLineDto.ONE_OFF.equals(adjustment)) return ONE_OFF_FILL;
+        if (InvoiceLineDto.ONGOING.equals(adjustment)) return ONGOING_FILL;
+        return null;
+    }
 
     private final SettingsService settings;
     private final EmployeeRepository employees;
@@ -96,6 +105,7 @@ public class InvoiceSheetService {
 
                 int r = HEAD_ROW + 2;
                 int first = r;
+                Set<String> adjusted = new LinkedHashSet<>();
                 for (InvoiceLineDto l : lines) {
                     Employee emp = people.computeIfAbsent(nz(l.employeeId()),
                             id -> id.isEmpty() ? Optional.empty() : employees.findByEmployeeIdIgnoreCase(id)).orElse(null);
@@ -121,6 +131,12 @@ public class InvoiceSheetService {
                     Cell np = x.createCell(9);
                     np.setCellValue(l.amount() == null ? 0 : l.amount().doubleValue());
                     np.setCellStyle(money);
+                    // adjustments (cost splits) are coloured: one-off and ongoing each have their own colour
+                    byte[] tint = tintOf(l.adjustment());
+                    if (tint != null) {
+                        for (int c = 0; c < HEADERS.length; c++) x.getCell(c).setCellStyle(st.tinted(x.getCell(c).getCellStyle(), tint));
+                        adjusted.add(l.adjustment());
+                    }
                 }
 
                 // total under the last column
@@ -132,6 +148,17 @@ public class InvoiceSheetService {
                     total.setCellFormula("SUM(" + col + (first + 1) + ":" + col + r + ")");
                 }
                 total.setCellStyle(moneyTotal);
+
+                // key to the colours, under the table, only when the sheet has adjustments
+                int k = r + 2;
+                for (String kind : List.of(InvoiceLineDto.ONE_OFF, InvoiceLineDto.ONGOING)) {
+                    if (!adjusted.contains(kind)) continue;
+                    Row kr = sh.createRow(k++);
+                    put(kr, 0, "", st.tinted(st.center, tintOf(kind)));
+                    put(kr, 1, InvoiceLineDto.ONE_OFF.equals(kind)
+                            ? "One-off adjustment: cost split for this month only"
+                            : "Ongoing adjustment: cost split for a period of months", st.plainLeft);
+                }
 
                 sh.createFreezePane(0, HEAD_ROW + 2);
                 sh.getPrintSetup().setLandscape(true);
@@ -185,8 +212,20 @@ public class InvoiceSheetService {
 
     private static final class Styles {
         final XSSFWorkbook wb;
-        final CellStyle title, boldLeft, longDate, header, subHeader, center, left, small, right, date;
+        final CellStyle title, boldLeft, longDate, header, subHeader, center, left, small, right, date, plainLeft;
         final Map<String, CellStyle> money = new HashMap<>(), moneyTotal = new HashMap<>();
+        final Map<String, CellStyle> tints = new HashMap<>();
+
+        /** The same style with a solid fill colour (made once per style and colour). */
+        CellStyle tinted(CellStyle base, byte[] rgb) {
+            return tints.computeIfAbsent(base.getIndex() + ":" + Arrays.toString(rgb), k -> {
+                XSSFCellStyle s = wb.createCellStyle();
+                s.cloneStyleFrom(base);
+                s.setFillForegroundColor(new XSSFColor(rgb, null));
+                s.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+                return s;
+            });
+        }
         final Font plain, bold;
 
         Styles(XSSFWorkbook wb) {
@@ -215,6 +254,7 @@ public class InvoiceSheetService {
 
             center = style(plain, HorizontalAlignment.CENTER, true);
             left = style(plain, HorizontalAlignment.LEFT, true);
+            plainLeft = style(plain, HorizontalAlignment.LEFT, false);
             small = style(smallFont, HorizontalAlignment.CENTER, true);
             right = style(plain, HorizontalAlignment.RIGHT, true);
             date = style(plain, HorizontalAlignment.CENTER, true);

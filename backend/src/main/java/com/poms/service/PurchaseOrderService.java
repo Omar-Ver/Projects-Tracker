@@ -26,11 +26,14 @@ public class PurchaseOrderService {
     private final EmployeeRewardRepository rewards;
     private final SpocProfileRepository spocProfiles;
     private final ClockService clock;
+    private final com.poms.repository.CostSplitRepository costSplits;
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
                                 InvoiceRepository invoices, SettingsService settings, AuditService audit,
-                                EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles, ClockService clock) {
+                                EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles, ClockService clock,
+                                com.poms.repository.CostSplitRepository costSplits) {
+        this.costSplits = costSplits;
         this.rewards = rewards;
         this.clock = clock;
         this.spocProfiles = spocProfiles;
@@ -263,6 +266,8 @@ public class PurchaseOrderService {
     @Transactional
     public void deleteOrder(Long id) {
         PurchaseOrder po = find(id);
+        if (costSplits.countSharesOnPo(id) > 0)
+            throw ApiException.rule("PO " + po.getPoNumber() + " carries part of someone's cost through a cost split, so it can't be deleted. Close it instead.");
         long rewarded = rewards.countByLineItemPurchaseOrderId(id);
         if (rewarded > 0)
             throw ApiException.rule("PO " + po.getPoNumber() + " has " + rewarded + " one-time reward(s) billed on it, so it can't be deleted. Close it instead.");
@@ -414,26 +419,51 @@ public class PurchaseOrderService {
         return toDto(po, slotUsage());
     }
 
-    /**
-     * Move the date a person started on a line. It must not overlap another of their allocations, must be on or before
-     * the allocation ends (end date, last working day or PO end), and not before their hire date, unless this is their
-     * first allocation and it started on the hire date: then the hire date moves with it.
-     */
+    /** Move the date a person started on a line (the end stays as it is). */
     @Transactional
     public PurchaseOrderDto changeAssignmentStart(Long poId, Long assignmentId, java.time.LocalDate start) {
+        return changeAssignmentPeriod(poId, assignmentId, start, null);
+    }
+
+    /**
+     * Set a person's period on a line: its start, and for time that has ended its end too. The period must match the
+     * person: within the PO, not before the hire date (unless this is their first allocation and it started on the
+     * hire date: then the hire date moves with it), not past their last working day or contract end, and not
+     * overlapping their other allocations. The current line (Hired / Resigning) has no end of its own: it runs to the
+     * PO end or the last working day, and is ended by re-allocating the person or setting their last working day.
+     */
+    @Transactional
+    public PurchaseOrderDto changeAssignmentPeriod(Long poId, Long assignmentId, java.time.LocalDate start, java.time.LocalDate end) {
         PurchaseOrder po = find(poId);
         PoAssignment a = assignments.findById(assignmentId)
                 .filter(x -> x.getLineItem().getPurchaseOrder().getId().equals(poId))
                 .orElseThrow(() -> ApiException.notFound("Assignment " + assignmentId + " not found on PO " + po.getPoNumber() + "."));
         Employee e = a.getEmployee();
-        java.time.LocalDate old = a.getStartDate();
-        if (old.equals(start)) throw ApiException.rule("That is already the start date.", Map.of("startDate", "Pick a different date."));
-        java.time.LocalDate last = a.getEndDate() != null ? a.getEndDate() : po.getEndDate();
-        if (a.getEndDate() == null && e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(last)) last = e.getLastWorkingDay();
+        java.time.LocalDate old = a.getStartDate(), oldEnd = a.getEndDate();
+        if (start == null) start = old;
+        java.time.LocalDate myEnd = a.isActive() ? null : end != null ? end : oldEnd;
+        if (a.isActive() && end != null)
+            throw ApiException.rule("This is the current line.", Map.of("endDate", e.getFullName() + " is on this line now (" + e.getStatus()
+                    + "), so it runs until " + (e.getLastWorkingDay() != null ? "their last working day (" + e.getLastWorkingDay() + ")" : "the PO end")
+                    + ". To end it, re-allocate them to another line or set their last working day."));
+        if (old.equals(start) && java.util.Objects.equals(oldEnd, myEnd))
+            throw ApiException.rule("Nothing changed.", Map.of("startDate", "Pick a different date."));
+        if (myEnd != null) {
+            if (myEnd.isBefore(start))
+                throw ApiException.rule("The period ends before it starts.", Map.of("endDate", "Pick an end on or after the start (" + start + ")."));
+            if (myEnd.isAfter(po.getEndDate()))
+                throw ApiException.rule("After the PO ends.", Map.of("endDate", "PO " + po.getPoNumber() + " ends on " + po.getEndDate() + "."));
+            if (!myEnd.equals(oldEnd) && !myEnd.isBefore(clock.today()))
+                throw ApiException.rule("Not a past date.", Map.of("endDate", "Time that has ended must end before today. To put them back on the line, use Assign / Re-allocate PO."));
+            String limit = EmployeeService.periodEndProblem(e, myEnd);
+            if (limit != null) throw ApiException.rule("Past the contract.", Map.of("endDate", limit));
+        }
+        java.time.LocalDate last = myEnd != null ? myEnd : po.getEndDate();
+        if (myEnd == null && e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(last)) last = e.getLastWorkingDay();
+        if (myEnd == null && e.getContractEndDate() != null && e.getContractEndDate().isBefore(last)) last = e.getContractEndDate();
         if (start.isAfter(last))
             throw ApiException.rule("Start date after the allocation ends.", Map.of("startDate", "This allocation ends on " + last + ", so it must start on or before that."));
         List<PoAssignment> mine = assignments.findByEmployeeIdOrderByStartDateDesc(e.getId());
-        java.time.LocalDate myEnd = a.getEndDate();
         for (PoAssignment b : mine) {
             if (b.getId().equals(a.getId())) continue;
             boolean overlaps = (b.getEndDate() == null || !b.getEndDate().isBefore(start)) && (myEnd == null || !b.getStartDate().isAfter(myEnd));
@@ -454,10 +484,14 @@ public class PurchaseOrderService {
             hireNote = "; hire date moved too";
         }
         a.setStartDate(start);
+        if (!a.isActive()) a.setEndDate(myEnd);
         assignments.flush();
         String where = po.getPoNumber() + " / line " + a.getLineItem().getLineNumber();
-        audit.record("START_DATE_CHANGED", "PurchaseOrder", poId, where, e.getEmployeeId() + " " + e.getFullName() + ": " + old + " → " + start + hireNote);
-        audit.record("START_DATE_CHANGED", "Employee", e.getId(), e.getEmployeeId(), where + ": start " + old + " → " + start + hireNote);
+        String what = (old.equals(start) ? "" : "start " + old + " → " + start)
+                + (java.util.Objects.equals(oldEnd, myEnd) ? "" : (old.equals(start) ? "" : ", ") + "end " + oldEnd + " → " + myEnd) + hireNote;
+        String action = java.util.Objects.equals(oldEnd, myEnd) ? "START_DATE_CHANGED" : "LINE_PERIOD_CHANGED";
+        audit.record(action, "PurchaseOrder", poId, where, e.getEmployeeId() + " " + e.getFullName() + ": " + what);
+        audit.record(action, "Employee", e.getId(), e.getEmployeeId(), where + ": " + what);
         return toDto(po, slotUsage());
     }
 
@@ -501,8 +535,9 @@ public class PurchaseOrderService {
         PurchaseOrder po = find(poId);
         PoLineItem li = po.getLineItems().stream().filter(l -> l.getId().equals(lineId)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("Line item " + lineId + " not found on PO " + po.getPoNumber() + "."));
-        if (assignments.countByLineItemId(lineId) > 0 || vacancies.countByLineItemId(lineId) > 0 || rewards.countByLineItemId(lineId) > 0)
-            throw ApiException.rule("Line " + li.getLineNumber() + " has employee, vacancy or reward history, so it can't be deleted. Reduce its headcount or close the PO instead.");
+        if (assignments.countByLineItemId(lineId) > 0 || vacancies.countByLineItemId(lineId) > 0 || rewards.countByLineItemId(lineId) > 0
+                || costSplits.countSharesOnLine(lineId) > 0)
+            throw ApiException.rule("Line " + li.getLineNumber() + " has employee, vacancy, reward or cost split history, so it can't be deleted. Reduce its headcount or close the PO instead.");
         if (po.getLineItems().size() == 1)
             throw ApiException.rule("A PO needs at least one line item. Delete the whole PO instead.");
         po.getLineItems().remove(li);
