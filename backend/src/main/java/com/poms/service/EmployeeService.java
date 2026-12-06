@@ -203,6 +203,8 @@ public class EmployeeService {
         } else if (req.vacancyId() != null) {
             vacancy = vacancies.findById(req.vacancyId()).orElseThrow(() -> ApiException.rule("Vacancy not found.",
                     Map.of("allocation", "Selected vacant position does not exist.")));
+            if (vacancy.getStatus() == VacancyStatus.ON_HOLD)
+                throw ApiException.rule("This position is on hold.", Map.of("allocation", "Vacancy #" + vacancy.getId() + " is on hold: resume it first (Vacancies page)."));
             if (vacancy.getStatus() != VacancyStatus.OPEN)
                 throw ApiException.rule("Vacancy is no longer open.", Map.of("allocation", "This vacant position has already been " + vacancy.getStatus().name().toLowerCase() + "."));
             if (!vacancy.hasPo())
@@ -483,7 +485,7 @@ public class EmployeeService {
                     e.getEmployeeId() + " resigned on " + e.getLastWorkingDay() + "; the record is retained read-only for audit."));
 
         LocalDate lwd = req.lastWorkingDay();
-        List<VacantPosition> openFromThisEmployee = vacancies.findByVacatedByIdAndStatus(e.getId(), VacancyStatus.OPEN);
+        List<VacantPosition> openFromThisEmployee = vacancies.findLiveByVacatedById(e.getId());
 
         if (lwd == null) {
             e.setLastWorkingDay(null);
@@ -496,7 +498,7 @@ public class EmployeeService {
                 messages.add("Last working day removed - " + e.getEmployeeId() + " is back to HIRED.");
             }
             for (VacantPosition v : openFromThisEmployee) {
-                v.setStatus(VacancyStatus.CANCELLED);
+                v.cancel("Last working day removed", currentUser(), today);
                 messages.add("Replacement vacancy #" + v.getId() + " cancelled.");
             }
             audit.record("LWD_REMOVED", "Employee", id, e.getEmployeeId(), String.join(" ", messages));
@@ -575,7 +577,7 @@ public class EmployeeService {
             audit.record("VACANCY_CREATED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + created.getLineItem().getLineNumber(),
                     "vacancy #" + created.getId() + " to replace " + e.getEmployeeId() + ", available from " + created.getAvailableFrom());
         }
-        return new LifecycleChange(detail(e), DtoMapper.vacancy(created), messages);
+        return new LifecycleChange(detail(e), DtoMapper.vacancy(created, clock.today()), messages);
     }
 
     /** Keep the current Employee ID as the real one (stops the "set their Employee ID" reminder). */
@@ -641,6 +643,8 @@ public class EmployeeService {
         if (req.vacancyId() != null) {
             vacancy = vacancies.findById(req.vacancyId()).orElseThrow(() -> ApiException.rule("Vacancy not found.",
                     Map.of("lineItemId", "Selected vacant position does not exist.")));
+            if (vacancy.getStatus() == VacancyStatus.ON_HOLD)
+                throw ApiException.rule("This position is on hold.", Map.of("lineItemId", "Vacancy #" + vacancy.getId() + " is on hold: resume it first (Vacancies page)."));
             if (vacancy.getStatus() != VacancyStatus.OPEN)
                 throw ApiException.rule("Vacancy is no longer open.", Map.of("lineItemId", "This vacant position is " + vacancy.getStatus().name().toLowerCase() + "."));
             if (!vacancy.hasPo())
@@ -687,7 +691,19 @@ public class EmployeeService {
                 vacancies.save(backfill);
             }
         }
+        java.math.BigDecimal budgetBefore = e.getPositionBudget();
         if (req.positionBudget() != null && com.poms.security.Access.seesBudget()) e.setPositionBudget(req.positionBudget());
+        String budgetNote = com.poms.security.Access.seesBudget() && req.positionBudget() != null && (budgetBefore == null || budgetBefore.compareTo(req.positionBudget()) != 0)
+                ? "; position budget " + (budgetBefore == null ? "not set" : budgetBefore.toPlainString()) + " → " + req.positionBudget().toPlainString() : "";
+        // salary: kept unless a new one is given (only by someone who may see salaries)
+        String salaryNote = "";
+        if (com.poms.security.Access.seesSalary()) {
+            java.math.BigDecimal old = e.getMonthlySalary();
+            if (req.newSalary() != null && (old == null || old.compareTo(req.newSalary()) != 0)) {
+                e.setMonthlySalary(req.newSalary());
+                salaryNote = "; salary " + (old == null ? "not set" : old.toPlainString()) + " → " + req.newSalary().toPlainString() + " from " + req.effectiveDate();
+            } else salaryNote = "; salary unchanged";
+        }
         PoAssignment moved = new PoAssignment(e, target, req.effectiveDate(), rate);
         Project chosen = req.projectId() != null
                 ? projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found.")))
@@ -703,7 +719,7 @@ public class EmployeeService {
         String reason = Normalizer.isBlank(req.reason()) ? "" : "; reason: " + req.reason().trim();
         audit.record("EMPLOYEE_TRANSFERRED", "Employee", id, e.getEmployeeId(), "→ " + to.getPoNumber()
                 + " / line " + target.getLineNumber() + " from " + req.effectiveDate() + projectNote
-                + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : "") + reason);
+                + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : "") + budgetNote + salaryNote + reason);
         audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", to.getId(), to.getPoNumber() + " / line " + target.getLineNumber(),
                 e.getEmployeeId() + " " + e.getFullName() + " re-allocated in from " + req.effectiveDate());
         if (current != null) {
@@ -721,24 +737,54 @@ public class EmployeeService {
     public List<VacancyDto> listVacancies(String status) {
         return vacancies.findAllWithDetails().stream()
                 .filter(v -> status == null || status.isBlank() || v.getStatus().name().equalsIgnoreCase(status))
-                .map(DtoMapper::vacancy).toList();
+                .map(v -> DtoMapper.vacancy(v, clock.today())).toList();
     }
 
     @Transactional
     /** Cancels an open vacancy; the reason is required and kept on it (and in the history). */
     public VacancyDto cancelVacancy(Long id, String reason) {
         VacantPosition v = vacancies.findById(id).orElseThrow(() -> ApiException.notFound("Vacancy " + id + " not found."));
-        if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only open vacancies can be cancelled.");
+        if (!v.getStatus().isLive()) throw ApiException.rule("Only open or on-hold vacancies can be cancelled.");
         String why = reason == null ? "" : reason.trim();
         if (why.isEmpty()) throw ApiException.rule("Reason needed.", Map.of("reason", "Give the reason for cancelling."));
         if (why.length() > 500) why = why.substring(0, 500);
-        v.cancel(why, currentUser());
+        v.cancel(why, currentUser(), clock.today());
         if (v.getVacatedBy() != null) v.getVacatedBy().setReplacementRequested(false);
         recordOnVacancy(v, "VACANCY_CANCELLED", "Reason: " + why);
         if (v.getVacatedBy() != null)
             audit.record("VACANCY_CANCELLED", "Employee", v.getVacatedBy().getId(), v.getVacatedBy().getEmployeeId(),
                     "Replacement vacancy #" + v.getId() + " cancelled. Reason: " + why);
-        return DtoMapper.vacancy(v);
+        return DtoMapper.vacancy(v, clock.today());
+    }
+
+    /** Puts an open vacancy on hold: it keeps its place on the line but can't be filled until resumed. */
+    @Transactional
+    public VacancyDto holdVacancy(Long id, String reason) {
+        VacantPosition v = vacancies.findById(id).orElseThrow(() -> ApiException.notFound("Vacancy " + id + " not found."));
+        if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only an open vacancy can be put on hold.");
+        String why = reason == null || reason.isBlank() ? null : reason.trim();
+        if (why != null && why.length() > 500) why = why.substring(0, 500);
+        v.hold(clock.today(), why, currentUser());
+        String text = "On hold from " + clock.today() + (why == null ? "" : ". Reason: " + why);
+        recordOnVacancy(v, "VACANCY_ON_HOLD", text);
+        if (v.getVacatedBy() != null)
+            audit.record("VACANCY_ON_HOLD", "Employee", v.getVacatedBy().getId(), v.getVacatedBy().getEmployeeId(), "Replacement vacancy #" + v.getId() + ": " + text);
+        return DtoMapper.vacancy(v, clock.today());
+    }
+
+    /** Takes a vacancy off hold: open again, and the days it was held are added to its total. */
+    @Transactional
+    public VacancyDto resumeVacancy(Long id) {
+        VacantPosition v = vacancies.findById(id).orElseThrow(() -> ApiException.notFound("Vacancy " + id + " not found."));
+        if (v.getStatus() != VacancyStatus.ON_HOLD) throw ApiException.rule("This vacancy isn't on hold.");
+        LocalDate since = v.getHoldSince();
+        v.resume(clock.today());
+        long days = since == null ? 0 : Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(since, clock.today()));
+        String text = "Open again from " + clock.today() + " after " + days + " day(s) on hold (" + v.heldDaysUntil(clock.today()) + " day(s) on hold in all)";
+        recordOnVacancy(v, "VACANCY_RESUMED", text);
+        if (v.getVacatedBy() != null)
+            audit.record("VACANCY_RESUMED", "Employee", v.getVacatedBy().getId(), v.getVacatedBy().getEmployeeId(), "Replacement vacancy #" + v.getId() + ": " + text);
+        return DtoMapper.vacancy(v, clock.today());
     }
 
     /** An entry in the history of the vacancy's PO (or its project while it has no PO). */
@@ -821,16 +867,24 @@ public class EmployeeService {
         Set<Employee> people = new LinkedHashSet<>();
         for (Employee x : new Employee[]{oldLeaver, leaver, oldFiller, filler}) if (x != null) people.add(x);
         for (Employee x : people) audit.record("VACANCY_LINKS_CHANGED", "Employee", x.getId(), x.getEmployeeId(), "Vacancy #" + v.getId() + ": " + text);
-        return DtoMapper.vacancy(v);
+        return DtoMapper.vacancy(v, clock.today());
     }
 
     private static String tag(Employee e) { return e.getEmployeeId() + " " + e.getFullName(); }
 
     // ================================================================== one position, one person
 
-    /** Open vacancies on a PO line. */
+    /** A held vacancy can't be filled: it has to be resumed first. */
+    private VacantPosition notHeld(VacantPosition v) {
+        if (v.getStatus() == VacancyStatus.ON_HOLD)
+            throw ApiException.rule("This position is on hold.", Map.of("replacesEmployeeId", "Vacancy #" + v.getId() + " is on hold: resume it first (Vacancies page)."));
+        return v;
+    }
+
+    /** Open (or on hold) vacancies on a PO line. */
+    // on hold still holds its slot
     private List<VacantPosition> openOnLine(PoLineItem li) {
-        return vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).toList();
+        return vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus().isLive()).toList();
     }
 
     private void checkDuplicateVacancy(PoLineItem li, Boolean allowed) { poService.checkDuplicateVacancy(li, allowed); }
@@ -861,9 +915,9 @@ public class EmployeeService {
             throw ApiException.conflict("Already replaced.", Map.of("replacesEmployeeId", leaver.getEmployeeId() + " " + leaver.getFullName()
                     + " was already replaced by " + who(filled.getFilledBy()) + " (vacancy #" + filled.getId() + "). Choose \"additional person\" if the line really needs one more."));
         // their open replacement vacancy on this line: the new hire takes it (it closes)
-        VacantPosition open = vacancies.findByVacatedByIdAndStatus(leaverId, VacancyStatus.OPEN).stream()
+        VacantPosition open = vacancies.findLiveByVacatedById(leaverId).stream()
                 .filter(v -> v.hasPo() && v.getLineItem().getId().equals(li.getId())).findFirst().orElse(null);
-        if (open != null) return open;
+        if (open != null) return notHeld(open);
         // not on this line (another line, or already gone): the new hire takes a slot here and the link is recorded
         // after saving them (their open vacancy elsewhere is closed then)
         if (a == null || !a.getLineItem().getId().equals(li.getId())) return null;
@@ -943,7 +997,7 @@ public class EmployeeService {
         for (VacantPosition v : vacancies.findAllWithDetails()) {
             if (v.getVacatedBy() == null) continue;
             if (v.getStatus() == VacancyStatus.FILLED) replaced.add(v.getVacatedBy().getId());
-            else if (v.getStatus() == VacancyStatus.OPEN) openVacancy.putIfAbsent(v.getVacatedBy().getId(), v.getId());
+            else if (v.getStatus().isLive()) openVacancy.putIfAbsent(v.getVacatedBy().getId(), v.getId());
         }
         Map<Long, PoAssignment> latest = new HashMap<>();
         for (PoAssignment a : assignments.findAllWithDetails())
@@ -1022,7 +1076,7 @@ public class EmployeeService {
                         "Enter " + leaver.getFullName() + "'s last working day to record the resignation."));
             setLastWorkingDay(leaver.getId(), new LastWorkingDayRequest(leaverLwd, true, true));
         }
-        VacantPosition v = vacancies.findByVacatedByIdAndStatus(leaver.getId(), VacancyStatus.OPEN).stream().findFirst().orElse(null);
+        VacantPosition v = vacancies.findLiveByVacatedById(leaver.getId()).stream().findFirst().map(this::notHeld).orElse(null);
         if (v == null) {
             PoAssignment a = assignments.findByEmployeeIdOrderByStartDateDesc(leaver.getId()).stream().reduce(EmployeeService::later)
                     .orElseThrow(() -> ApiException.rule("No position to replace.", Map.of("leaverId", who(leaver) + " was never on a PO line.")));

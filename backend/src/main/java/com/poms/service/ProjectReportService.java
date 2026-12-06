@@ -315,9 +315,9 @@ public class ProjectReportService {
                     && (e.getResignedOn() == null || !e.getResignedOn().isAfter(asOf));
         }
         boolean open(VacantPosition v) {
-            if (!asOf.isBefore(today)) return v.getStatus() == VacancyStatus.OPEN;
+            if (!asOf.isBefore(today)) return v.getStatus().isLive();
             if (day(v.getCreatedAt()).isAfter(asOf)) return false;
-            return v.getStatus() == VacancyStatus.OPEN || (v.getStatus() == VacancyStatus.FILLED && v.getFilledAt() != null && v.getFilledAt().isAfter(asOf));
+            return v.getStatus().isLive() || (v.getStatus() == VacancyStatus.FILLED && v.getFilledAt() != null && v.getFilledAt().isAfter(asOf));
         }
         boolean listed(Stint s) {
             return switch (people) {

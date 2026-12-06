@@ -15,6 +15,11 @@ public interface VacantPositionRepository extends JpaRepository<VacantPosition, 
 
     List<VacantPosition> findByVacatedByIdAndStatus(Long employeeId, VacancyStatus status);
     List<VacantPosition> findByVacatedById(Long employeeId);
+    List<VacantPosition> findByVacatedByIdAndStatusIn(Long employeeId, java.util.Collection<VacancyStatus> statuses);
+    /** The person's replacement vacancies still to fill: open or on hold. */
+    default List<VacantPosition> findLiveByVacatedById(Long employeeId) {
+        return findByVacatedByIdAndStatusIn(employeeId, List.of(VacancyStatus.OPEN, VacancyStatus.ON_HOLD));
+    }
     List<VacantPosition> findByFilledById(Long employeeId);
     List<VacantPosition> findByLineItemId(Long lineItemId);
     List<VacantPosition> findByLineItemPurchaseOrderId(Long purchaseOrderId);

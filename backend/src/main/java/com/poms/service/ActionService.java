@@ -157,13 +157,13 @@ public class ActionService {
                     li.getDescription(), a.getStartDate(), a.getMonthlyRate(), po.getCurrency()));
         }
         for (VacantPosition v : vacancies.findAllWithDetails()) {
-            if (v.getStatus() != VacancyStatus.OPEN || !v.hasPo()) continue; // PO missing: listed in noPo
+            if (!v.getStatus().isLive() || !v.hasPo()) continue; // PO missing: listed in noPo
             PurchaseOrder po = v.getLineItem().getPurchaseOrder();
             if (poId != null && !po.getId().equals(poId)) continue;
             String reason = reason(po, today);
             if (reason == null || reason.equals("PO_ENDING_SOON")) continue; // a vacancy only needs action once the PO is over
             PoLineItem li = v.getLineItem();
-            items.add(new ActionItem("VACANCY", reason, null, null, v.getRole(), "OPEN", null, v.getId(), po.getId(), po.getPoNumber(),
+            items.add(new ActionItem("VACANCY", reason, null, null, v.getRole(), v.getStatus().name(), null, v.getId(), po.getId(), po.getPoNumber(),
                     po.getStatus().name(), po.getEndDate(), ChronoUnit.DAYS.between(today, po.getEndDate()),
                     v.effectiveProject().getName(), li.getId(), li.getLineNumber(), li.getDescription(), null,
                     v.getMonthlyRate(), po.getCurrency()));
@@ -185,7 +185,7 @@ public class ActionService {
     private List<NoPoItem> noPo(LocalDate today) {
         List<NoPoItem> out = new ArrayList<>();
         for (VacantPosition v : vacancies.findAllWithDetails()) {
-            if (v.getStatus() != VacancyStatus.OPEN || v.hasPo()) continue;
+            if (!v.getStatus().isLive() || v.hasPo()) continue;
             Project p = v.effectiveProject();
             LocalDate opened = v.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
             out.add(new NoPoItem(v.getId(), v.getRole(), p == null ? null : p.getId(), p == null ? null : p.getName(),

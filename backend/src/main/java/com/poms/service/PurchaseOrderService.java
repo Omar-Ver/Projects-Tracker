@@ -54,7 +54,7 @@ public class PurchaseOrderService {
     @Transactional(readOnly = true)
     public Map<Long, SlotUsage> slotUsage() {
         List<VacantPosition> open = vacancies.findAllWithDetails().stream()
-                .filter(v -> v.getStatus() == VacancyStatus.OPEN && v.hasPo()).toList();
+                .filter(v -> v.getStatus().isLive() && v.hasPo()).toList();
         Set<Long> leaversWithOpenVacancy = open.stream().filter(v -> v.getVacatedBy() != null)
                 .map(v -> v.getVacatedBy().getId()).collect(Collectors.toSet());
         Map<Long, long[]> acc = new HashMap<>(); // [active, vacancies, occupied]
@@ -311,7 +311,7 @@ public class PurchaseOrderService {
         if (rateChanged && req.applyRateToCurrent()) {
             List<PoAssignment> current = assignments.findByLineItemIdAndActiveTrue(lineId);
             current.forEach(a -> changeRate(a, req.monthlyRate(), req.applyRateFrom()));
-            vacancies.findByLineItemId(lineId).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN)
+            vacancies.findByLineItemId(lineId).stream().filter(v -> v.getStatus().isLive())
                     .forEach(v -> v.setMonthlyRate(req.monthlyRate()));
             changes.add("new rate applied to " + current.size() + " current employee(s)"
                     + (req.applyRateFrom() == null ? " (whole period)" : " from " + req.applyRateFrom()) + "; budget unchanged");
@@ -375,7 +375,7 @@ public class PurchaseOrderService {
                     for (PoAssignment a : byLine.getOrDefault(ol.getId(), List.of()))
                         if (a.getEmployee().getPositionBudget() != null) people.merge(a.getEmployee().getPositionBudget().stripTrailingZeros(), 1, Integer::sum);
                     for (VacantPosition v : vacByLine.getOrDefault(ol.getId(), List.of()))
-                        if (v.getStatus() == VacancyStatus.OPEN && v.getPositionBudget() != null) people.merge(v.getPositionBudget().stripTrailingZeros(), 1, Integer::sum);
+                        if (v.getStatus().isLive() && v.getPositionBudget() != null) people.merge(v.getPositionBudget().stripTrailingZeros(), 1, Integer::sum);
                     people.forEach((value, n) -> addSuggestion(found, value, sameRole, where + " (" + n + (n == 1 ? " person" : " people") + ")"));
                 }
             }
@@ -501,7 +501,7 @@ public class PurchaseOrderService {
         VacantPosition v = vacancies.findById(vacancyId)
                 .filter(x -> x.hasPo() && x.getLineItem().getPurchaseOrder().getId().equals(poId))
                 .orElseThrow(() -> ApiException.notFound("Vacancy " + vacancyId + " not found on PO " + po.getPoNumber() + "."));
-        if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only an open vacancy's rate can be changed.");
+        if (!v.getStatus().isLive()) throw ApiException.rule("Only an open vacancy's rate can be changed.");
         BigDecimal old = v.getMonthlyRate();
         v.setMonthlyRate(req.monthlyRate());
         audit.record("RATE_CHANGED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + v.getLineItem().getLineNumber(),
@@ -625,14 +625,14 @@ public class PurchaseOrderService {
                     "vacancy #" + v.getId() + " " + v.getRole() + " for " + p.getName());
         else
             audit.record("VACANCY_CREATED", "Project", p.getId(), p.getName(), "vacancy #" + v.getId() + " " + v.getRole() + " - PO missing");
-        return DtoMapper.vacancy(v);
+        return DtoMapper.vacancy(v, clock.today());
     }
 
     /** Assigns the PO line to a position that was opened before its PO arrived. */
     @Transactional
     public com.poms.web.dto.EmployeeDtos.VacancyDto assignVacancyPo(Long vacancyId, VacancyPoRequest req) {
         VacantPosition v = vacancies.findById(vacancyId).orElseThrow(() -> ApiException.notFound("Vacancy " + vacancyId + " not found."));
-        if (v.getStatus() != VacancyStatus.OPEN) throw ApiException.rule("Only an open position can be put on a PO.");
+        if (!v.getStatus().isLive()) throw ApiException.rule("Only an open position can be put on a PO.");
         if (v.hasPo()) throw ApiException.rule("This position is already on PO " + v.getLineItem().getPurchaseOrder().getPoNumber() + ".");
         PoLineItem li = usableLine(req.lineItemId(), "lineItemId");
         if (v.getProject() == null) v.setProject(li.getPurchaseOrder().getProject());
@@ -642,13 +642,13 @@ public class PurchaseOrderService {
         if (v.getPositionBudget() == null) v.setPositionBudget(li.getPositionBudget());
         audit.record("VACANCY_PO_ASSIGNED", "PurchaseOrder", li.getPurchaseOrder().getId(), li.getPurchaseOrder().getPoNumber() + " / line " + li.getLineNumber(),
                 "vacancy #" + v.getId() + " " + v.getRole() + " (" + v.getProject().getName() + ") now on this PO");
-        return DtoMapper.vacancy(v);
+        return DtoMapper.vacancy(v, clock.today());
     }
 
     /** A second open vacancy on the same PO line needs the user's confirmation (409 with field "duplicateVacancy" otherwise). */
     public void checkDuplicateVacancy(PoLineItem li, Boolean allowed) {
         if (Boolean.TRUE.equals(allowed)) return;
-        List<VacantPosition> open = vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).toList();
+        List<VacantPosition> open = vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus().isLive()).toList();
         if (open.isEmpty()) return;
         String list = open.stream().map(v -> "#" + v.getId() + (v.getVacatedBy() != null ? " (replacing " + v.getVacatedBy().getEmployeeId()
                 + " " + v.getVacatedBy().getFullName() + ")" : " (" + v.getRole() + ")")).collect(Collectors.joining(", "));
@@ -666,13 +666,13 @@ public class PurchaseOrderService {
         for (PoAssignment a : assignments.findByLineItemIdAndActiveTrue(li.getId())) {
             Employee e = a.getEmployee();
             List<VacantPosition> mine = vacancies.findByVacatedById(e.getId());
-            Long openId = mine.stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).map(VacantPosition::getId).findFirst().orElse(null);
+            Long openId = mine.stream().filter(v -> v.getStatus().isLive()).map(VacantPosition::getId).findFirst().orElse(null);
             String replacedBy = mine.stream().filter(v -> v.getStatus() == VacancyStatus.FILLED && v.getFilledBy() != null)
                     .map(v -> v.getFilledBy().getEmployeeId() + " " + v.getFilledBy().getFullName()).findFirst().orElse(null);
             people.add(new com.poms.web.dto.PoDtos.LineOccupant(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(),
                     a.getStartDate(), e.getLastWorkingDay(), e.getReplacementRequested(), openId, replacedBy));
         }
-        List<com.poms.web.dto.PoDtos.LineVacancy> open = all.stream().filter(v -> v.getStatus() == VacancyStatus.OPEN)
+        List<com.poms.web.dto.PoDtos.LineVacancy> open = all.stream().filter(v -> v.getStatus().isLive())
                 .map(v -> new com.poms.web.dto.PoDtos.LineVacancy(v.getId(), v.getRole(),
                         v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(),
                         v.getVacatedBy() == null ? null : v.getVacatedBy().getFullName(), v.getAvailableFrom())).toList();
@@ -714,6 +714,7 @@ public class PurchaseOrderService {
         }
         Map<Long, SlotUsage> usage = slotUsage();
         List<AllocationOption> out = new ArrayList<>();
+        Map<Long, BigDecimal> peopleBudget = budgetOfPeopleByLine();
         for (VacantPosition v : vacancies.findAllWithDetails()) {
             if (v.getStatus() != VacancyStatus.OPEN || !v.hasPo()) continue; // no PO yet: nothing to bill a hire to
             PoLineItem li = v.getLineItem();
@@ -721,7 +722,8 @@ public class PurchaseOrderService {
             out.add(new AllocationOption("VACANCY", li.getId(), v.getId(), po.getPoNumber(), v.effectiveProject().getName(),
                     li.getLineNumber(), li.getDescription(), v.getMonthlyRate(), 1,
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency(),
-                    budgetIfSeen(v.getPositionBudget() != null ? v.getPositionBudget() : li.getPositionBudget()),
+                    budgetIfSeen(firstSet(v.getPositionBudget(), li.getPositionBudget(),
+                            v.getVacatedBy() == null ? null : v.getVacatedBy().getPositionBudget(), peopleBudget.get(li.getId()))),
                     v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription()));
         }
         for (PurchaseOrder po : orders.findAllWithDetails()) {
@@ -730,9 +732,30 @@ public class PurchaseOrderService {
                 long free = available(li, usage);
                 if (free > 0 || (includeFull && assignments.countByLineItemIdAndActiveTrue(li.getId()) > 0)) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
                         po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
-                        free, null, null, po.getCurrency(), budgetIfSeen(li.getPositionBudget()), li.getDescription()));
+                        free, null, null, po.getCurrency(), budgetIfSeen(firstSet(li.getPositionBudget(), peopleBudget.get(li.getId()))), li.getDescription()));
             }
         }
+        return out;
+    }
+
+    /** First non-null value. */
+    private static BigDecimal firstSet(BigDecimal... values) {
+        for (BigDecimal b : values) if (b != null) return b;
+        return null;
+    }
+
+    /**
+     * The position budget most of the people now on each line have (ties: the higher one), used to pre-fill a
+     * hire or a re-allocation onto a line that has no budget of its own.
+     */
+    private Map<Long, BigDecimal> budgetOfPeopleByLine() {
+        Map<Long, Map<BigDecimal, Integer>> counts = new HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails())
+            if (a.isActive() && a.getEmployee().getPositionBudget() != null)
+                counts.computeIfAbsent(a.getLineItem().getId(), k -> new TreeMap<>(Comparator.reverseOrder()))
+                        .merge(a.getEmployee().getPositionBudget().stripTrailingZeros(), 1, Integer::sum);
+        Map<Long, BigDecimal> out = new HashMap<>();
+        counts.forEach((line, m) -> out.put(line, m.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null)));
         return out;
     }
 

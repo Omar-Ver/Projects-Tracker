@@ -362,7 +362,7 @@ public class ReportService {
             if (a.getMonthlyRate() != null) rate.merge(a.getLineItem().getId(), a.getMonthlyRate(), BigDecimal::add);
         }
         for (VacantPosition v : vacancies.findAllWithDetails())
-            if (v.getStatus() == VacancyStatus.OPEN && v.hasPo()) perLine.computeIfAbsent(v.getLineItem().getId(), k -> new long[2])[1]++;
+            if (v.getStatus().isLive() && v.hasPo()) perLine.computeIfAbsent(v.getLineItem().getId(), k -> new long[2])[1]++;
         List<Map<String, Object>> rows = new ArrayList<>();
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             if (req.projectId() != null && !po.getProject().getId().equals(req.projectId())) continue;

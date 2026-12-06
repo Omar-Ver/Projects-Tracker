@@ -49,9 +49,48 @@ public class VacantPosition {
     @Column(length = 100)
     private String cancelledBy;
 
-    public void cancel(String reason, String by) {
+    // on hold: the current hold's start, days of earlier holds, and the reason
+    private LocalDate holdSince;
+    @Column(nullable = false)
+    private int heldDays = 0;
+    @Column(length = 500)
+    private String holdReason;
+    @Column(length = 100)
+    private String heldBy;
+
+    public void cancel(String reason, String by) { cancel(reason, by, LocalDate.now()); }
+
+    public void cancel(String reason, String by, LocalDate on) {
+        endHold(on);
         this.status = VacancyStatus.CANCELLED; this.cancelReason = reason; this.cancelledAt = Instant.now(); this.cancelledBy = by;
     }
+
+    /** Pauses recruiting from {@code on}: the slot stays reserved but it can't be filled until resumed. */
+    public void hold(LocalDate on, String reason, String by) {
+        this.status = VacancyStatus.ON_HOLD; this.holdSince = on; this.holdReason = reason; this.heldBy = by;
+    }
+
+    /** Back to open on {@code on}; the days held are added to the total. */
+    public void resume(LocalDate on) {
+        endHold(on);
+        this.status = VacancyStatus.OPEN;
+    }
+
+    /** Closes the current hold (if any) on {@code on}, adding its days to the total. */
+    private void endHold(LocalDate on) {
+        if (holdSince == null) return;
+        heldDays += (int) Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(holdSince, on));
+        holdSince = null;
+    }
+
+    /** Days held so far, the current hold included up to {@code today}. */
+    public int heldDaysUntil(LocalDate today) {
+        return heldDays + (holdSince == null ? 0 : (int) Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(holdSince, today)));
+    }
+
+    public LocalDate getHoldSince() { return holdSince; }
+    public String getHoldReason() { return holdReason; }
+    public String getHeldBy() { return heldBy; }
     public String getCancelReason() { return cancelReason; }
     public Instant getCancelledAt() { return cancelledAt; }
     public String getCancelledBy() { return cancelledBy; }
@@ -78,6 +117,7 @@ public class VacantPosition {
     }
 
     public void fill(Employee employee, LocalDate date) {
+        endHold(date != null ? date : LocalDate.now());
         this.status = VacancyStatus.FILLED; this.filledBy = employee; this.filledAt = date;
     }
 

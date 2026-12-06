@@ -17,7 +17,7 @@ public final class DtoMapper {
                 li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency());
     }
 
-    public static VacancyDto vacancy(VacantPosition v) {
+    public static VacancyDto vacancy(VacantPosition v, java.time.LocalDate today) {
         if (v == null) return null;
         PoLineItem li = v.getLineItem();
         PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
@@ -32,7 +32,31 @@ public final class DtoMapper {
                 by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), v.getFilledAt(),
                 po == null ? null : po.getCurrency(),
                 com.poms.security.Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt(),
-                v.getCancelReason(), v.getCancelledAt(), v.getCancelledBy());
+                v.getCancelReason(), v.getCancelledAt(), v.getCancelledBy(),
+                opened(v), daysOpen(v, today), v.heldDaysUntil(endOf(v, today)), v.getHoldSince(), v.getHoldReason(), v.getHeldBy());
+    }
+
+    /** The day the position was opened. */
+    static java.time.LocalDate opened(VacantPosition v) {
+        return v.getCreatedAt() == null ? null : java.time.LocalDate.ofInstant(v.getCreatedAt(), java.time.ZoneId.systemDefault());
+    }
+
+    /** Where the counters stop: the day it was filled or cancelled, else today. */
+    static java.time.LocalDate endOf(VacantPosition v, java.time.LocalDate today) {
+        java.time.LocalDate end = switch (v.getStatus()) {
+            case FILLED -> v.getFilledAt();
+            case CANCELLED -> v.getCancelledAt() == null ? null : java.time.LocalDate.ofInstant(v.getCancelledAt(), java.time.ZoneId.systemDefault());
+            default -> null;
+        };
+        return end == null || (today != null && end.isAfter(today)) ? today : end;
+    }
+
+    /** Days since it was opened that it was open (time on hold left out). */
+    static int daysOpen(VacantPosition v, java.time.LocalDate today) {
+        java.time.LocalDate from = opened(v), to = endOf(v, today);
+        if (from == null || to == null) return 0;
+        long total = Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(from, to));
+        return (int) Math.max(0, total - v.heldDaysUntil(to));
     }
 
     public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) {
@@ -54,7 +78,7 @@ public final class DtoMapper {
         return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today), sal ? e.getMonthlySalary() : null, e.getSkills(),
                 e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
-                vacancies.stream().map(DtoMapper::vacancy).toList(),
+                vacancies.stream().map(v -> vacancy(v, today)).toList(),
                 e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), bud ? e.getPositionBudget() : null,
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
                 margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain);

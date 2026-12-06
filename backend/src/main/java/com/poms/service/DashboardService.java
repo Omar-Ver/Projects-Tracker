@@ -61,7 +61,7 @@ public class DashboardService {
         CostSplitService.Plan plan = costSplits.plan();
         Map<Long, PoAssignment> byId = all.stream().collect(Collectors.toMap(PoAssignment::getId, a -> a));
         Map<Long, List<VacantPosition>> openByLine = vacancies.findAllWithDetails().stream()
-                .filter(v -> v.getStatus() == VacancyStatus.OPEN && v.hasPo())
+                .filter(v -> v.getStatus().isLive() && v.hasPo())
                 .collect(Collectors.groupingBy(v -> v.getLineItem().getId()));
         Map<Long, PurchaseOrderService.SlotUsage> usage = poService.slotUsage();
 
@@ -201,9 +201,10 @@ public class DashboardService {
         List<VacancyChip> vacancyChips = new ArrayList<>();
         for (VacantPosition v : vs) {
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
-            forecast = forecast.add(ProRata.amountBetween(v.getMonthlyRate(), from, po.getEndDate()));
+            // on hold: the slot stays reserved but no hire is planned, so nothing is forecast for it
+            if (v.getStatus() == VacancyStatus.OPEN) forecast = forecast.add(ProRata.amountBetween(v.getMonthlyRate(), from, po.getEndDate()));
             vacancyChips.add(new VacancyChip(v.getId(), v.getRole(), v.getAvailableFrom(),
-                    v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getMonthlyRate()));
+                    v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getMonthlyRate(), v.getStatus() == VacancyStatus.ON_HOLD));
         }
         chips.sort(Comparator.comparing(EmployeeChip::employeeId));
         BigDecimal committed = utilized.add(forecast);

@@ -112,6 +112,14 @@ public class EmployeeController {
     @Operation(summary = "Set who a vacancy replaces and who filled it (filling closes it and links both people)")
     public VacancyDto vacancyLinks(@PathVariable Long id, @RequestBody VacancyLinksRequest req) { return service.editVacancyLinks(id, req); }
 
+    @PostMapping("/vacancies/{id}/hold")
+    @Operation(summary = "Put an open vacancy on hold (the reason is optional)")
+    public VacancyDto holdVacancy(@PathVariable Long id, @RequestBody(required = false) VacancyHoldRequest req) { return service.holdVacancy(id, req == null ? null : req.reason()); }
+
+    @PostMapping("/vacancies/{id}/resume")
+    @Operation(summary = "Take a vacancy off hold (open again)")
+    public VacancyDto resumeVacancy(@PathVariable Long id) { return service.resumeVacancy(id); }
+
     @PostMapping(value = "/resumes/parse", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Parse a PDF / DOCX / TXT resume and pre-check duplicates")
     public ParsedResume parseResume(@RequestParam("file") MultipartFile file) { return resumes.parse(file); }

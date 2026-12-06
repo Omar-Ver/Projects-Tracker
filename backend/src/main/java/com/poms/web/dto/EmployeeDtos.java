@@ -102,7 +102,9 @@ public final class EmployeeDtos {
                                   Boolean backfillOldPosition,
                                   /* optional new position budget on the new PO */
                                   @PositiveOrZero BigDecimal positionBudget,
-                                  @Size(max = 500) String reason) {}
+                                  @Size(max = 500) String reason,
+                                  /* the salary from the re-allocation date; null keeps the current salary */
+                                  @PositiveOrZero BigDecimal newSalary) {}
 
     public record UniquenessResult(boolean available, Map<String, String> conflicts,
                                    String normalizedEmail, String normalizedPhone) {}
@@ -128,10 +130,15 @@ public final class EmployeeDtos {
                              /* opened before its PO arrived: no PO line yet */
                              boolean poMissing, java.time.Instant createdAt,
                              /* why it was cancelled, when and by whom (CANCELLED only) */
-                             String cancelReason, java.time.Instant cancelledAt, String cancelledBy) {}
+                             String cancelReason, java.time.Instant cancelledAt, String cancelledBy,
+                             /* counters: opened on, days open (holds left out) and days on hold, up to today or until filled / cancelled */
+                             LocalDate openedOn, int daysOpen, int daysOnHold,
+                             /* the current hold (ON_HOLD) or the last one: since when, why and by whom */
+                             LocalDate holdSince, String holdReason, String heldBy) {}
 
     /** Cancelling a vacancy needs a reason. */
     public record VacancyCancelRequest(@jakarta.validation.constraints.NotBlank(message = "Give the reason for cancelling") @Size(max = 500) String reason) {}
+    public record VacancyHoldRequest(@Size(max = 500) String reason) {}
 
     /** Who the vacancy replaces and who filled it (the final state; null clears). */
     public record VacancyLinksRequest(Long vacatedByEmployeeId, Long filledByEmployeeId) {}

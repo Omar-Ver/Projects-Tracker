@@ -347,12 +347,19 @@ class WorkflowIntegrationTest {
         long id = emp.get("id").asLong();
         String code = emp.get("employeeId").asText();
 
-        // re-allocated to another PO line on the 20th
-        mvc.perform(post("/api/employees/" + id + "/transfer").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"lineItemId\":" + free.get(1) + ",\"effectiveDate\":\"" + prev.atDay(20) + "\"}"))
+        // re-allocated to another PO line on the 20th, with a new salary (by someone who may see salaries)
+        var admin = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("qa-admin")
+                .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("PERM_ADMIN"));
+        mvc.perform(post("/api/employees/" + id + "/transfer").with(admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lineItemId\":" + free.get(1) + ",\"effectiveDate\":\"" + prev.atDay(20) + "\",\"newSalary\":31500}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentAssignment.startDate").value(prev.atDay(20).toString()))
-                .andExpect(jsonPath("$.poHistory[0].endDate").value(prev.atDay(19).toString()));
+                .andExpect(jsonPath("$.poHistory[0].endDate").value(prev.atDay(19).toString()))
+                .andExpect(jsonPath("$.monthlySalary").value(31500));
+        boolean salaryNoted = false;
+        for (JsonNode h : fetch("/api/history?type=Employee&id=" + id))
+            if (h.get("action").asText().equals("EMPLOYEE_TRANSFERRED") && h.toString().contains("31500")) salaryNoted = true;
+        assertThat(salaryNoted).isTrue();
 
         // the month's invoice bills each PO only for its own days
         JsonNode inv = fetch("/api/invoices/preview?year=" + prev.getYear() + "&month=" + prev.getMonthValue());

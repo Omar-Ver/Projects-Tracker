@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp, Link2, Plus } from 'lucide-react'
-import { api, qs } from '../api'
+import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp, Link2, Plus, Pause, Play } from 'lucide-react'
+import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced } from '../components/ui'
@@ -11,7 +11,7 @@ import Renewals from '../components/Renewals'
 import { AssignPoModal, PoMissingBadge, PositionModal } from '../components/Positions'
 import { BulkBar } from '../components/BulkActions'
 import { ExcelExportButton } from '../components/ExcelExport'
-import { CancelVacancyModal, VacancyLinksModal } from '../components/VacancyEdit'
+import { CancelVacancyModal, HoldVacancyModal, VacancyLinksModal } from '../components/VacancyEdit'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -228,6 +228,8 @@ function EmployeeTable() {
   )
 }
 
+const days = (n) => `${n ?? 0} day${n === 1 ? '' : 's'}`
+
 function VacancyTable() {
   const { version, refresh } = useSystem()
   const { can } = useAuth()
@@ -261,6 +263,17 @@ function VacancyTable() {
   const [cancelling, setCancelling] = useState(null)
   const [linking, setLinking] = useState(null)
   const canLink = can.vacancyLinks
+  // on hold: the slot is kept but it can't be filled; resuming opens it again (the held days are added up)
+  const [holding, setHolding] = useState(null)
+  const [resuming, setResuming] = useState(null)
+  const resume = async (v) => {
+    setResuming(v.id)
+    try {
+      const r = await api.post(`/api/vacancies/${v.id}/resume`)
+      toast.success('Vacancy open again', `#${v.id}: ${r.daysOnHold} day${r.daysOnHold === 1 ? '' : 's'} on hold in all`)
+      refresh()
+    } catch (e) { toast.error('Could not resume', errorText(e)) } finally { setResuming(null) }
+  }
 
   return (
     <div className="card overflow-hidden">
@@ -274,10 +287,10 @@ function VacancyTable() {
         </select>
         {can.pos && <button className="btn-secondary shrink-0" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
         <div className="flex gap-1.5">
-          {['OPEN', 'FILLED', 'CANCELLED', ''].map((s) => (
+          {['OPEN', 'ON_HOLD', 'FILLED', 'CANCELLED', ''].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
               className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
-              {s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
+              {s ? (s.charAt(0) + s.slice(1).toLowerCase()).replace('_', ' ') : 'All'}
             </button>
           ))}
         </div>
@@ -331,7 +344,15 @@ function VacancyTable() {
                   {!v.vacatedByEmployeeId && !v.availableFrom && !v.filledByEmployeeId && <span className="text-slate-400">—</span>}
                 </td>
                 <td className="px-4 py-3 text-sm">
-                  <StatusBadge status={v.status} />
+                  <StatusBadge status={v.status} title={v.status === 'ON_HOLD' && v.heldBy ? `Put on hold by ${v.heldBy}` : undefined} />
+                  {/* how long it was open (holds left out) and how long it was on hold */}
+                  <p className="mt-1 text-xs tabular-nums text-slate-500" title={v.openedOn ? `Opened on ${fmtDate(v.openedOn)}` : undefined}>
+                    Open {days(v.daysOpen)}{(v.daysOnHold > 0 || v.status === 'ON_HOLD') && <> · <span className="text-violet-700 dark:text-violet-300">on hold {days(v.daysOnHold)}</span></>}
+                  </p>
+                  {v.status === 'ON_HOLD' && (
+                    <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-400">
+                      <span className="text-slate-400">Since</span> {fmtDate(v.holdSince)}{v.holdReason && <> · {v.holdReason}</>}</p>
+                  )}
                   {/* phones hide the "Replacing / filled by" column: show it here */}
                   <div className="mt-1 space-y-0.5 text-xs md:hidden">
                     {v.vacatedByName && <p className="break-words"><span className="text-slate-400">Replacing</span> {v.vacatedByName}</p>}
@@ -340,6 +361,14 @@ function VacancyTable() {
                   {v.status === 'CANCELLED' && v.cancelReason && (
                     <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-400" title={v.cancelledBy ? `Cancelled by ${v.cancelledBy}` : undefined}>
                       <span className="text-slate-400">Reason:</span> {v.cancelReason}</p>
+                  )}
+                  {can.pos && (v.status === 'OPEN' || v.status === 'ON_HOLD') && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {v.status === 'OPEN'
+                        ? <button onClick={() => setHolding(v)} className="btn-secondary px-2 py-1 text-xs" title="Pause recruiting: the slot is kept but it can't be filled"><Pause className="h-3.5 w-3.5" />Hold</button>
+                        : <button onClick={() => resume(v)} disabled={resuming === v.id} className="btn-primary px-2 py-1 text-xs" title="Open it again"><Play className="h-3.5 w-3.5" />Resume</button>}
+                      {v.status === 'ON_HOLD' && <button onClick={() => setCancelling(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
+                    </div>
                   )}
                   {v.status !== 'CANCELLED' && canLink && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -362,6 +391,7 @@ function VacancyTable() {
       <PositionModal open={opening} onClose={() => setOpening(false)} />
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
       {cancelling && <CancelVacancyModal vacancy={cancelling} onClose={() => setCancelling(null)} onDone={() => { setCancelling(null); refresh() }} />}
+      {holding && <HoldVacancyModal vacancy={holding} onClose={() => setHolding(null)} onDone={() => { setHolding(null); refresh() }} />}
       {linking && <VacancyLinksModal vacancy={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); refresh() }} />}
     </div>
   )

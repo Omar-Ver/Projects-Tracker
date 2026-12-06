@@ -126,6 +126,8 @@ public class ExcelExportService {
                 new Col<>("Currency", VacancyDto::currency)));
         if (bud) c.add(new Col<>("Position budget", VacancyDto::positionBudget));
         c.addAll(List.of(new Col<>("Available from", VacancyDto::availableFrom),
+                new Col<>("Opened on", VacancyDto::openedOn), new Col<>("Days open", VacancyDto::daysOpen), new Col<>("Days on hold", VacancyDto::daysOnHold),
+                new Col<>("On hold since", VacancyDto::holdSince), new Col<>("Hold reason", VacancyDto::holdReason),
                 new Col<>("Replaces", v -> join(v.vacatedByEmployeeId(), v.vacatedByName())),
                 new Col<>("Filled by", v -> join(v.filledByEmployeeId(), v.filledByName())), new Col<>("Filled on", VacancyDto::filledAt),
                 new Col<>("Notes", VacancyDto::notes), new Col<>("Cancel reason", VacancyDto::cancelReason)));
@@ -144,7 +146,7 @@ public class ExcelExportService {
     }
 
     private static String label(String status) {
-        return status == null ? null : status.charAt(0) + status.substring(1).toLowerCase();
+        return status == null ? null : (status.charAt(0) + status.substring(1).toLowerCase()).replace('_', ' ');
     }
 
     private static String join(String code, String name) {

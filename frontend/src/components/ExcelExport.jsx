@@ -11,7 +11,7 @@ export const NO_PROJECT = 'No project'
 const SOURCES = [['EMPLOYEES', 'Employees'], ['VACANCIES', 'Vacant positions'], ['RENEWALS', 'Upcoming renewals']]
 const STATUSES = {
   EMPLOYEES: [['', 'Everyone'], ['HIRED', 'Hired'], ['RESIGNING', 'Resigning'], ['RESIGNED', 'Resigned']],
-  VACANCIES: [['OPEN', 'Open'], ['FILLED', 'Filled'], ['CANCELLED', 'Cancelled'], ['', 'All']],
+  VACANCIES: [['OPEN', 'Open'], ['ON_HOLD', 'On hold'], ['FILLED', 'Filled'], ['CANCELLED', 'Cancelled'], ['', 'All']],
 }
 
 /** The "Export to Excel" button: shown only to users with the permission. */

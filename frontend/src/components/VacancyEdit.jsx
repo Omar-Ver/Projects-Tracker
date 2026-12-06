@@ -1,6 +1,6 @@
 // Vacancy pop-ups: cancelling one (a reason is required) and setting who it replaces / who filled it.
 import { useEffect, useMemo, useState } from 'react'
-import { Ban, Check, Link2, Search, X } from 'lucide-react'
+import { Ban, Check, Link2, Pause, Search, X } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useToast } from '../context'
 import { fmtDate } from '../format'
@@ -43,6 +43,44 @@ export function CancelVacancyModal({ vacancy, onClose, onDone }) {
           ))}
         </div>
         <p className="text-xs text-slate-500">The reason is saved on the vacancy and in the history.</p>
+      </div>
+    </Modal>
+  )
+}
+
+const HOLD_REASONS = ['Client paused hiring', 'Waiting for budget approval', 'Project on hold', 'Role being redefined']
+
+/** Put an open vacancy on hold (the reason is optional); it keeps its slot but can't be filled until resumed. */
+export function HoldVacancyModal({ vacancy, onClose, onDone }) {
+  const toast = useToast()
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      await api.post(`/api/vacancies/${vacancy.id}/hold`, { reason: reason.trim() || null })
+      toast.success('Vacancy on hold', `#${vacancy.id} on ${where(vacancy)}`)
+      onDone()
+    } catch (e) { toast.error('Could not put it on hold', errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Put vacancy #${vacancy.id} on hold`}
+      footer={<><button className="btn-secondary" onClick={onClose}>Keep it open</button>
+        <button className="btn-primary" disabled={busy} onClick={save}>
+          {busy ? <Spinner className="h-4 w-4" /> : <Pause className="h-4 w-4" />}Put on hold</button></>}>
+      <div className="space-y-4 text-sm">
+        <p className="text-slate-600 dark:text-slate-400"><b>{vacancy.role}</b> on {where(vacancy)}{vacancy.vacatedByName ? <>, replacing <b>{vacancy.vacatedByName}</b></> : null}.
+          {' '}It keeps its slot on the line but can't be filled until you resume it. The days on hold are counted separately from the days open.</p>
+        <Field label="Reason (optional)">
+          <textarea className="input min-h-[72px]" maxLength={500} autoFocus value={reason} onChange={(e) => setReason(e.target.value)}
+            placeholder="Why is recruiting paused?" />
+        </Field>
+        <div className="flex flex-wrap gap-1.5">
+          {HOLD_REASONS.map((r) => (
+            <button key={r} type="button" onClick={() => setReason(r)}
+              className="rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700">{r}</button>
+          ))}
+        </div>
       </div>
     </Modal>
   )

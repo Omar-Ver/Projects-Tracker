@@ -26,17 +26,25 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
   const [effectiveDate, setEffectiveDate] = useState('')
   const [backfill, setBackfill] = useState(false)
   const [budget, setBudget] = useState('')
+  // where the budget came from: the new PO line / vacancy, or the person's current one
+  const [budgetFrom, setBudgetFrom] = useState('')
+  // salary on the new PO: must be answered (keep or change) by those who see salaries
+  const [person, setPerson] = useState(null)
+  const [salaryMode, setSalaryMode] = useState('')
+  const [newSalary, setNewSalary] = useState('')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!open) return
-    setOptions(null); setErrors({}); setSlot(''); setPo(''); setReason(''); setBackfill(false)
+    setOptions(null); setErrors({}); setSlot(''); setPo(''); setReason(''); setBackfill(false); setSalaryMode(''); setNewSalary(''); setPerson(null); setBudgetFrom('')
     setProjectMode(current ? 'same' : 'different')
     setProject(current?.projectName || '')
     setEffectiveDate(date?.systemDate || '')
     setBudget(emp?.positionBudget ?? '')
+    // the profile gives the current salary and budget whichever page opened this
+    if (emp?.id) api.get(`/api/employees/${emp.id}`).then((d) => { setPerson(d); if (emp.positionBudget == null && d.positionBudget != null) setBudget(d.positionBudget) }).catch(() => {})
     Promise.all([api.get('/api/allocation-options'), api.get('/api/purchase-orders'), api.get('/api/projects')])
       .then(([o, list, prj]) => {
         setPoMeta(Object.fromEntries(list.map((p) => [p.poNumber, p.sharedProjectNames || []])))
@@ -68,6 +76,16 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
   useEffect(() => { setSlot('') }, [po])
   useEffect(() => { if (pos.length === 1) setPo(pos[0].poNumber) }, [pos])
   useEffect(() => { if (slots.length === 1) setSlot(keyOf(slots[0])) }, [po, options]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the position budget follows the chosen position: the vacancy's or the PO line's, else the person's current one
+  const ownBudget = emp?.positionBudget ?? person?.positionBudget ?? ''
+  useEffect(() => {
+    if (target?.positionBudget != null) { setBudget(target.positionBudget); setBudgetFrom(target.type === 'VACANCY' ? `vacancy #${target.vacancyId}` : `${target.poNumber} line ${target.lineNumber}`) }
+    else { setBudget(ownBudget); setBudgetFrom('') }
+  }, [slot, po, ownBudget]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const currentSalary = person?.monthlySalary
+  const salaryAsked = can.see.salary
+  const salaryOk = !salaryAsked || salaryMode === 'keep' || (salaryMode === 'change' && newSalary !== '' && Number(newSalary) >= 0)
 
   const save = async () => {
     setSaving(true); setErrors({})
@@ -80,6 +98,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
         backfillOldPosition: !!current && backfill,
         positionBudget: budget === '' ? null : Number(budget),
         reason: reason || null,
+        newSalary: salaryAsked && salaryMode === 'change' ? Number(newSalary) : null,
       })
       toast.success(current ? 'Re-allocated' : 'Assigned to PO',
         `${emp.fullName} → ${target.poNumber} line ${target.lineNumber} from ${fmtDate(effectiveDate)}.`)
@@ -90,7 +109,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
     } finally { setSaving(false) }
   }
 
-  const ready = target && effectiveDate
+  const ready = target && effectiveDate && salaryOk
   const crossProject = current && chosenProject && chosenProject !== current.projectName
 
   return (
@@ -175,14 +194,33 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
 
           <div className="grid gap-4 sm:grid-cols-2">
             {can.see.budget && (
-            <Field label="Position budget on the new PO" hint="What we pay for the position after our margin." error={errors.positionBudget}>
-              <input type="number" min="0" className="input" value={budget} onChange={(e) => setBudget(e.target.value)} />
+            <Field label="Position budget on the new PO" error={errors.positionBudget}
+              hint={budgetFrom ? `Filled in from ${budgetFrom}; you can change it.` : target ? 'No budget set on this position: the current one is kept unless you change it.' : 'What we pay for the position after our margin.'}>
+              <input type="number" min="0" className="input" value={budget} onChange={(e) => { setBudget(e.target.value); setBudgetFrom('') }} />
             </Field>
             )}
             <Field label="Reason / note" hint="Shown in the change history.">
               <input className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Client request" />
             </Field>
           </div>
+          {salaryAsked && (
+            <div>
+              <p className="mb-2 text-sm font-semibold">Salary on the new PO <span className="text-rose-600">*</span></p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Choice active={salaryMode === 'keep'} onClick={() => setSalaryMode('keep')}
+                  title="Keep the same salary" sub={currentSalary != null ? `${money(currentSalary, target?.currency || current?.currency)}/mo` : 'No salary on file'} />
+                <Choice active={salaryMode === 'change'} onClick={() => setSalaryMode('change')}
+                  title="Change the salary" sub="Enter the new monthly salary" />
+              </div>
+              {salaryMode === 'change' && (
+                <Field label="New monthly salary" hint={`From ${fmtDate(effectiveDate) || 'the re-allocation date'}. Saved in the change history.`} error={errors.newSalary}>
+                  <input type="number" min="0" className="input mt-2" autoFocus value={newSalary} onChange={(e) => setNewSalary(e.target.value)}
+                    placeholder={currentSalary != null ? String(currentSalary) : ''} />
+                </Field>
+              )}
+              {!salaryMode && target && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Choose whether the salary stays the same or changes.</p>}
+            </div>
+          )}
           {current && (
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-0.5" checked={backfill} onChange={(e) => setBackfill(e.target.checked)} />
@@ -201,6 +239,9 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
                 <li><b>{target.poNumber}</b> is billed from <b>{fmtDate(effectiveDate)}</b> at {money(target.monthlyRate, target.currency)}/mo.</li>
                 {current && <li>The month of the change shows both POs, each pro-rated by its days.</li>}
                 {target.type === 'VACANCY' && <li>Fills open vacancy #{target.vacancyId}.</li>}
+                {salaryAsked && <li>{salaryMode === 'change'
+                  ? <>Salary changes{currentSalary != null && <> from <b>{money(currentSalary, target.currency)}</b></>} to <b>{money(newSalary, target.currency)}</b>.</>
+                  : 'Salary stays the same.'}</li>}
               </ul>
             </div>
           )}

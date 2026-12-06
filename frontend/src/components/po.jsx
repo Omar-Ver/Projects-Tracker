@@ -230,9 +230,9 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         </Link>
                       ))}
                       {li.vacancies.map((v) => (
-                        <Link key={v.id} to={`/add?vacancy=${v.id}`} className="rounded-lg border border-dashed border-sky-400 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"
-                          title="Open vacancy — click to onboard a replacement">
-                          Vacant #{v.id}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {fmtDate(v.availableFrom)}
+                        <Link key={v.id} to={v.onHold ? `/employees?tab=vacancies` : `/add?vacancy=${v.id}`} className={`rounded-lg border border-dashed px-2 py-0.5 text-xs font-medium ${v.onHold ? "border-violet-400 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300" : "border-sky-400 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"}`}
+                          title={v.onHold ? "On hold: the slot is kept; resume it on the Vacancies page to fill it" : "Open vacancy — click to onboard a replacement"}>
+ #{v.id}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {fmtDate(v.availableFrom)}
                         </Link>
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}
@@ -361,7 +361,7 @@ function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
           ))}
           {li.vacancies.map((v) => (
             <tr key={`v${v.id}`} className="align-top">
-              <td className="px-3 py-2"><p className="font-medium text-sky-700 dark:text-sky-300">Open vacancy #{v.id}</p><p className="text-slate-500">{v.role}</p></td>
+              <td className="px-3 py-2"><p className={`font-medium ${v.onHold ? "text-violet-700 dark:text-violet-300" : "text-sky-700 dark:text-sky-300"}`}>{v.onHold ? "On hold" : "Open"} vacancy #{v.id}</p><p className="text-slate-500">{v.role}</p></td>
               <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
                 <p>from {fmtDate(v.availableFrom) || 'now'}</p>
                 <p className={Number(v.monthlyRate) !== Number(li.monthlyRate) ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-slate-400'}>{plainAmount(v.monthlyRate)}/mo</p>
