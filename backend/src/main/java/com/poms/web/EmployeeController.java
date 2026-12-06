@@ -116,6 +116,14 @@ public class EmployeeController {
     @Operation(summary = "Put an open vacancy on hold (the reason is optional)")
     public VacancyDto holdVacancy(@PathVariable Long id, @RequestBody(required = false) VacancyHoldRequest req) { return service.holdVacancy(id, req == null ? null : req.reason()); }
 
+    @PutMapping("/vacancies/{id}/team")
+    @Operation(summary = "Set or clear the team of a vacant position")
+    public VacancyDto vacancyTeam(@PathVariable Long id, @Valid @RequestBody VacancyTeamRequest req) { return service.setVacancyTeam(id, req.team()); }
+
+    @GetMapping("/teams")
+    @Operation(summary = "Team names in use (people and vacant positions)")
+    public List<String> teams() { return service.teams(); }
+
     @PostMapping("/vacancies/{id}/resume")
     @Operation(summary = "Take a vacancy off hold (open again)")
     public VacancyDto resumeVacancy(@PathVariable Long id) { return service.resumeVacancy(id); }

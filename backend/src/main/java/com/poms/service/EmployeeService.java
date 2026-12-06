@@ -52,10 +52,15 @@ public class EmployeeService {
         // Several terms at once: separated by commas, semicolons, new lines, tabs or "|" (e.g. a pasted column of
         // HR codes or PO numbers). A person matches if any term matches.
         List<String> needles = searchTerms(q);
+        // hired into a position before its PO arrived: shown under that position's project
+        Map<Long, String> projectWithoutPo = new HashMap<>();
+        for (VacantPosition v : vacancies.findAllWithDetails())
+            if (v.getStatus() == VacancyStatus.FILLED && !v.hasPo() && v.getFilledBy() != null && v.effectiveProject() != null)
+                projectWithoutPo.putIfAbsent(v.getFilledBy().getId(), v.effectiveProject().getName());
         LocalDate today = clock.today();
         return employees.findAll().stream()
                 .filter(e -> status == null || status.isBlank() || e.displayStatus(today).equalsIgnoreCase(status))
-                .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId())), today))
+                .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId())), today, projectWithoutPo.get(e.getId())))
                 .filter(s -> needles.isEmpty() || needles.stream().anyMatch(n -> matches(s, n)))
                 .sorted(Comparator.comparing(EmployeeSummary::employeeId))
                 .toList();
@@ -84,7 +89,7 @@ public class EmployeeService {
         if (e.getStatus() == EmployeeStatus.RESIGNED && !com.poms.security.Access.can(Permission.ADMIN))
             throw ApiException.rule("Resigned: only an administrator can change this profile.");
         List<String> changes = new ArrayList<>();
-        if (req.team() != null && !Objects.equals(e.getTeam(), blankToNull(req.team()))) { e.setTeam(blankToNull(req.team())); changes.add("team → " + (e.getTeam() == null ? "none" : e.getTeam())); }
+        if (req.team() != null && com.poms.security.Access.can(Permission.TEAMS) && !Objects.equals(e.getTeam(), blankToNull(req.team()))) { e.setTeam(blankToNull(req.team())); changes.add("team → " + (e.getTeam() == null ? "none" : e.getTeam())); }
         if (req.recruiter() != null && !Objects.equals(e.getRecruiter(), blankToNull(req.recruiter()))) { e.setRecruiter(blankToNull(req.recruiter())); changes.add("recruiter → " + (e.getRecruiter() == null ? "none" : e.getRecruiter())); }
         if (req.noticePeriod() != null && !Objects.equals(e.getNoticePeriod(), blankToNull(req.noticePeriod()))) { e.setNoticePeriod(blankToNull(req.noticePeriod())); changes.add("notice period → " + (e.getNoticePeriod() == null ? "none" : e.getNoticePeriod())); }
         if (req.contractEndDate() != null && !req.contractEndDate().equals(e.getContractEndDate())) {
@@ -207,8 +212,15 @@ public class EmployeeService {
                 throw ApiException.rule("This position is on hold.", Map.of("allocation", "Vacancy #" + vacancy.getId() + " is on hold: resume it first (Vacancies page)."));
             if (vacancy.getStatus() != VacancyStatus.OPEN)
                 throw ApiException.rule("Vacancy is no longer open.", Map.of("allocation", "This vacant position has already been " + vacancy.getStatus().name().toLowerCase() + "."));
-            if (!vacancy.hasPo())
-                throw ApiException.rule("This position has no PO yet.", Map.of("allocation", "Assign a PO line to vacancy #" + vacancy.getId() + " first (Projects or Purchase orders)."));
+            if (!vacancy.hasPo()) {
+                // onboarding before the PO arrives is its own permission (administrators by default)
+                if (!com.poms.security.Access.can(Permission.HIRE_WITHOUT_PO))
+                    throw ApiException.rule("This position has no PO yet.", Map.of("allocation", "Assign a PO line to vacancy #" + vacancy.getId()
+                            + " first (Projects or Purchase orders). Onboarding before the PO arrives needs the \"Onboard without a PO\" permission."));
+                if (pastLeaver)
+                    throw ApiException.rule("Already left.", Map.of("allocation", "Someone who has already left can't be onboarded into a position without a PO."));
+                return onboardWithoutPo(req, code, vacancy);
+            }
             lineItem = vacancy.getLineItem();
             rate = vacancy.getMonthlyRate();
         } else if (req.lineItemId() != null) {
@@ -248,6 +260,7 @@ public class EmployeeService {
         if (!com.poms.security.Access.seesBudget()) e.setPositionBudget(null);   // not theirs to set: the line / vacancy default applies
         if (!com.poms.security.Access.seesSalary()) e.setMonthlySalary(null);
         if (e.getPositionBudget() == null && vacancy != null) e.setPositionBudget(vacancy.getPositionBudget());
+        if (vacancy != null && vacancy.getTeam() != null && e.getTeam() == null) e.setTeam(vacancy.getTeam());   // joins the position's team
         if (e.getPositionBudget() == null) e.setPositionBudget(lineItem.getPositionBudget());   // default from the line
         if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));   // yearly contract
         e.setStatus(EmployeeStatus.HIRED);
@@ -272,6 +285,31 @@ public class EmployeeService {
             if (e.getResignationReason() == null) e.setResignationReason("Contract ended");
             applyResignationDate(e, contractEnded);
         }
+        return detail(e);
+    }
+
+    /**
+     * Onboards someone into a vacant position that has no PO yet: they are hired and the position is filled, but
+     * nothing is billed until a PO line is assigned to the position (then they go on that line, from their start).
+     */
+    private EmployeeDetail onboardWithoutPo(CreateEmployeeRequest req, String code, VacantPosition vacancy) {
+        Employee e = new Employee(code);
+        e.setSystemEmployeeId(Normalizer.isBlank(req.employeeId()) && req.autoGenerateId());
+        apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(), req.skills(), req.experienceYears());
+        applyExtra(e, req.extra());
+        if (!com.poms.security.Access.seesBudget()) e.setPositionBudget(null);
+        if (!com.poms.security.Access.seesSalary()) e.setMonthlySalary(null);
+        if (e.getPositionBudget() == null) e.setPositionBudget(vacancy.getPositionBudget());
+        if (vacancy.getTeam() != null && e.getTeam() == null) e.setTeam(vacancy.getTeam());
+        if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));
+        e.setStatus(EmployeeStatus.HIRED);
+        employees.saveAndFlush(e);
+        vacancy.fill(e, req.hireDate());
+        String project = vacancy.effectiveProject() == null ? "no project" : vacancy.effectiveProject().getName();
+        audit.record("EMPLOYEE_ONBOARDED", "Employee", e.getId(), code, e.getFullName() + " → " + project
+                + " without a PO (fills vacancy #" + vacancy.getId() + "); goes on the PO line when one is assigned to the position");
+        recordOnVacancy(vacancy, "VACANCY_FILLED_WITHOUT_PO", "Filled by " + code + " " + e.getFullName() + " from " + req.hireDate()
+                + " before the PO arrived; assign the PO line to the position to bill them");
         return detail(e);
     }
 
@@ -772,6 +810,28 @@ public class EmployeeService {
         return DtoMapper.vacancy(v, clock.today());
     }
 
+    /** Sets (or clears) the team a vacant position belongs to. */
+    @Transactional
+    public VacancyDto setVacancyTeam(Long id, String team) {
+        VacantPosition v = vacancies.findById(id).orElseThrow(() -> ApiException.notFound("Vacancy " + id + " not found."));
+        String before = v.getTeam();
+        if (!com.poms.security.Access.can(Permission.TEAMS)) throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not set teams.", Map.of("team", "Ask an administrator for \"Teams\"."));
+        v.setTeam(team);
+        if (!Objects.equals(before, v.getTeam()))
+            recordOnVacancy(v, "VACANCY_TEAM_CHANGED", "Team " + (before == null ? "not set" : before) + " → " + (v.getTeam() == null ? "not set" : v.getTeam()));
+        return DtoMapper.vacancy(v, clock.today());
+    }
+
+    /** Every team name in use (people and positions), for the team pickers and filters. */
+    @Transactional(readOnly = true)
+    public List<String> teams() {
+        java.util.TreeMap<String, String> byKey = new java.util.TreeMap<>(); // case-insensitive: first spelling wins
+        java.util.stream.Stream.concat(employees.findAll().stream().map(Employee::getTeam), vacancies.findAll().stream().map(VacantPosition::getTeam))
+                .filter(t -> t != null && !t.isBlank()).map(String::trim)
+                .forEach(t -> byKey.putIfAbsent(t.toLowerCase(), t));
+        return new ArrayList<>(byKey.values());
+    }
+
     /** Takes a vacancy off hold: open again, and the days it was held are added to its total. */
     @Transactional
     public VacancyDto resumeVacancy(Long id) {
@@ -1110,7 +1170,7 @@ public class EmployeeService {
     private static void applyExtra(Employee e, Extra x) {
         if (x == null) return;
         e.setShortName(blankToNull(x.shortName()));
-        e.setTeam(blankToNull(x.team()));
+        if (com.poms.security.Access.can(Permission.TEAMS)) e.setTeam(blankToNull(x.team()));   // the team is its own permission
         e.setRecruiter(blankToNull(x.recruiter()));
         e.setNoticePeriod(blankToNull(x.noticePeriod()));
         e.setPositionBudget(x.positionBudget());

@@ -63,7 +63,8 @@ public final class AuthDtos {
     public record UserWithPassword(UserDto user, String temporaryPassword) {}
 
     /** kind: SECTION (pages they can open), FIELD (sensitive fields they can see) or CHANGE (what they may change). */
-    public record PermissionInfo(String key, String label, String description, String kind) {}
+    public record PermissionInfo(String key, String label, String description, String kind,
+                                 /* notifications: the sections that let someone get it (any one) */ List<String> visibleWith) {}
     public record RoleInfo(String key, String label, List<String> permissions) {}
     /** roles = legacy presets; appRoles = the roles an administrator manages (assign these to users). */
     public record Catalog(List<RoleInfo> roles, List<PermissionInfo> permissions, List<RoleDto> appRoles) {}

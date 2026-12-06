@@ -89,7 +89,7 @@ public class PurchaseOrderService {
         return projects.findAll().stream()
                 .sorted(Comparator.comparing(Project::getName))
                 .map(p -> new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(),
-                        poCounts.getOrDefault(p.getId(), 0L).intValue(), sharedCounts.getOrDefault(p.getId(), 0L).intValue()))
+                        poCounts.getOrDefault(p.getId(), 0L).intValue(), sharedCounts.getOrDefault(p.getId(), 0L).intValue(), p.getSpocName(), p.getSpocEmail()))
                 .toList();
     }
 
@@ -98,8 +98,11 @@ public class PurchaseOrderService {
         if (projects.existsByNameIgnoreCase(req.name().trim()))
             throw ApiException.conflict("Project already exists.", Map.of("name", "A project with this name already exists."));
         Project p = projects.save(new Project(req.name().trim(), req.clientName(), req.description()));
-        audit.record("PROJECT_CREATED", "Project", p.getId(), p.getName(), req.clientName());
-        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0, 0);
+        String[] projectSpoc = com.poms.security.Access.can(Permission.PROJECT_SPOC)
+                ? spoc(req.spocName(), req.spocEmail()) : new String[]{null, null};   // the project SPOC is its own permission
+        p.setSpocName(projectSpoc[0]); p.setSpocEmail(projectSpoc[1]);
+        audit.record("PROJECT_CREATED", "Project", p.getId(), p.getName(), req.clientName() + (p.getSpocName() == null ? "" : "; SPOC " + p.getSpocName()));
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0, 0, p.getSpocName(), p.getSpocEmail());
     }
 
     @Transactional
@@ -115,9 +118,15 @@ public class PurchaseOrderService {
         if (!Objects.equals(p.getDescription(), blankToNull(req.description()))) changes.add("description updated");
         p.setName(name);
         p.setClientName(blankToNull(req.clientName()));
+        String[] projectSpoc = com.poms.security.Access.can(Permission.PROJECT_SPOC)
+                ? spoc(req.spocName(), req.spocEmail()) : new String[]{p.getSpocName(), p.getSpocEmail()};   // unchanged without the permission
+        if (!Objects.equals(p.getSpocName(), projectSpoc[0]))
+            changes.add("SPOC " + Objects.requireNonNullElse(p.getSpocName(), "none") + " → " + Objects.requireNonNullElse(projectSpoc[0], "none"));
+        else if (!Objects.equals(p.getSpocEmail(), projectSpoc[1])) changes.add("SPOC email updated");
         p.setDescription(blankToNull(req.description()));
+        p.setSpocName(projectSpoc[0]); p.setSpocEmail(projectSpoc[1]);
         audit.record("PROJECT_UPDATED", "Project", id, name, changes.isEmpty() ? "no changes" : String.join("; ", changes));
-        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id), 0);
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id), 0, p.getSpocName(), p.getSpocEmail());
     }
 
     /** A project can only be deleted while it has no purchase orders. */
@@ -169,9 +178,12 @@ public class PurchaseOrderService {
                 Normalizer.isBlank(req.currency()) ? settings.currency() : req.currency().toUpperCase(Locale.ROOT));
         long months = Math.max(1, ChronoUnit.MONTHS.between(req.startDate().withDayOfMonth(1), req.endDate().withDayOfMonth(1)) + 1);
         for (LineItemRequest li : req.lineItems()) po.addLineItem(newLine(li, months));
-        String[] spocOf = spoc(req.spocName(), req.spocEmail());
+        String[] spocOf = Normalizer.isBlank(req.spocName()) && project.getSpocName() != null
+                ? new String[]{project.getSpocName(), project.getSpocEmail()} // none given: the project's SPOC
+                : spoc(req.spocName(), req.spocEmail());
         po.setSpocName(spocOf[0]);
         po.setSpocEmail(spocOf[1]);
+        linkProjectSpoc(project, spocOf[0], spocOf[1]);
         PurchaseOrderDto dto = toDto(orders.save(po), Map.of(), Map.of());
         audit.record("PO_CREATED", "PurchaseOrder", dto.id(), number, project.getName() + ", " + req.lineItems().size() + " line(s), value " + dto.totalValue());
         return dto;
@@ -201,6 +213,7 @@ public class PurchaseOrderService {
         po.setSpocEmail(spocEmail);
         po.setPoNumber(number);
         po.setProject(project);
+        linkProjectSpoc(project, spoc, spocEmail);
         po.setStartDate(req.startDate());
         po.setEndDate(req.endDate());
         long months = poMonths(po);
@@ -570,6 +583,17 @@ public class PurchaseOrderService {
         return toDto(po, slotUsage());
     }
 
+    /**
+     * A project without its own SPOC takes the SPOC of its PO, so the SPOC also covers the project's positions
+     * that have no PO yet. A project that already has a SPOC keeps it.
+     */
+    private void linkProjectSpoc(Project project, String spoc, String email) {
+        if (project == null || spoc == null || project.getSpocName() != null) return;
+        project.setSpocName(spoc);
+        project.setSpocEmail(email);
+        audit.record("PROJECT_UPDATED", "Project", project.getId(), project.getName(), "SPOC → " + spoc + " (from its PO)");
+    }
+
     /** Set or clear the SPOC on several POs at once (Project SPOC page). */
     @Transactional
     public List<PurchaseOrderDto> assignSpoc(SpocAssignRequest req) {
@@ -581,6 +605,7 @@ public class PurchaseOrderService {
             String before = po.getSpocName();
             po.setSpocName(spoc);
             po.setSpocEmail(email);
+            linkProjectSpoc(po.getProject(), spoc, email);
             if (!Objects.equals(before, spoc))
                 audit.record("PO_UPDATED", "PurchaseOrder", po.getId(), po.getPoNumber(),
                         "SPOC " + Objects.requireNonNullElse(before, "none") + " → " + Objects.requireNonNullElse(spoc, "none"));
@@ -619,6 +644,7 @@ public class PurchaseOrderService {
         v.setProject(p);
         v.setPositionBudget(req.positionBudget() != null && com.poms.security.Access.seesBudget() ? req.positionBudget() : li == null ? null : li.getPositionBudget());
         v.setNotes(req.notes() == null || req.notes().isBlank() ? null : req.notes().trim());
+        if (com.poms.security.Access.can(Permission.TEAMS)) v.setTeam(req.team());   // the team is its own permission
         vacancies.save(v);
         if (li != null)
             audit.record("VACANCY_CREATED", "PurchaseOrder", li.getPurchaseOrder().getId(), li.getPurchaseOrder().getPoNumber() + " / line " + li.getLineNumber(),
@@ -632,7 +658,10 @@ public class PurchaseOrderService {
     @Transactional
     public com.poms.web.dto.EmployeeDtos.VacancyDto assignVacancyPo(Long vacancyId, VacancyPoRequest req) {
         VacantPosition v = vacancies.findById(vacancyId).orElseThrow(() -> ApiException.notFound("Vacancy " + vacancyId + " not found."));
-        if (!v.getStatus().isLive()) throw ApiException.rule("Only an open position can be put on a PO.");
+        // filled before its PO arrived (onboarded without a PO): the person moves onto the line with it
+        Employee hiredWithoutPo = v.getStatus() == VacancyStatus.FILLED && !v.hasPo() && v.getFilledBy() != null
+                && assignments.findFirstByEmployeeIdAndActiveTrue(v.getFilledBy().getId()).isEmpty() ? v.getFilledBy() : null;
+        if (!v.getStatus().isLive() && hiredWithoutPo == null) throw ApiException.rule("Only an open position can be put on a PO.");
         if (v.hasPo()) throw ApiException.rule("This position is already on PO " + v.getLineItem().getPurchaseOrder().getPoNumber() + ".");
         PoLineItem li = usableLine(req.lineItemId(), "lineItemId");
         if (v.getProject() == null) v.setProject(li.getPurchaseOrder().getProject());
@@ -642,6 +671,22 @@ public class PurchaseOrderService {
         if (v.getPositionBudget() == null) v.setPositionBudget(li.getPositionBudget());
         audit.record("VACANCY_PO_ASSIGNED", "PurchaseOrder", li.getPurchaseOrder().getId(), li.getPurchaseOrder().getPoNumber() + " / line " + li.getLineNumber(),
                 "vacancy #" + v.getId() + " " + v.getRole() + " (" + v.getProject().getName() + ") now on this PO");
+        if (hiredWithoutPo != null) {
+            PurchaseOrder po = li.getPurchaseOrder();
+            java.time.LocalDate from = v.getFilledAt() == null || v.getFilledAt().isBefore(po.getStartDate()) ? po.getStartDate() : v.getFilledAt();
+            if (from.isAfter(po.getEndDate()))
+                throw ApiException.rule("PO ends before the person started.", Map.of("lineItemId", "PO " + po.getPoNumber() + " ends " + po.getEndDate()
+                        + ", before " + hiredWithoutPo.getFullName() + " started (" + v.getFilledAt() + ")."));
+            PoAssignment a = new PoAssignment(hiredWithoutPo, li, from, v.getMonthlyRate());
+            a.setProject(v.getProject());
+            assignments.save(a);
+            if (hiredWithoutPo.getPositionBudget() == null) hiredWithoutPo.setPositionBudget(v.getPositionBudget());
+            String who = hiredWithoutPo.getEmployeeId() + " " + hiredWithoutPo.getFullName();
+            audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
+                    who + " billed from " + from + " (hired without a PO into vacancy #" + v.getId() + ")");
+            audit.record("EMPLOYEE_TRANSFERRED", "Employee", hiredWithoutPo.getId(), hiredWithoutPo.getEmployeeId(),
+                    "PO arrived: → " + po.getPoNumber() + " / line " + li.getLineNumber() + " from " + from + " (vacancy #" + v.getId() + ")");
+        }
         return DtoMapper.vacancy(v, clock.today());
     }
 
@@ -701,7 +746,26 @@ public class PurchaseOrderService {
      * forHistory: every line of every PO, closed ones too - for someone entered after they already left.
      */
     @Transactional(readOnly = true)
-    public List<AllocationOption> allocationOptions(boolean includeFull, boolean forHistory) {
+    public List<AllocationOption> allocationOptions(boolean includeFull, boolean forHistory) { return allocationOptions(includeFull, forHistory, false); }
+
+    @Transactional(readOnly = true)
+    public List<AllocationOption> allocationOptions(boolean includeFull, boolean forHistory, boolean withoutPo) {
+        List<AllocationOption> out = allocationOptionsWithPo(includeFull, forHistory);
+        // positions waiting for their PO: only for people allowed to onboard before the PO arrives
+        if (withoutPo && !forHistory && com.poms.security.Access.can(Permission.HIRE_WITHOUT_PO)) {
+            out = new ArrayList<>(out);
+            for (VacantPosition v : vacancies.findAllWithDetails()) {
+                if (v.getStatus() != VacancyStatus.OPEN || v.hasPo()) continue;
+                Project p = v.effectiveProject();
+                out.add(new AllocationOption("VACANCY", null, v.getId(), null, p == null ? null : p.getName(), null, null,
+                        v.getMonthlyRate(), 1, v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), null,
+                        budgetIfSeen(v.getPositionBudget()), v.getRole(), v.getTeam()));
+            }
+        }
+        return out;
+    }
+
+    private List<AllocationOption> allocationOptionsWithPo(boolean includeFull, boolean forHistory) {
         if (forHistory) {
             List<AllocationOption> all = new ArrayList<>();
             Map<Long, SlotUsage> usage = slotUsage();
@@ -709,7 +773,7 @@ public class PurchaseOrderService {
                 for (PoLineItem li : po.getLineItems())
                     all.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
                             li.getDescription(), li.getMonthlyRate(), available(li, usage), null, null, po.getCurrency(), budgetIfSeen(li.getPositionBudget()),
-                            li.getDescription() + switch (po.displayStatus(clock.today())) { case "ACTIVE" -> ""; case "ENDED" -> " (PO ended)"; default -> " (PO closed)"; }));
+                            li.getDescription() + switch (po.displayStatus(clock.today())) { case "ACTIVE" -> ""; case "ENDED" -> " (PO ended)"; default -> " (PO closed)"; }, null));
             return all;
         }
         Map<Long, SlotUsage> usage = slotUsage();
@@ -724,7 +788,7 @@ public class PurchaseOrderService {
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency(),
                     budgetIfSeen(firstSet(v.getPositionBudget(), li.getPositionBudget(),
                             v.getVacatedBy() == null ? null : v.getVacatedBy().getPositionBudget(), peopleBudget.get(li.getId()))),
-                    v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription()));
+                    v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription(), v.getTeam()));
         }
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             if (po.getStatus() != PoStatus.ACTIVE) continue;
@@ -732,7 +796,7 @@ public class PurchaseOrderService {
                 long free = available(li, usage);
                 if (free > 0 || (includeFull && assignments.countByLineItemIdAndActiveTrue(li.getId()) > 0)) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
                         po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
-                        free, null, null, po.getCurrency(), budgetIfSeen(firstSet(li.getPositionBudget(), peopleBudget.get(li.getId()))), li.getDescription()));
+                        free, null, null, po.getCurrency(), budgetIfSeen(firstSet(li.getPositionBudget(), peopleBudget.get(li.getId()))), li.getDescription(), null));
             }
         }
         return out;

@@ -14,9 +14,12 @@ public final class PoDtos {
     public record ProjectRequest(
             @NotBlank(message = "Project name is required") @Size(max = 150) String name,
             @Size(max = 150) String clientName,
-            @Size(max = 1000) String description) {}
+            @Size(max = 1000) String description,
+            @Size(max = 150) String spocName,
+            @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail) {}
 
-    public record ProjectDto(Long id, String name, String clientName, String description, int poCount, int sharedPoCount) {}
+    public record ProjectDto(Long id, String name, String clientName, String description, int poCount, int sharedPoCount,
+                             String spocName, String spocEmail) {}
 
     public record LineItemRequest(
             @NotBlank(message = "Line number is required") @Size(max = 20) String lineNumber,
@@ -117,7 +120,8 @@ public final class PoDtos {
             @PositiveOrZero BigDecimal positionBudget,
             @Size(max = 500) String notes,
             /* the line already has an open vacancy: true = the user confirmed a second one */
-            Boolean allowDuplicate) {}
+            Boolean allowDuplicate,
+            @Size(max = 100) String team) {}
 
     /** Who holds a PO line right now: used to ask "is this new hire replacing someone?" before onboarding. */
     public record LineOccupancy(Long lineItemId, String poNumber, String lineNumber, String description, long slots, long freeSlots,
@@ -153,5 +157,7 @@ public final class PoDtos {
                                    /* position budget to pre-fill for the new hire: the vacancy's, else the line's */
                                    BigDecimal positionBudget,
                                    /* job title: the vacancy's role, or the line description for a free slot */
-                                   String title) {}
+                                   String title,
+                                   /* the vacancy's team (a new hire there joins it) */
+                                   String team) {}
 }

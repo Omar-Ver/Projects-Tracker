@@ -130,6 +130,8 @@ export function AuthProvider({ children }) {
       vacancyLinks: has('ADMIN') || has('VACANCY_LINKS'),
       // billing a candidate's unit price across several PO lines (granted in Administration)
       costSplit: has('ADMIN') || has('COST_SPLIT'),
+      // teams on people and positions, a project's SPOC, onboarding before the PO arrives (granted in Administration)
+      teams: has('ADMIN') || has('TEAMS'), projectSpoc: has('ADMIN') || has('PROJECT_SPOC'), hireWithoutPo: has('ADMIN') || has('HIRE_WITHOUT_PO'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields
       see: Object.fromEntries([
         ['dashboard', 'SEE_DASHBOARD'], ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],

@@ -7,6 +7,7 @@ import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, plainAmount } from '../format'
 import { Field, Modal } from './ui'
+import { TeamInput } from './Teams'
 
 /** Amber "PO missing" tag for positions waiting for their PO. */
 export function PoMissingBadge({ className = '' }) {
@@ -75,7 +76,7 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
   const { can } = useAuth()
   const { refresh } = useSystem()
   const { projects, pos } = usePickData(open)
-  const blank = { projectId: '', role: '', poId: '', lineItemId: '', monthlyRate: '', availableFrom: '', positionBudget: '', notes: '' }
+  const blank = { projectId: '', role: '', poId: '', lineItemId: '', monthlyRate: '', availableFrom: '', positionBudget: '', notes: '', team: '' }
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -111,7 +112,7 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
         projectId: Number(f.projectId), role: f.role.trim(), lineItemId: f.lineItemId ? Number(f.lineItemId) : null,
         monthlyRate: f.monthlyRate === '' ? null : Number(f.monthlyRate), availableFrom: f.availableFrom || null,
         positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget), notes: f.notes || null,
-        allowDuplicate,
+        team: f.team.trim() || null, allowDuplicate,
       })
       toast.success('Position opened', v.poMissing ? `${v.role} · ${v.projectName} · PO missing: you'll be reminded until a PO is assigned` : `${v.role} · PO ${v.poNumber} line ${v.lineNumber}`)
       setDup(null); onClose(); onSaved?.(v); refresh()
@@ -134,7 +135,7 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
             <span>{dup} If that vacancy already covers this need, cancel and fill it instead.</span>
           </p>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Project" required error={errors.projectId}>
             <select className="input" value={f.projectId} onChange={(e) => setF((s) => ({ ...s, projectId: e.target.value, poId: '', lineItemId: '' }))}>
               <option value="">Choose a project…</option>
@@ -144,6 +145,11 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
           <Field label="Job title" required error={errors.role}>
             <input className="input" value={f.role} maxLength={150} placeholder="e.g. Senior QA Engineer" onChange={(e) => set('role', e.target.value)} />
           </Field>
+          {can.teams && (
+            <Field label="Team" error={errors.team} hint="Optional">
+              <TeamInput value={f.team} onChange={(v) => set('team', v)} id="position-team-names" />
+            </Field>
+          )}
         </div>
         <PoLinePicker pos={pos} projectId={f.projectId} poId={f.poId} lineId={f.lineItemId} allowNone errors={errors}
           onPo={(v) => setF((s) => ({ ...s, poId: v, lineItemId: '' }))} onLine={pickLine} />
@@ -239,6 +245,7 @@ export function OpenPositionsList({ rows, onAssign, compact }) {
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{v.role}</span>
+              {v.team && <span className="chip">{v.team}</span>}
               {v.poMissing ? <PoMissingBadge /> : <span className="text-xs text-slate-500">PO <b>{v.poNumber}</b> · line {v.lineNumber}</span>}
             </p>
             <p className="text-xs text-slate-500">

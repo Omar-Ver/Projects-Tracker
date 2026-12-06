@@ -109,7 +109,8 @@ public class UserService implements UserDetailsService {
         return new Catalog(
                 Arrays.stream(UserRole.values()).map(r -> new RoleInfo(r.name(), r.label(),
                         r.defaults().stream().map(Enum::name).toList())).toList(),
-                Arrays.stream(Permission.values()).map(p -> new PermissionInfo(p.name(), p.label(), p.description(), p.kind().name())).toList(),
+                Arrays.stream(Permission.values()).map(p -> new PermissionInfo(p.name(), p.label(), p.description(), p.kind().name(),
+                        p.visibleWith().stream().map(Enum::name).sorted().toList())).toList(),
                 listRoles());
     }
 

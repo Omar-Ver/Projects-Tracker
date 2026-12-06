@@ -5,6 +5,7 @@ import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { contractEndFromHire, fmtDate, money } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
+import { TeamInput } from '../components/Teams'
 
 const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', noticePeriod: '', positionBudget: '', contractEndDate: '', resignedOn: '' }
 
@@ -62,8 +63,9 @@ export default function AddCandidate() {
   const contractEnded = !form.resignedOn && !!form.contractEndDate && !!date?.systemDate && form.contractEndDate < date.systemDate
   const pastLeaver = (!!form.resignedOn && !!date?.systemDate && form.resignedOn <= date.systemDate) || contractEnded
   useEffect(() => {
-    api.get('/api/allocation-options?includeFull=true' + (pastLeaver ? '&forHistory=true' : '')).then(setOptions).catch(() => {})
-  }, [pastLeaver])
+    // positions without a PO yet are offered only to people allowed to onboard before the PO arrives
+    api.get('/api/allocation-options?includeFull=true' + (pastLeaver ? '&forHistory=true' : can.hireWithoutPo ? '&withoutPo=true' : '')).then(setOptions).catch(() => {})
+  }, [pastLeaver]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- one position, one person: a line that already has people (or an open vacancy) asks "is this a replacement?"
   const [occ, setOcc] = useState(null)          // who holds the chosen line
@@ -111,7 +113,9 @@ export default function AddCandidate() {
   const vacProjects = [...new Set(vacancyOptions.map((o) => o.projectName))].sort((a, b) => a.localeCompare(b))
   const vacTitles = [...new Set(vacancyOptions.filter((o) => o.projectName === vacProject).map(titleOf))].sort((a, b) => a.localeCompare(b))
   const vacMatches = vacancyOptions.filter((o) => o.projectName === vacProject && titleOf(o) === vacTitle)
-    .sort((a, b) => a.poNumber.localeCompare(b.poNumber) || String(a.lineNumber).localeCompare(String(b.lineNumber), undefined, { numeric: true }))
+    // positions without a PO yet have no PO number or line: they sort last, by vacancy #
+    .sort((a, b) => (!a.poNumber) - (!b.poNumber) || (a.poNumber || '').localeCompare(b.poNumber || '')
+      || String(a.lineNumber ?? '').localeCompare(String(b.lineNumber ?? ''), undefined, { numeric: true }) || (a.vacancyId || 0) - (b.vacancyId || 0))
   const countIn = (title) => vacancyOptions.filter((o) => o.projectName === vacProject && titleOf(o) === title).length
   const pickVacProject = (p) => {
     setVacProject(p)
@@ -145,6 +149,10 @@ export default function AddCandidate() {
       autoBudget.current = next || null
       return { ...f, positionBudget: next }
     })
+  }, [selectedKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a vacancy with a team: the new hire joins it (unless a team was typed already)
+  useEffect(() => {
+    if (selected?.team) setForm((f) => (f.team ? f : { ...f, team: selected.team }))
   }, [selectedKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const budgetFromLine = autoBudget.current != null && form.positionBudget === autoBudget.current && selected
 
@@ -238,7 +246,7 @@ export default function AddCandidate() {
       const created = await api.post('/api/employees', body)
       // someone entered with a past resignation date is already off the PO: their line is in the history
       const a = created.currentAssignment || created.poHistory?.[0]
-      const where = a ? `${a.poNumber} line ${a.lineNumber}` : 'the PO'
+      const where = a ? `${a.poNumber} line ${a.lineNumber}` : selected?.poNumber ? 'the PO' : `${selected?.projectName || 'the project'} (no PO yet)`
       toast.success('Employee onboarded', created.status === 'RESIGNED'
         ? `${created.employeeId} · ${created.fullName} recorded on ${where}, resigned ${created.lastWorkingDay}`
         : `${created.employeeId} · ${created.fullName} assigned to ${where}`)
@@ -339,12 +347,13 @@ export default function AddCandidate() {
               <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
             )}
             {can.see.budget && (
-            <Field label="Position budget" hint={budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
+            <Field label="Position budget" hint={budgetFromLine && !selected.poNumber ? `From vacancy #${selected.vacancyId}; change it if needed` : budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
               <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />
             </Field>
             )}
             <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
-            <Field label="Team"><input className="input" value={form.team} onChange={set('team')} /></Field>
+            <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy #${selected.vacancyId}` : undefined}>
+              <TeamInput value={form.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => setForm((f) => ({ ...f, team: v }))} /></Field>
             <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>
             <Field label="Notice period (days)"><input className="input" value={form.noticePeriod} onChange={set('noticePeriod')} /></Field>
             <Field label="Resignation date" hint="Only for someone leaving or already gone: Resigned once it has passed; the contract ends on it">
@@ -406,13 +415,21 @@ export default function AddCandidate() {
                     <option value="">{vacTitle ? 'Select PO line…' : 'Pick an opening first'}</option>
                     {vacMatches.map((o) => {
                       const twin = vacMatches.filter((x) => x.poNumber === o.poNumber && x.lineNumber === o.lineNumber).length > 1
+                      if (!o.poNumber) return <option key={o.vacancyId} value={o.vacancyId}>No PO yet · #{o.vacancyId}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}</option>
                       return <option key={o.vacancyId} value={o.vacancyId}>{o.poNumber} · Line {o.lineNumber}{twin ? ` · #${o.vacancyId}${o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}` : ''}</option>
                     })}
                   </select>
                 </Field>
               </div>
             )}
-            {selected && (
+            {selected && !selected.poNumber && (
+              <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <b>No PO yet.</b> {form.fullName || 'The candidate'} is onboarded into vacancy #{selected.vacancyId} on {selected.projectName} and nothing is billed
+                until a PO line is assigned to the position (Assign PO on the position). Then they go on that line from their start date.
+                {selected.vacatedByEmployeeId && <> Replacing <b>{selected.vacatedByEmployeeId}</b>.</>}
+              </p>
+            )}
+            {selected && selected.poNumber && (
               <p className="mt-3 text-xs text-slate-600 dark:text-slate-400">
                 Billing <b>{money(selected.monthlyRate, selected.currency)}/mo</b> on <b>{selected.poNumber}</b> line <b>{selected.lineNumber}</b>
                 {selected.type === 'LINE_ITEM' && !pastLeaver && (selected.availableSlots > 0
@@ -437,7 +454,7 @@ export default function AddCandidate() {
                 useVacancy={can.emp.fill && ((v) => { setAllocMode('vacancy'); setVacProject(''); setVacancyId(String(v)) })} />
             )}
             {/* billing starts on the hire date; only open this when the PO start is later */}
-            {showPoStart || poStartDate ? (
+            {selected && !selected.poNumber ? null : showPoStart || poStartDate ? (
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Start date on this PO" error={errorFor('poStartDate')} hint="Invoices bill this PO from this date instead of the hire date.">
                   <div className="flex gap-2">

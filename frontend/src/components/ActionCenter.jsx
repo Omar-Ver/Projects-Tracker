@@ -8,6 +8,7 @@ import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
 import { AssignPoModal, PoMissingBadge } from './Positions'
 import { CancelVacancyModal } from './VacancyEdit'
+import FilledNotices, { ChangeNotices, NOTIFICATIONS_CHANGED } from './FilledNotices'
 
 const REASON = {
   PO_CLOSED: { label: 'PO closed', tone: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' },
@@ -27,6 +28,12 @@ export function useActions(poId) {
   }, [poId, version, tick])
   // refresh every 5 minutes so the bell stays current
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 300000); return () => clearInterval(t) }, [])
+  // reload when notifications are marked as read (bell count)
+  useEffect(() => {
+    const f = () => setTick((x) => x + 1)
+    window.addEventListener(NOTIFICATIONS_CHANGED, f)
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED, f)
+  }, [])
   return data
 }
 
@@ -36,14 +43,16 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
   const urgent = data ? data.closed + data.expired + (data.linesShort || 0) : 0
-  const total = data ? data.items.length + (data.lines?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) : 0
+  const total = data ? data.items.length + (data.lines?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) + (data.filled?.length || 0) + (data.changes?.length || 0) : 0
+  // only news (position filled, changes): nothing to act on, so a calm blue badge
+  const infoOnly = !!data && total > 0 && total === (data.filled?.length || 0) + (data.changes?.length || 0)
   return (
     <>
       <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
-        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO` : 'Nothing needs action'}>
+        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO · ${data.filled?.length || 0} position(s) filled · ${data.changes?.length || 0} change(s) by others` : 'Nothing new'}>
         <Bell size={16} />
         {total > 0 && (
-          <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : 'bg-amber-500'}`}>
+          <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : infoOnly ? 'bg-sky-500' : 'bg-amber-500'}`}>
             {total > 99 ? '99+' : total}
           </span>
         )}
@@ -72,6 +81,8 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   const lines = data?.lines || []
   const newIds = data?.newIds || []
   const noPo = data?.noPo || []
+  const filled = data?.filled || []
+  const changes = data?.changes || []
   const [assigning, setAssigning] = useState(null)
   const keepId = async (n) => {
     setBusy(true)
@@ -100,9 +111,9 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   return (
     <>
       <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl"
-        title={poNumber ? `Action needed: PO ${poNumber}` : 'Action needed'}
+        title={poNumber ? `Action needed: PO ${poNumber}` : 'Notifications'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 && noPo.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
@@ -110,6 +121,8 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
           </div>
         ) : (
           <div className="space-y-6">
+          {filled.length > 0 && <FilledNotices items={filled} onOpen={onClose} />}
+          {changes.length > 0 && <ChangeNotices items={changes} onOpen={onClose} showHint={filled.length === 0} />}
           {newIds.length > 0 && (
             <div className="space-y-3">
               <h3 className="flex items-center gap-2 text-sm font-semibold"><IdCard className="h-4 w-4 text-amber-500" />Joined: add their Employee ID ({newIds.length})</h3>
@@ -141,13 +154,13 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
               <h3 className="flex items-center gap-2 text-sm font-semibold"><FileWarning className="h-4 w-4 text-amber-500" />Positions waiting for a PO ({noPo.length})</h3>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 These positions were opened before their PO arrived. Follow up with the client for the PO; once it is in the system,
-                <b> Assign PO</b> to put the position on its line. Nobody can be hired onto them until then.
+                <b> Assign PO</b> to put the position on its line. Anyone already hired onto it without a PO is put on the line at the same time.
               </p>
               <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                 {noPo.map((n) => (
                   <li key={n.vacancyId} className="flex flex-wrap items-center gap-3 p-3">
                     <div className="min-w-0 flex-1">
-                      <p className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">{n.role}</span><PoMissingBadge /></p>
+                      <p className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">{n.role}</span><PoMissingBadge />{n.filledByName && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">Hired without PO: {n.filledByName}{n.filledByEmployeeId ? ` (${n.filledByEmployeeId})` : ''}</span>}</p>
                       <p className="mt-1 text-xs text-slate-500">
                         {n.projectName} · #{n.vacancyId} · opened {fmtDate(n.openedOn)} ({n.daysWaiting === 0 ? 'today' : `${n.daysWaiting} day${n.daysWaiting === 1 ? '' : 's'} waiting`})
                         {n.availableFrom ? ` · needed from ${fmtDate(n.availableFrom)}` : ''}{n.notes ? ` · ${n.notes}` : ''}

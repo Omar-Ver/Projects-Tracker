@@ -33,7 +33,7 @@ public final class DtoMapper {
                 po == null ? null : po.getCurrency(),
                 com.poms.security.Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt(),
                 v.getCancelReason(), v.getCancelledAt(), v.getCancelledBy(),
-                opened(v), daysOpen(v, today), v.heldDaysUntil(endOf(v, today)), v.getHoldSince(), v.getHoldReason(), v.getHeldBy());
+                opened(v), daysOpen(v, today), v.heldDaysUntil(endOf(v, today)), v.getHoldSince(), v.getHoldReason(), v.getHeldBy(), v.getTeam());
     }
 
     /** The day the position was opened. */
@@ -59,14 +59,17 @@ public final class DtoMapper {
         return (int) Math.max(0, total - v.heldDaysUntil(to));
     }
 
-    public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) {
+    public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today) { return summary(e, current, today, null); }
+
+    /** projectWithoutPo: the project of the position they filled before its PO arrived (shown while they have no PO line). */
+    public static EmployeeSummary summary(Employee e, PoAssignment current, java.time.LocalDate today, String projectWithoutPo) {
         PoLineItem li = current == null ? null : current.getLineItem();
         PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
         boolean sal = com.poms.security.Access.seesSalary(), bud = com.poms.security.Access.seesBudget(), con = com.poms.security.Access.seesContacts();
         return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
-                current == null ? null : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
+                current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
                 e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
     }
 

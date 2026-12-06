@@ -32,6 +32,8 @@ public class VacantPosition {
     @JoinColumn(name = "filled_by_employee_id")
     private Employee filledBy;
     private LocalDate filledAt;
+    /** When the fill was recorded (filledAt is the hire date); drives the "position filled" notification. */
+    private java.time.Instant filledRecordedAt;
     @Column(precision = 14, scale = 2)
     private BigDecimal positionBudget;
     /** Recruiting notes, e.g. "2 | Pending feedback" or "CVs required". */
@@ -57,6 +59,11 @@ public class VacantPosition {
     private String holdReason;
     @Column(length = 100)
     private String heldBy;
+    @Column(length = 100)
+    private String team;
+
+    public String getTeam() { return team; }
+    public void setTeam(String team) { this.team = team == null || team.isBlank() ? null : team.trim(); }
 
     public void cancel(String reason, String by) { cancel(reason, by, LocalDate.now()); }
 
@@ -114,18 +121,21 @@ public class VacantPosition {
     public VacantPosition(PoLineItem lineItem, BigDecimal monthlyRate, String role, Employee vacatedBy, LocalDate availableFrom) {
         this.lineItem = lineItem; this.monthlyRate = monthlyRate; this.role = role;
         this.vacatedBy = vacatedBy; this.availableFrom = availableFrom;
+        // a replacement is for the same team as the person leaving
+        if (vacatedBy != null) this.team = vacatedBy.getTeam();
     }
 
     public void fill(Employee employee, LocalDate date) {
         endHold(date != null ? date : LocalDate.now());
         this.status = VacancyStatus.FILLED; this.filledBy = employee; this.filledAt = date;
+        this.filledRecordedAt = java.time.Instant.now();
     }
 
     /** Merge: the person who filled it is now the kept employee record (status and date unchanged). */
     public void fillBy(Employee employee) { this.filledBy = employee; }
 
     /** Undo a fill (used when the hire who filled it is deleted). */
-    public void reopen() { this.status = VacancyStatus.OPEN; this.filledBy = null; this.filledAt = null; }
+    public void reopen() { this.status = VacancyStatus.OPEN; this.filledBy = null; this.filledAt = null; this.filledRecordedAt = null; }
 
     public Long getId() { return id; }
     public PoLineItem getLineItem() { return lineItem; }
@@ -141,5 +151,6 @@ public class VacantPosition {
     public void setAvailableFrom(LocalDate availableFrom) { this.availableFrom = availableFrom; }
     public Employee getFilledBy() { return filledBy; }
     public LocalDate getFilledAt() { return filledAt; }
+    public java.time.Instant getFilledRecordedAt() { return filledRecordedAt; }
     public Instant getCreatedAt() { return createdAt; }
 }

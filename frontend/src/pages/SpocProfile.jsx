@@ -8,6 +8,7 @@ import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge, useDebounced } from '../components/ui'
 import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
+import { SpocPositionsList, spocPositions } from '../components/SpocPositions'
 
 /** Link to a SPOC's profile page (works whether or not a profile has been created yet). */
 export const spocPath = (name) => `/spocs/${encodeURIComponent(name)}`
@@ -34,7 +35,15 @@ export default function SpocProfile() {
   useEffect(() => {
     api.get('/api/purchase-orders').then(setPos).catch(() => setPos([]))
     api.get('/api/spocs').then(setProfiles).catch(() => setProfiles([]))
+    api.get('/api/projects').then(setOwnProjects).catch(() => setOwnProjects([]))
+    api.get('/api/vacancies').then(setVacancies).catch(() => setVacancies([]))
   }, [version])
+  // projects that have this SPOC themselves (also ones without a PO yet)
+  const [ownProjects, setOwnProjects] = useState([])
+  const [vacancies, setVacancies] = useState(null)
+  // positions on this SPOC's POs and projects, also ones still waiting for a PO
+  const positions = useMemo(() => spocPositions(name, { vacancies, pos, projects: ownProjects }), [name, vacancies, pos, ownProjects])
+  const spocProjects = ownProjects.filter((p) => same(p.spocName, name))
 
   const profile = useMemo(() => (profiles || []).find((p) => same(p.name, name)), [profiles, name])
   const mine = useMemo(() => (pos || []).filter((p) => same(p.spocName, name))
@@ -51,8 +60,8 @@ export default function SpocProfile() {
 
   if (!pos || !profiles) return <div className="flex justify-center p-16"><Spinner /></div>
 
-  const displayName = profile?.name || mine[0]?.spocName || name
-  const email = profile?.email || mine.find((p) => p.spocEmail)?.spocEmail
+  const displayName = profile?.name || mine[0]?.spocName || spocProjects[0]?.spocName || name
+  const email = profile?.email || mine.find((p) => p.spocEmail)?.spocEmail || spocProjects.find((p) => p.spocEmail)?.spocEmail
   const active = mine.filter((p) => p.status === 'ACTIVE')
   const totals = (list) => {
     const byCur = {}
@@ -60,9 +69,9 @@ export default function SpocProfile() {
     const parts = Object.entries(byCur).map(([c, v]) => money(v, c))
     return parts.length ? parts.join(' + ') : '—'
   }
-  const projects = [...new Set(mine.map((p) => p.projectName))].sort()
+  const projects = [...new Set([...mine.map((p) => p.projectName), ...spocProjects.map((p) => p.name)])].sort()
 
-  if (!profile && mine.length === 0) {
+  if (!profile && mine.length === 0 && spocProjects.length === 0) {
     return (
       <div>
         <BackLink />
@@ -172,6 +181,7 @@ export default function SpocProfile() {
             </ul>
           )}
         </section>
+        <SpocPositionsList positions={positions} />
       </div>
 
       {editing && (

@@ -120,7 +120,7 @@ public class ExcelExportService {
         boolean bud = Access.seesBudget();
         List<Col<VacancyDto>> c = new ArrayList<>(List.of(
                 new Col<>("Vacancy #", VacancyDto::id), new Col<>("Status", v -> label(v.status())),
-                new Col<>("Project", v -> project(v.projectName())), new Col<>("Role", VacancyDto::role),
+                new Col<>("Project", v -> project(v.projectName())), new Col<>("Role", VacancyDto::role), new Col<>("Team", VacancyDto::team),
                 new Col<>("PO", v -> v.poMissing() ? "No PO yet" : v.poNumber()), new Col<>("Line", VacancyDto::lineNumber),
                 new Col<>("Line description", VacancyDto::lineDescription), new Col<>("Unit price", VacancyDto::monthlyRate),
                 new Col<>("Currency", VacancyDto::currency)));

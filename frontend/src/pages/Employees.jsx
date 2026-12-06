@@ -12,6 +12,7 @@ import { AssignPoModal, PoMissingBadge, PositionModal } from '../components/Posi
 import { BulkBar } from '../components/BulkActions'
 import { ExcelExportButton } from '../components/ExcelExport'
 import { CancelVacancyModal, HoldVacancyModal, VacancyLinksModal } from '../components/VacancyEdit'
+import { TeamFilter, TeamInput, teamMatches, useTeams } from '../components/Teams'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -59,8 +60,10 @@ function EmployeeTable() {
     api.get('/api/employees' + qs({ q: dq, status })).then(setRows).catch(() => setRows([]))
   }, [dq, status, version])
 
+  const [team, setTeam] = useState('')
+  const teams = useTeams()
   const projects = useMemo(() => [...new Set((rows || []).map((e) => e.projectName).filter(Boolean))].sort(), [rows])
-  const shown = (rows || []).filter((e) => !project || e.projectName === project)
+  const shown = (rows || []).filter((e) => (!project || e.projectName === project) && teamMatches(e.team, team))
   const today = date?.systemDate || ''
 
   // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
@@ -107,6 +110,7 @@ function EmployeeTable() {
         <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
         </select>
+        <TeamFilter value={team} onChange={setTeam} teams={teams} />
         <div className="flex flex-wrap gap-1.5">
           {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
@@ -237,6 +241,8 @@ function VacancyTable() {
   const [status, setStatus] = useState('OPEN')
   const [q, setQ] = useState('')
   const [project, setProject] = useState('')
+  const [team, setTeam] = useState('')
+  const teams = useTeams()
   const dq = useDebounced(q, 200)
   const [rows, setRows] = useState(null)
   const [assigning, setAssigning] = useState(null)
@@ -253,11 +259,21 @@ function VacancyTable() {
   // Same idea as the employee search: role, recruiting notes, PO, line, project, who it replaces or who filled it, #id
   const shown = useMemo(() => {
     const needle = dq.trim().toLowerCase()
-    return (rows || []).filter((v) => (!project || v.projectName === project) && (!needle || [
-      v.role, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
+    return (rows || []).filter((v) => (!project || v.projectName === project) && teamMatches(v.team, team) && (!needle || [
+      v.role, v.team, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
       v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, `#${v.id}`, String(v.id),
     ].some((x) => x && String(x).toLowerCase().includes(needle))))
-  }, [rows, dq, project])
+  }, [rows, dq, project, team])
+
+  // the team of a position: set or changed in place
+  const [teamEdit, setTeamEdit] = useState(null) // { id, value }
+  const saveTeam = async () => {
+    try {
+      await api.put(`/api/vacancies/${teamEdit.id}/team`, { team: teamEdit.value.trim() || null })
+      toast.success('Team saved', `#${teamEdit.id}: ${teamEdit.value.trim() || 'no team'}`)
+      setTeamEdit(null); refresh()
+    } catch (e) { toast.error('Could not save the team', errorText(e)) }
+  }
 
   // cancelling asks for the reason; "Replacing / filled by" links the vacancy to the people involved
   const [cancelling, setCancelling] = useState(null)
@@ -285,6 +301,7 @@ function VacancyTable() {
         <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
         </select>
+        <TeamFilter value={team} onChange={setTeam} teams={teams} />
         {can.pos && <button className="btn-secondary shrink-0" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
         <div className="flex gap-1.5">
           {['OPEN', 'ON_HOLD', 'FILLED', 'CANCELLED', ''].map((s) => (
@@ -329,6 +346,21 @@ function VacancyTable() {
                     {can.exportExcel && <input type="checkbox" className="mr-2 h-4 w-4 cursor-pointer align-[-2px] accent-indigo-600" checked={picked.has(v.id)}
                       onChange={() => pick(v)} aria-label={`Select vacancy #${v.id}`} />}
                     {v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
+                  {teamEdit?.id === v.id ? (
+                    <div className="mt-1 flex items-center gap-1">
+                      <TeamInput className="input h-7 px-2 py-0.5 text-xs" value={teamEdit.value} autoFocus id={`team-names-${v.id}`}
+                        onChange={(val) => setTeamEdit({ id: v.id, value: val })}
+                        onKeyDown={(e) => { if (e.key === 'Enter') saveTeam(); if (e.key === 'Escape') setTeamEdit(null) }} />
+                      <button className="btn-primary px-2 py-0.5 text-xs" onClick={saveTeam}>Save</button>
+                      <button className="btn-secondary px-2 py-0.5 text-xs" onClick={() => setTeamEdit(null)}>Cancel</button>
+                    </div>
+                  ) : (
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
+                      {v.team ? <span className="chip">{v.team}</span> : <span className="text-slate-400">No team</span>}
+                      {can.teams && <button className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setTeamEdit({ id: v.id, value: v.team || '' })}>
+                        {v.team ? 'Change' : 'Set team'}</button>}
+                    </p>
+                  )}
                   {v.notes && <p className="break-words text-xs text-slate-500">{v.notes}</p>}
                 </td>
                 <td className="px-4 py-3 text-sm">
@@ -370,10 +402,18 @@ function VacancyTable() {
                       {v.status === 'ON_HOLD' && <button onClick={() => setCancelling(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
                     </div>
                   )}
+                  {can.pos && v.status === 'FILLED' && v.poMissing && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Hired before the PO arrived: put the position and the person on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
+                    </div>
+                  )}
                   {v.status !== 'CANCELLED' && canLink && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {v.status === 'OPEN' && (v.poMissing
-                        ? can.pos && <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
+                        ? <>
+                          {can.pos && <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>}
+                          {can.hireWithoutPo && can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-secondary px-2 py-1 text-xs" title="Onboard someone now; put them on a PO line once the PO arrives"><UserPlus className="h-3.5 w-3.5" />Fill without PO</Link>}
+                        </>
                         : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>)}
                       <button onClick={() => setLinking(v)} className="btn-secondary px-2 py-1 text-xs" title="Set who this vacancy replaces and who filled it">
                         <Users className="h-3.5 w-3.5" />Replacing / filled by</button>

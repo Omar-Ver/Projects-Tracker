@@ -20,5 +20,7 @@ public final class SpocDtos {
     public record SpocProfileDto(Long id, String name, String email, String phone, String jobTitle,
                                  String organization, String notes, Instant createdAt, Instant updatedAt,
                                  /* POs that currently have this SPOC */
-                                 int poCount) {}
+                                 int poCount,
+                                 /* projects that have this SPOC (also ones without a PO yet) */
+                                 int projectCount) {}
 }

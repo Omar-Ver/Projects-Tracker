@@ -36,6 +36,20 @@ public class ActionController {
     @GetMapping("/actions")
     public ActionSummary actions(@RequestParam(required = false) Long poId) { return actions.list(poId); }
 
+    public record ReadRequest(@Size(max = 500) List<@Size(max = 80) String> keys) {}
+
+    /** "Position filled" notifications the signed-in user has read: they disappear for that user only. */
+    @PostMapping("/actions/filled/read")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void markFilledRead(@Valid @RequestBody ReadRequest req) { actions.markFilledRead(req.keys()); }
+
+    public record KindReadRequest(@NotBlank @Size(max = 40) String kind, @Size(max = 500) List<@Size(max = 80) String> keys) {}
+
+    /** Notifications that only inform (position filled, candidate / project changes) the signed-in user has read. */
+    @PostMapping("/actions/read")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void markRead(@Valid @RequestBody KindReadRequest req) { actions.markRead(req.kind(), req.keys()); }
+
     @GetMapping("/saved-filters")
     public List<SavedFilterDto> list(@RequestParam(defaultValue = "dashboard") String scope, Authentication auth) {
         return saved.findByUsernameAndScopeOrderByNameAsc(auth.getName(), scope).stream().map(ActionController::dto).toList();

@@ -3,6 +3,7 @@ package com.poms.service;
 import com.poms.domain.*;
 import com.poms.repository.PoAssignmentRepository;
 import com.poms.repository.VacantPositionRepository;
+import com.poms.security.Access;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -11,7 +12,12 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * "Needs action" list: people and open vacancies still sitting on a PO that is closed, has passed its end date,
@@ -44,22 +50,52 @@ public class ActionService {
 
     /** An open position opened before its PO arrived: needs a PO line before anyone can be hired and billed on it. */
     public record NoPoItem(Long vacancyId, String role, Long projectId, String projectName, LocalDate availableFrom,
-                           LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, String notes) {}
+                           LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, String notes,
+                           /* filled before the PO arrived: who works there unbilled until the PO line is assigned */
+                           String filledByEmployeeId, String filledByName, Long filledByPk) {}
+
+    /** A vacant position someone filled: for information only, gone for a user once they have read it. */
+    public record FilledItem(String key, Long vacancyId, String role, String projectName, String team, String poNumber,
+                             String lineNumber, Long employeePk, String employeeId, String name, LocalDate startDate,
+                             java.time.Instant filledOn) {}
+
+    public static final String VACANCY_FILLED = "VACANCY_FILLED";
+    /** Fills older than this are not announced any more, read or not. */
+    static final int FILLED_DAYS = 30;
+
+    /**
+     * A change someone else made to a candidate or a project (from the audit log): for information only, gone for a
+     * user once they have read it. details is empty for users who may not see salaries, budgets or contact details.
+     */
+    public record ChangeItem(String key, String kind, String entityType, Long entityId, String entityRef, String action,
+                             String by, java.time.Instant at, String details,
+                             /* a candidate's current name (entityRef is their Employee ID); null for projects */ String name) {}
+
+    public static final String EMPLOYEE_CHANGE = "EMPLOYEE_CHANGE";
+    public static final String PROJECT_CHANGE = "PROJECT_CHANGE";
+    /** Kinds of notification that only inform and can be marked read. */
+    static final Set<String> READABLE = Set.of(VACANCY_FILLED, EMPLOYEE_CHANGE, PROJECT_CHANGE);
+    /** Changes older than this are not announced any more; at most this many of each kind are listed. */
+    static final int CHANGE_DAYS = 14, CHANGE_MAX = 50;
 
     public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
                                 int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds,
-                                List<NoPoItem> noPo) {}
+                                List<NoPoItem> noPo, List<FilledItem> filled, List<ChangeItem> changes) {}
 
+    private final com.poms.repository.AuditRepository auditLog;
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final ClockService clock;
     private final com.poms.repository.PurchaseOrderRepository orders;
     private final com.poms.repository.EmployeeRepository employees;
     private final CostSplitService costSplits;
+    private final com.poms.repository.ReadNotificationRepository reads;
 
     public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
                          com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees,
-                         CostSplitService costSplits) {
+                         CostSplitService costSplits, com.poms.repository.ReadNotificationRepository reads,
+                         com.poms.repository.AuditRepository auditLog) {
+        this.reads = reads; this.auditLog = auditLog;
         this.costSplits = costSplits;
         this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders; this.employees = employees;
     }
@@ -170,26 +206,115 @@ public class ActionService {
         }
         items.sort(Comparator.comparing((ActionItem i) -> order(i.reason())).thenComparing(ActionItem::poNumber)
                 .thenComparing(i -> i.name() == null ? "" : i.name()));
-        List<LineAlert> lines = lineAlerts(poId, today);
+        // The bell (no PO given) holds only the notifications this user gets; one PO's own panel shows everything on it.
+        boolean bell = poId == null;
+        if (bell && !Access.notified(Permission.NOTIFY_PO_ENDING)) items = List.of();
+        List<LineAlert> lines = bell && !Access.notified(Permission.NOTIFY_PO_LINES) ? List.of() : lineAlerts(poId, today);
         return new ActionSummary(
                 (int) items.stream().filter(i -> i.reason().equals("PO_CLOSED")).count(),
                 (int) items.stream().filter(i -> i.reason().equals("PO_EXPIRED")).count(),
                 (int) items.stream().filter(i -> i.reason().equals("PO_ENDING_SOON")).count(), items,
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_CANT_COVER_NEXT_MONTH")).count(),
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_RUNNING_OUT")).count(), lines,
-                poId == null ? newIds(today) : List.of(),
-                poId == null ? noPo(today) : List.of());
+                bell && Access.notified(Permission.NOTIFY_TEMP_IDS) ? newIds(today) : List.of(),
+                bell && Access.notified(Permission.NOTIFY_NO_PO) ? noPo(today) : List.of(),
+                bell && Access.notified(Permission.NOTIFY_VACANCY_FILLED) ? filled(currentUser()) : List.of(),
+                bell ? changes(currentUser()) : List.of());
+    }
+
+    /**
+     * Changes other people made to candidates and projects in the last CHANGE_DAYS days that this user has not read,
+     * for the kinds they get. The automatic daily job ("system") and their own changes are left out.
+     */
+    private List<ChangeItem> changes(String username) {
+        boolean employees = Access.notified(Permission.NOTIFY_EMPLOYEE_CHANGES), projects = Access.notified(Permission.NOTIFY_PROJECT_CHANGES);
+        if (username == null || (!employees && !projects)) return List.of();
+        List<String> types = new ArrayList<>();
+        if (employees) types.add("Employee");
+        if (projects) types.add("Project");
+        Set<String> read = new HashSet<>();
+        reads.findByUsernameAndKind(username, EMPLOYEE_CHANGE).forEach(r -> read.add(EMPLOYEE_CHANGE + r.getRefKey()));
+        reads.findByUsernameAndKind(username, PROJECT_CHANGE).forEach(r -> read.add(PROJECT_CHANGE + r.getRefKey()));
+        // figures and contact details in the change text only for those who may see them
+        boolean details = Access.seesSalary() && Access.seesBudget() && Access.seesContacts();
+        Map<String, Integer> count = new HashMap<>();
+        List<ChangeItem> out = new ArrayList<>();
+        for (AuditEntry a : auditLog.findTop300ByEntityTypeInAndOccurredAtAfterOrderByOccurredAtDescIdDesc(types,
+                java.time.Instant.now().minus(CHANGE_DAYS, ChronoUnit.DAYS))) {
+            if (a.getUsername() == null || a.getUsername().equals("system") || a.getUsername().equalsIgnoreCase(username)) continue;
+            String kind = "Employee".equals(a.getEntityType()) ? EMPLOYEE_CHANGE : PROJECT_CHANGE;
+            String key = String.valueOf(a.getId());
+            if (read.contains(kind + key) || count.merge(kind, 1, Integer::sum) > CHANGE_MAX) continue;
+            out.add(new ChangeItem(key, kind, a.getEntityType(), a.getEntityId(), a.getEntityRef(), a.getAction(),
+                    a.getUsername(), a.getOccurredAt(), details ? a.getDetails() : null, null));
+        }
+        // candidates' names (the log keeps their Employee ID)
+        Set<Long> ids = new HashSet<>();
+        for (ChangeItem c : out) if (EMPLOYEE_CHANGE.equals(c.kind()) && c.entityId() != null) ids.add(c.entityId());
+        if (ids.isEmpty()) return out;
+        Map<Long, String> names = new HashMap<>();
+        this.employees.findAllById(ids).forEach(e -> names.put(e.getId(), e.getFullName()));
+        return out.stream().map(c -> c.entityId() != null && names.containsKey(c.entityId()) && EMPLOYEE_CHANGE.equals(c.kind())
+                ? new ChangeItem(c.key(), c.kind(), c.entityType(), c.entityId(), c.entityRef(), c.action(), c.by(), c.at(), c.details(), names.get(c.entityId()))
+                : c).toList();
+    }
+
+    /** The signed-in user has read these notifications (kinds that only inform): not shown to them again. */
+    @Transactional
+    public void markRead(String kind, List<String> keys) {
+        String username = currentUser();
+        if (username == null || keys == null || kind == null || !READABLE.contains(kind)) return;
+        for (String key : new LinkedHashSet<>(keys)) {
+            if (key == null || key.isBlank() || key.length() > 80) continue;
+            if (!reads.existsByUsernameAndKindAndRefKey(username, kind, key))
+                reads.save(new com.poms.domain.ReadNotification(username, kind, key));
+        }
+    }
+
+    /** Positions filled in the last FILLED_DAYS days that this user has not read yet, newest first. */
+    private List<FilledItem> filled(String username) {
+        java.time.Instant since = java.time.Instant.now().minus(FILLED_DAYS, ChronoUnit.DAYS);
+        Set<String> read = new HashSet<>();
+        if (username != null) reads.findByUsernameAndKind(username, VACANCY_FILLED).forEach(r -> read.add(r.getRefKey()));
+        List<FilledItem> out = new ArrayList<>();
+        for (VacantPosition v : vacancies.findAllWithDetails()) {
+            if (v.getStatus() != VacancyStatus.FILLED || v.getFilledBy() == null || v.getFilledRecordedAt() == null
+                    || v.getFilledRecordedAt().isBefore(since)) continue;
+            Employee e = v.getFilledBy();
+            String key = v.getId() + ":" + e.getId();
+            if (read.contains(key)) continue;
+            Project p = v.effectiveProject();
+            PoLineItem li = v.getLineItem();
+            out.add(new FilledItem(key, v.getId(), v.getRole(), p == null ? null : p.getName(), v.getTeam(),
+                    li == null ? null : li.getPurchaseOrder().getPoNumber(), li == null ? null : li.getLineNumber(),
+                    e.getId(), e.getEmployeeId(), e.getFullName(), v.getFilledAt(), v.getFilledRecordedAt()));
+        }
+        out.sort(Comparator.comparing(FilledItem::filledOn).reversed());
+        return out;
+    }
+
+    /** The signed-in user marks these "position filled" notifications as read: they are not shown to them again. */
+    @Transactional
+    public void markFilledRead(List<String> keys) { markRead(VACANCY_FILLED, keys); }
+
+    private static String currentUser() {
+        var a = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return a == null || !a.isAuthenticated() ? null : a.getName();
     }
 
     /** Open positions still waiting for a PO, longest waiting first. */
     private List<NoPoItem> noPo(LocalDate today) {
         List<NoPoItem> out = new ArrayList<>();
         for (VacantPosition v : vacancies.findAllWithDetails()) {
-            if (!v.getStatus().isLive() || v.hasPo()) continue;
+            if (v.hasPo()) continue;
+            // live, or filled before the PO arrived while the person still has no PO line
+            Employee by = v.getStatus() == VacancyStatus.FILLED ? v.getFilledBy() : null;
+            if (!v.getStatus().isLive() && (by == null || assignments.findFirstByEmployeeIdAndActiveTrue(by.getId()).isPresent())) continue;
             Project p = v.effectiveProject();
             LocalDate opened = v.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
             out.add(new NoPoItem(v.getId(), v.getRole(), p == null ? null : p.getId(), p == null ? null : p.getName(),
-                    v.getAvailableFrom(), opened, Math.max(0, ChronoUnit.DAYS.between(opened, today)), v.getMonthlyRate(), v.getNotes()));
+                    v.getAvailableFrom(), opened, Math.max(0, ChronoUnit.DAYS.between(opened, today)), v.getMonthlyRate(), v.getNotes(),
+                    by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), by == null ? null : by.getId()));
         }
         out.sort(Comparator.comparing(NoPoItem::openedOn).thenComparing(NoPoItem::vacancyId));
         return out;

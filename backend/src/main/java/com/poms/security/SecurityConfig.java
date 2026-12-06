@@ -80,6 +80,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/auth/**").authenticated()
                     // personal saved filters: any signed-in user, own records only (checked in the controller)
                     .requestMatchers("/api/saved-filters", "/api/saved-filters/**").authenticated()
+                    // marking your own "position filled" notifications as read
+                    .requestMatchers(HttpMethod.POST, "/api/actions/filled/read", "/api/actions/read").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
@@ -114,6 +116,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/projects/**").hasAuthority("PERM_PROJECTS")
                     // who a vacancy replaces / who filled it: its own permission, granted in Administration
                     .requestMatchers("/api/vacancies/*/links").hasAnyAuthority("PERM_VACANCY_LINKS", "PERM_ADMIN")
+                    // the team of a position: its own permission
+                    .requestMatchers("/api/vacancies/*/team").hasAnyAuthority("PERM_TEAMS", "PERM_ADMIN")
                     .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**", "/api/spocs", "/api/spocs/**").hasAuthority("PERM_POS")
                     // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")

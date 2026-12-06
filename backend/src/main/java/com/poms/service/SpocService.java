@@ -23,25 +23,29 @@ public class SpocService {
     private final SpocProfileRepository profiles;
     private final PurchaseOrderRepository orders;
     private final AuditService audit;
+    private final com.poms.repository.ProjectRepository projects;
 
-    public SpocService(SpocProfileRepository profiles, PurchaseOrderRepository orders, AuditService audit) {
-        this.profiles = profiles; this.orders = orders; this.audit = audit;
+    public SpocService(SpocProfileRepository profiles, PurchaseOrderRepository orders, AuditService audit,
+                       com.poms.repository.ProjectRepository projects) {
+        this.profiles = profiles; this.orders = orders; this.audit = audit; this.projects = projects;
     }
 
     @Transactional(readOnly = true)
     public List<SpocProfileDto> list() {
         Map<String, Long> counts = orders.findAll().stream().filter(p -> p.getSpocName() != null)
                 .collect(Collectors.groupingBy(p -> key(p.getSpocName()), Collectors.counting()));
+        Map<String, Long> projectCounts = projects.findAll().stream().filter(p -> p.getSpocName() != null)
+                .collect(Collectors.groupingBy(p -> key(p.getSpocName()), Collectors.counting()));
         return profiles.findAll().stream()
                 .sorted(Comparator.comparing(SpocProfile::getName, String.CASE_INSENSITIVE_ORDER))
-                .map(s -> toDto(s, counts.getOrDefault(key(s.getName()), 0L).intValue()))
+                .map(s -> toDto(s, counts.getOrDefault(key(s.getName()), 0L).intValue(), projectCounts.getOrDefault(key(s.getName()), 0L).intValue()))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public SpocProfileDto get(Long id) {
         SpocProfile s = find(id);
-        return toDto(s, orders.findBySpocNameIgnoreCase(s.getName()).size());
+        return toDto(s, orders.findBySpocNameIgnoreCase(s.getName()).size(), projects.findBySpocNameIgnoreCase(s.getName()).size());
     }
 
     @Transactional
@@ -54,7 +58,7 @@ public class SpocService {
         profiles.save(s);
         int pos = syncPos(name, s, name);
         audit.record("SPOC_PROFILE_CREATED", "SpocProfile", s.getId(), name, pos + " PO(s)");
-        return toDto(s, pos);
+        return toDto(s, pos, projects.findBySpocNameIgnoreCase(s.getName()).size());
     }
 
     @Transactional
@@ -75,7 +79,7 @@ public class SpocService {
         s.touch();
         int pos = syncPos(before, s, name);
         audit.record("SPOC_PROFILE_UPDATED", "SpocProfile", id, name, changes.isEmpty() ? "no changes" : String.join("; ", changes));
-        return toDto(s, pos);
+        return toDto(s, pos, projects.findBySpocNameIgnoreCase(s.getName()).size());
     }
 
     /** Removes the profile only; its POs keep the SPOC name. */
@@ -96,6 +100,11 @@ public class SpocService {
             if (!was.equalsIgnoreCase(newName))
                 audit.record("PO_UPDATED", "PurchaseOrder", po.getId(), po.getPoNumber(), "SPOC " + was + " → " + newName);
         }
+        // projects with this SPOC follow too
+        for (com.poms.domain.Project p : projects.findBySpocNameIgnoreCase(oldName)) {
+            p.setSpocName(newName);
+            if (s.getEmail() != null) p.setSpocEmail(s.getEmail());
+        }
         return list.size();
     }
 
@@ -111,9 +120,9 @@ public class SpocService {
         return profiles.findById(id).orElseThrow(() -> ApiException.notFound("SPOC profile " + id + " not found."));
     }
 
-    private static SpocProfileDto toDto(SpocProfile s, int poCount) {
+    private static SpocProfileDto toDto(SpocProfile s, int poCount, int projectCount) {
         return new SpocProfileDto(s.getId(), s.getName(), s.getEmail(), s.getPhone(), s.getJobTitle(), s.getOrganization(),
-                s.getNotes(), s.getCreatedAt(), s.getUpdatedAt(), poCount);
+                s.getNotes(), s.getCreatedAt(), s.getUpdatedAt(), poCount, projectCount);
     }
 
     private static String key(String name) { return name.trim().toLowerCase(Locale.ROOT); }

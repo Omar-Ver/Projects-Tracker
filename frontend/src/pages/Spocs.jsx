@@ -7,6 +7,7 @@ import { money } from '../format'
 import { Empty, Field, Modal, PageHeader, Spinner, StatusBadge, useDebounced } from '../components/ui'
 import { SpocProfileModal, spocPath } from './SpocProfile'
 import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
+import { spocPositions } from '../components/SpocPositions'
 
 const NONE = '__none__'
 
@@ -18,6 +19,7 @@ export default function Spocs() {
   const navigate = useNavigate()
   const [pos, setPos] = useState(null)
   const [profiles, setProfiles] = useState(null)
+  const [projects, setProjects] = useState([])
   const [q, setQ] = useState('')
   const [assign, setAssign] = useState(null) // { name, email, poIds }
   const [newProfile, setNewProfile] = useState(null) // { name, email } to create a profile
@@ -26,26 +28,37 @@ export default function Spocs() {
   useEffect(() => {
     api.get('/api/purchase-orders').then(setPos).catch(() => setPos([]))
     api.get('/api/spocs').then(setProfiles).catch(() => setProfiles([]))
+    api.get('/api/projects').then(setProjects).catch(() => setProjects([]))
+    api.get('/api/vacancies').then(setVacancies).catch(() => setVacancies([]))
   }, [version])
+  const [vacancies, setVacancies] = useState(null)
 
   const groups = useMemo(() => {
     const m = new Map()
     // SPOCs with a profile show even before they have POs; names match case-insensitively
-    ;(profiles || []).forEach((s) => m.set(s.name.toLowerCase(), { name: s.name, email: s.email, profile: s, pos: [] }))
+    ;(profiles || []).forEach((s) => m.set(s.name.toLowerCase(), { name: s.name, email: s.email, profile: s, pos: [], projects: [] }))
     ;(pos || []).forEach((p) => {
       const key = p.spocName ? p.spocName.toLowerCase() : NONE
-      const g = m.get(key) || { name: p.spocName, email: null, profile: null, pos: [] }
+      const g = m.get(key) || { name: p.spocName, email: null, profile: null, pos: [], projects: [] }
       if (!g.email && p.spocEmail) g.email = p.spocEmail
       g.pos.push(p)
+      m.set(key, g)
+    })
+    // a project can have its SPOC before any PO arrives
+    projects.filter((p) => p.spocName).forEach((p) => {
+      const key = p.spocName.toLowerCase()
+      const g = m.get(key) || { name: p.spocName, email: null, profile: null, pos: [], projects: [] }
+      if (!g.email && p.spocEmail) g.email = p.spocEmail
+      g.projects.push(p)
       m.set(key, g)
     })
     const needle = dq.trim().toLowerCase()
     return [...m.entries()]
       .map(([key, g]) => ({ key, ...g, pos: g.pos.sort((a, b) => a.poNumber.localeCompare(b.poNumber)) }))
-      .filter((g) => !needle || [g.name, g.email, g.profile?.jobTitle, g.profile?.organization, ...g.pos.flatMap((p) => [p.poNumber, p.projectName])]
+      .filter((g) => !needle || [g.name, g.email, g.profile?.jobTitle, g.profile?.organization, ...g.pos.flatMap((p) => [p.poNumber, p.projectName]), ...g.projects.map((p) => p.name)]
         .some((x) => x && x.toLowerCase().includes(needle)))
       .sort((a, b) => (a.key === NONE) - (b.key === NONE) || (a.name || '').localeCompare(b.name || ''))
-  }, [pos, profiles, dq])
+  }, [pos, profiles, projects, dq])
 
   const totalOf = (list) => {
     const byCur = {}
@@ -88,7 +101,10 @@ export default function Spocs() {
                   {(g.profile?.jobTitle || g.profile?.organization) &&
                     <p className="text-xs text-slate-500">{[g.profile.jobTitle, g.profile.organization].filter(Boolean).join(' · ')}</p>}
                   {g.email && <a href={`mailto:${g.email}`} className="flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"><Mail className="h-3 w-3" />{g.email}</a>}
+                  {g.projects?.length > 0 && <p className="text-xs text-slate-500">Projects: <span className="font-medium text-slate-700 dark:text-slate-200">{g.projects.map((p) => p.name).join(', ')}</span></p>}
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500"><span>{g.pos.length} PO{g.pos.length === 1 ? '' : 's'}{g.pos.length ? ` · ${totalOf(g.pos)}` : ''}</span>
+                    {g.key !== NONE && (() => { const list = spocPositions(g.name, { vacancies, pos, projects }); const noPo = list.filter((v) => v.poMissing).length
+                      return list.length > 0 && <span>· {list.length} position{list.length === 1 ? '' : 's'}{noPo ? <> (<span className="font-semibold text-amber-700 dark:text-amber-300">{noPo} without a PO</span>)</> : ''}</span> })()}
                     {(() => { const n = g.pos.filter((p) => endsInDays(p, today) !== null).length
                       return n > 0 && <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{n} ending soon</span> })()}</p>
                 </div>

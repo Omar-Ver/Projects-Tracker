@@ -527,13 +527,15 @@ function Stat({ label, value, danger, sub }) {
 
 export function ProjectModal({ open, onClose, onSaved, project }) {
   const toast = useToast()
+  const { can } = useAuth()
   const editing = !!project
-  const [form, setForm] = useState({ name: '', clientName: '', description: '' })
+  const [form, setForm] = useState({ name: '', clientName: '', description: '', spocName: '', spocEmail: '' })
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     if (open) {
-      setForm(editing ? { name: project.name, clientName: project.clientName || '', description: project.description || '' } : { name: '', clientName: '', description: '' })
+      setForm(editing ? { name: project.name, clientName: project.clientName || '', description: project.description || '', spocName: project.spocName || '', spocEmail: project.spocEmail || '' }
+        : { name: '', clientName: '', description: '', spocName: '', spocEmail: '' })
       setErrors({})
     }
   }, [open]) // eslint-disable-line
@@ -553,6 +555,10 @@ export function ProjectModal({ open, onClose, onSaved, project }) {
         <Field label="Project name" required error={errors.name}><input className={`input ${errors.name ? 'input-error' : ''}`} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
         <Field label="Client"><input className="input" value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></Field>
         <Field label="Description"><textarea className="input" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+        {can.projectSpoc ? (
+          <SpocFields name={form.spocName} email={form.spocEmail} errors={errors} hint="Client contact for this project, even before it has a PO. New POs on the project start with this SPOC."
+            onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
+        ) : editing && project.spocName ? <p className="text-sm text-slate-500">Project SPOC: <b>{project.spocName}</b> (changing it needs the "Project SPOC" permission)</p> : null}
       </div>
     </Modal>
   )
@@ -902,7 +908,11 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="PO number" required error={errors.poNumber}><input className={`input ${errors.poNumber ? 'input-error' : ''}`} placeholder="PO-2027-001" value={form.poNumber} onChange={(e) => setForm({ ...form, poNumber: e.target.value })} /></Field>
         <Field label="Project" required error={errors.projectId}>
-          <select className={`input ${errors.projectId ? 'input-error' : ''}`} value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+          <select className={`input ${errors.projectId ? 'input-error' : ''}`} value={form.projectId} onChange={(e) => {
+            // the project's SPOC is the starting point when none is entered yet
+            const p = projects.find((x) => String(x.id) === e.target.value)
+            setForm({ ...form, projectId: e.target.value, ...(!form.spocName && p?.spocName ? { spocName: p.spocName, spocEmail: p.spocEmail || '' } : {}) })
+          }}>
             <option value="">Select a project…</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -943,12 +953,12 @@ export function NewPoModal({ open, onClose, projects, onCreated }) {
   )
 }
 
-/** Known SPOC names (from all POs) for suggestions while typing. */
+/** Known SPOC names (from all POs and projects) for suggestions while typing. */
 export function useSpocNames() {
   const [names, setNames] = useState([])
   useEffect(() => {
-    api.get('/api/purchase-orders')
-      .then((list) => setNames([...new Set(list.map((p) => p.spocName).filter(Boolean))].sort((a, b) => a.localeCompare(b))))
+    Promise.all([api.get('/api/purchase-orders'), api.get('/api/projects').catch(() => [])])
+      .then(([list, prj]) => setNames([...new Set([...list, ...prj].map((p) => p.spocName).filter(Boolean))].sort((a, b) => a.localeCompare(b))))
       .catch(() => {})
   }, [])
   return names
@@ -1076,11 +1086,11 @@ export function PoPeriodFields({ start, end, errors, onChange }) {
   )
 }
 
-function SpocFields({ name, email, errors, onChange }) {
+function SpocFields({ name, email, errors, onChange, hint = 'Client contact responsible for this PO (optional)' }) {
   const names = useSpocNames()
   return (
     <>
-      <Field label="Project SPOC" hint="Client contact responsible for this PO (optional)" error={errors.spocName}>
+      <Field label="Project SPOC" hint={hint} error={errors.spocName}>
         <input className="input" list="spoc-names" maxLength={150} value={name || ''} onChange={(e) => onChange('spocName', e.target.value)} placeholder="e.g. Mostafa Abotalb" />
         <datalist id="spoc-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
       </Field>

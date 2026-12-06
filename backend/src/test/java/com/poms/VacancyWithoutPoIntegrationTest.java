@@ -96,9 +96,7 @@ class VacancyWithoutPoIntegrationTest {
         for (JsonNode x : fetch("/api/vacancies?status=OPEN")) if (x.get("id").asLong() == vid) inList = x.get("poMissing").asBoolean();
         assertThat(inList).isTrue();
 
-        // nobody can be hired onto it until it has a PO
-        send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Too Early", "email", "too.early@example.test",
-                "phone", "+201000000501", "role", "QA", "hireDate", today.toString(), "vacancyId", vid), 422);
+        // hiring onto it before the PO arrives needs "Onboard without a PO" (see TeamsSpocAndHireWithoutPoIntegrationTest)
 
         // dashboard, PO list and actions still load with a PO-less position around
         fetch("/api/dashboard");

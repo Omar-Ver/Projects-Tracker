@@ -8,6 +8,7 @@ import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { contractEndFromHire, fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../components/ui'
+import { TeamInput } from '../components/Teams'
 import HistoryTimeline from '../components/History'
 import ReallocateModal from '../components/ReallocateModal'
 import { RewardsSection } from '../components/Rewards'
@@ -408,7 +409,7 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
           <Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field>
         </>}
         <Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
-        <Field label="Team"><input className="input" value={f.team} onChange={set('team')} /></Field>
+        <Field label="Team"><TeamInput value={f.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => set('team')({ target: { value: v } })} /></Field>
         <Field label="Hire date" required error={errors.hireDate}><input type="date" className="input" value={f.hireDate} onChange={setHire} /></Field>
         <Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
           <input type="date" className={`input ${endChanged ? 'border-cyan-400 ring-2 ring-cyan-400/20' : ''}`} value={f.contractEndDate} onChange={setEnd} />

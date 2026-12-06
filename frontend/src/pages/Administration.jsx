@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   UserPlus, KeyRound, Trash2, Copy, Check, Search, Plus, Pencil, ShieldCheck, Lock, Users as UsersIcon,
-  LayoutGrid, EyeOff, Wrench, Power,
+  LayoutGrid, EyeOff, Wrench, Power, Bell,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
@@ -14,7 +14,11 @@ const KINDS = [
   { key: 'SECTION', title: 'Sections they can open', hint: 'Pages in the sidebar.', icon: LayoutGrid },
   { key: 'FIELD', title: 'Sensitive fields they can see', hint: 'Hidden fields come back empty from the server.', icon: EyeOff },
   { key: 'CHANGE', title: 'What they may change', hint: 'Without these, the sections they open are read-only.', icon: Wrench },
+  { key: 'NOTIFY', title: 'Notifications they get', hint: 'In the bell. Each one is sent only if they can open a section it is about.', icon: Bell },
 ]
+
+/** A notification is sent only when one of its sections is ticked too (administrators get all of them). */
+const notificationReaches = (p, set) => set.has('ADMIN') || !(p.visibleWith?.length) || p.visibleWith.some((s) => set.has(s))
 
 export default function Administration() {
   const [tab, setTab] = useState('users')
@@ -47,7 +51,10 @@ function accessParts(perms, catalog) {
   const allEmp = EMP_KEYS.every((k) => has.has(k))
   const changes = by('CHANGE').filter((p) => has.has(p.key) && !(allEmp && EMP_KEYS.includes(p.key))).map((p) => p.label)
   if (allEmp) changes.splice(Math.min(2, changes.length), 0, 'All employee actions')
+  const notify = by('NOTIFY')
+  const gets = notify.filter((p) => has.has(p.key) && notificationReaches(p, has))
   return {
+    notified: notify.length === 0 ? null : gets.length === notify.length ? 'All notifications' : gets.length ? gets.map((p) => p.label).join(', ') : 'None',
     sees: sections.length === by('SECTION').length ? 'All sections' : sections.length ? sections.join(', ') : 'No sections',
     hidden: hidden.length ? hidden.join(', ') : null,
     changes: changes.length ? changes.join(', ') : 'Read-only',
@@ -73,6 +80,7 @@ function AccessSummary({ perms, catalog }) {
       {row('Sees', a.sees)}
       {a.hidden && row('Hidden', a.hidden, 'text-amber-700 dark:text-amber-400')}
       {row('Changes', a.changes)}
+      {a.notified && row('Notified', a.notified, a.notified === 'None' ? 'text-slate-400' : '')}
     </div>
   )
 }
@@ -377,7 +385,13 @@ function PermissionPicker({ catalog, value, onChange, error }) {
               {items.map((p) => (
                 <label key={p.key} className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
                   <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={set.has(p.key)} onChange={() => flip(p.key)} />
-                  <span><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span></span>
+                  <span><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span>
+                    {p.visibleWith?.length > 0 && (() => {
+                      const needs = p.visibleWith.map((s) => catalog.permissions.find((x) => x.key === s)?.label || s).join(' or ')
+                      return set.has(p.key) && !notificationReaches(p, set)
+                        ? <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">Not sent: also tick the {needs} section</span>
+                        : <span className="mt-1 block text-xs text-slate-400">Needs the {needs} section</span>
+                    })()}</span>
                 </label>
               ))}
             </div>

@@ -171,8 +171,10 @@ public class PurchaseOrderController {
     @GetMapping("/allocation-options")
     @Operation(summary = "Free PO line item slots and open vacancies a new hire can be assigned to")
     public List<AllocationOption> allocationOptions(@RequestParam(defaultValue = "false") boolean includeFull,
-                                                    @RequestParam(defaultValue = "false") boolean forHistory) {
-        return service.allocationOptions(includeFull, forHistory);
+                                                    @RequestParam(defaultValue = "false") boolean forHistory,
+                                                    /* also positions without a PO yet (only with "Onboard without a PO") */
+                                                    @RequestParam(defaultValue = "false") boolean withoutPo) {
+        return service.allocationOptions(includeFull, forHistory, withoutPo);
     }
 
     @GetMapping("/po-lines/{lineItemId}/occupancy")

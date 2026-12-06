@@ -134,11 +134,13 @@ public final class EmployeeDtos {
                              /* counters: opened on, days open (holds left out) and days on hold, up to today or until filled / cancelled */
                              LocalDate openedOn, int daysOpen, int daysOnHold,
                              /* the current hold (ON_HOLD) or the last one: since when, why and by whom */
-                             LocalDate holdSince, String holdReason, String heldBy) {}
+                             LocalDate holdSince, String holdReason, String heldBy,
+                             String team) {}
 
     /** Cancelling a vacancy needs a reason. */
     public record VacancyCancelRequest(@jakarta.validation.constraints.NotBlank(message = "Give the reason for cancelling") @Size(max = 500) String reason) {}
     public record VacancyHoldRequest(@Size(max = 500) String reason) {}
+    public record VacancyTeamRequest(@Size(max = 100) String team) {}
 
     /** Who the vacancy replaces and who filled it (the final state; null clears). */
     public record VacancyLinksRequest(Long vacatedByEmployeeId, Long filledByEmployeeId) {}

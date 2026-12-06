@@ -48,10 +48,12 @@ const names = (rows) => rows.length <= 3 ? rows.map((r) => r.fullName).join(', '
 
 function BulkEditModal({ rows, onClose, onDone }) {
   const toast = useToast()
+  const { can } = useAuth()
   const [f, setF] = useState({ team: '', recruiter: '', noticePeriod: '', contractEndDate: '' })
   const [on, setOn] = useState({})   // which fields to change
   const [busy, setBusy] = useState(false)
-  const fields = [['team', 'Team', 'text'], ['recruiter', 'Recruiter', 'text'], ['noticePeriod', 'Notice period (days)', 'text'], ['contractEndDate', 'Contract end date', 'date']]
+  // the team is its own permission ("Teams")
+  const fields = [...(can.teams ? [['team', 'Team', 'text']] : []), ['recruiter', 'Recruiter', 'text'], ['noticePeriod', 'Notice period (days)', 'text'], ['contractEndDate', 'Contract end date', 'date']]
   const save = async () => {
     const body = { employeeIds: rows.map((r) => r.id) }
     fields.forEach(([k]) => { if (on[k]) body[k] = k === 'contractEndDate' ? (f[k] || null) : f[k] })

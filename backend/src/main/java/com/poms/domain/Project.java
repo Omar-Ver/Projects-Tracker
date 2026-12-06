@@ -15,6 +15,16 @@ public class Project {
     private String description;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
+    // the project's SPOC, also when it has no PO yet (new POs start with it)
+    @Column(length = 150)
+    private String spocName;
+    @Column(length = 200)
+    private String spocEmail;
+
+    public String getSpocName() { return spocName; }
+    public void setSpocName(String spocName) { this.spocName = spocName; }
+    public String getSpocEmail() { return spocEmail; }
+    public void setSpocEmail(String spocEmail) { this.spocEmail = spocEmail; }
 
     protected Project() {}
     public Project(String name, String clientName, String description) {

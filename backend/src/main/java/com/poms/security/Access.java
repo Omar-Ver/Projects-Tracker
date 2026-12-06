@@ -22,6 +22,16 @@ public final class Access {
         return false;
     }
 
+    /**
+     * Whether the signed-in user gets a notification: it is ticked for them and they can open a section it is about.
+     * Administrators get every notification.
+     */
+    public static boolean notified(Permission p) {
+        if (!can(p)) return false;
+        for (Permission section : p.visibleWith()) if (can(section)) return true;
+        return false;
+    }
+
     public static boolean seesSalary() { return can(Permission.SEE_SALARY); }
     public static boolean seesBudget() { return can(Permission.SEE_POSITION_BUDGET); }
     public static boolean seesMargins() { return can(Permission.SEE_MARGINS); }
