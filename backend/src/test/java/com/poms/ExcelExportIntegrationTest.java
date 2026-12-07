@@ -55,7 +55,9 @@ class ExcelExportIntegrationTest {
                         perms.stream().map(p -> new SimpleGrantedAuthority(p.authority())).toList()))).build();
     }
 
+    /** Plain list layout unless the test asks for another one. */
     private byte[] export(MockMvc mvc, Map<String, Object> body, int expected) throws Exception {
+        if (!body.containsKey("layout")) { body = new java.util.HashMap<>(body); body.put("layout", "LIST"); }
         return mvc.perform(post("/api/exports/excel").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
                 .andExpect(status().is(expected)).andReturn().getResponse().getContentAsByteArray();
     }
@@ -100,9 +102,49 @@ class ExcelExportIntegrationTest {
             assertThat(wb.getSheetAt(1).getLastRowNum()).isEqualTo((int) inProject);
         }
 
+        // several statuses at once: only rows in one of them
+        long hiredOrResigned = 0;
+        for (JsonNode p : people) if (List.of("HIRED", "RESIGNED").contains(p.get("status").asText())) hiredOrResigned++;
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc,
+                Map.of("source", "EMPLOYEES", "statuses", List.of("HIRED", "RESIGNED")), 200)))) {
+            var sh = wb.getSheetAt(0);
+            assertThat(sh.getLastRowNum()).isEqualTo((int) hiredOrResigned);
+            int col = 0;
+            while (!"Status".equals(sh.getRow(0).getCell(col).getStringCellValue())) col++;
+            for (int i = 1; i <= sh.getLastRowNum(); i++)
+                assertThat(sh.getRow(i).getCell(col).getStringCellValue()).isIn("Hired", "Resigned");
+        }
+
+        // report table (the default layout): per project a red title, a blue header of the chosen columns, then the rows
+        JsonNode cols = json.readTree(mvc.perform(get("/api/exports/excel/columns").param("source", "EMPLOYEES"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        List<String> all = new ArrayList<>();
+        cols.get("all").forEach(c -> all.add(c.asText()));
+        assertThat(all).contains("Full name", "Role", "Team").doesNotContain("Current salary", "Email");
+        assertThat(cols.get("defaults").size()).isGreaterThan(0);
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc, Map.of("source", "EMPLOYEES", "layout", "TABLE",
+                "projects", List.of(proj), "columns", List.of("Full name", "Role", "Team", "Current salary")), 200)))) {
+            Sheet s = wb.getSheetAt(0);
+            assertThat(s.getRow(0).getCell(0).getStringCellValue()).isEqualTo(proj);
+            assertThat(s.getMergedRegion(0).getLastColumn()).isEqualTo(2);
+            List<String> head = new ArrayList<>();
+            s.getRow(1).forEach(c -> head.add(c.getStringCellValue()));
+            assertThat(head).containsExactly("Full name", "Role", "Team");   // salary is hidden from this role
+            assertThat(s.getLastRowNum()).isEqualTo(1 + (int) inProject);
+            var headFont = ((org.apache.poi.xssf.usermodel.XSSFCellStyle) s.getRow(1).getCell(0).getCellStyle()).getFont();
+            assertThat(headFont.getBold()).isTrue();
+        }
+        export(mvc, Map.of("source", "EMPLOYEES", "layout", "TABLE", "columns", List.of("Current salary")), 422);
+
         // vacant positions and upcoming renewals
         try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc, Map.of("source", "VACANCIES", "status", ""), 200)))) {
             assertThat(wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("Vacancy #");
+        }
+        try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc,
+                Map.of("source", "VACANCIES", "statuses", List.of("OPEN", "ON_HOLD")), 200)))) {
+            var sh = wb.getSheetAt(0);
+            for (int i = 1; i <= sh.getLastRowNum(); i++)
+                assertThat(sh.getRow(i).getCell(1).getStringCellValue()).isIn("Open", "On hold");
         }
         try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc,
                 Map.of("source", "RENEWALS", "months", 12, "includeOverdue", true, "perProject", true), 200)))) {

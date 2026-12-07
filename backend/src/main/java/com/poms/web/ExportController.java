@@ -2,6 +2,7 @@ package com.poms.web;
 
 import com.poms.service.ExcelExportService;
 import com.poms.web.dto.ExportDtos.ExcelExportRequest;
+import com.poms.web.dto.ExportDtos.ExportColumns;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -16,6 +17,10 @@ public class ExportController {
     private final ExcelExportService exports;
 
     public ExportController(ExcelExportService exports) { this.exports = exports; }
+
+    @GetMapping("/excel/columns")
+    @Operation(summary = "Fields that can go in an export of this source (only those your role may see), and the default ones")
+    public ExportColumns columns(@RequestParam(defaultValue = "EMPLOYEES") String source) { return exports.columns(source); }
 
     @PostMapping("/excel")
     @Operation(summary = "Excel file of employees, vacant positions or upcoming renewals: selected rows or all, one sheet or one per project")

@@ -40,8 +40,12 @@ public class InvoiceSheetService {
     /** Row colours for adjustments: one-off (light orange) and ongoing (light purple). */
     static final byte[] ONE_OFF_FILL = {(byte) 0xFC, (byte) 0xE4, (byte) 0xD6};
     static final byte[] ONGOING_FILL = {(byte) 0xE4, (byte) 0xDF, (byte) 0xEC};
+    /** One-time rewards: highlighted in yellow. */
+    static final byte[] REWARD_FILL = {(byte) 0xFF, (byte) 0xF2, (byte) 0x99};
+    static final String REWARD = "REWARD";
 
     static byte[] tintOf(String adjustment) {
+        if (REWARD.equals(adjustment)) return REWARD_FILL;
         if (InvoiceLineDto.ONE_OFF.equals(adjustment)) return ONE_OFF_FILL;
         if (InvoiceLineDto.ONGOING.equals(adjustment)) return ONGOING_FILL;
         return null;
@@ -69,6 +73,7 @@ public class InvoiceSheetService {
 
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Styles st = new Styles(wb);
+            FormulaEvaluator evaluator = wb.getCreationHelper().createFormulaEvaluator();
             Set<String> sheetNames = new HashSet<>();
             String monthTag = "Vf-" + Month.of(p.month()).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + "." + String.format("%02d", p.year() % 100);
 
@@ -117,7 +122,10 @@ public class InvoiceSheetService {
                     put(x, 2, l.employeeName(), st.center);
                     put(x, 3, shortName(emp, l.employeeName()), st.left);
                     number(x, 4, l.employeeId(), st.center);
-                    String position = reward ? "One-time reward" : emp != null && emp.getRole() != null && !emp.getRole().isBlank() ? emp.getRole() : l.lineDescription();
+                    // the PO line item is what the client bills against (rewards too: they are paid from a line item);
+                    // the job title only when the line has no description
+                    String position = !nz(l.lineDescription()).isBlank() ? l.lineDescription()
+                            : reward ? "One-time reward" : emp != null && emp.getRole() != null ? emp.getRole() : "";
                     put(x, 5, position, st.small);
                     Cell jd = x.createCell(6);
                     if (emp != null && emp.getHireDate() != null) jd.setCellValue(emp.getHireDate());
@@ -131,33 +139,39 @@ public class InvoiceSheetService {
                     Cell np = x.createCell(9);
                     np.setCellValue(l.amount() == null ? 0 : l.amount().doubleValue());
                     np.setCellStyle(money);
-                    // adjustments (cost splits) are coloured: one-off and ongoing each have their own colour
-                    byte[] tint = tintOf(l.adjustment());
+                    // one-time rewards are highlighted; adjustments (cost splits) are coloured, one-off and ongoing each their own colour
+                    String kind = reward ? REWARD : l.adjustment();
+                    byte[] tint = tintOf(kind);
                     if (tint != null) {
                         for (int c = 0; c < HEADERS.length; c++) x.getCell(c).setCellStyle(st.tinted(x.getCell(c).getCellStyle(), tint));
-                        adjusted.add(l.adjustment());
+                        adjusted.add(kind);
                     }
                 }
 
-                // total under the last column
+                // total under the last column: a SUM formula that also carries its result, so the total
+                // shows in previews and viewers that don't recalculate (Protected View, Outlook, web viewers)
                 Row t = sh.createRow(r);
+                put(t, 8, "Total", st.totalLabel);
                 Cell total = t.createCell(9);
                 if (lines.isEmpty()) total.setCellValue(0);
                 else {
                     String col = CellReference.convertNumToColString(9);
                     total.setCellFormula("SUM(" + col + (first + 1) + ":" + col + r + ")");
+                    evaluator.evaluateFormulaCell(total);
                 }
                 total.setCellStyle(moneyTotal);
 
-                // key to the colours, under the table, only when the sheet has adjustments
+                // key to the colours, under the table, only for the colours the sheet uses
                 int k = r + 2;
-                for (String kind : List.of(InvoiceLineDto.ONE_OFF, InvoiceLineDto.ONGOING)) {
+                for (String kind : List.of(REWARD, InvoiceLineDto.ONE_OFF, InvoiceLineDto.ONGOING)) {
                     if (!adjusted.contains(kind)) continue;
                     Row kr = sh.createRow(k++);
                     put(kr, 0, "", st.tinted(st.center, tintOf(kind)));
-                    put(kr, 1, InvoiceLineDto.ONE_OFF.equals(kind)
-                            ? "One-off adjustment: cost split for this month only"
-                            : "Ongoing adjustment: cost split for a period of months", st.plainLeft);
+                    put(kr, 1, switch (kind) {
+                        case REWARD -> "One-time reward, billed on the PO line item shown";
+                        case InvoiceLineDto.ONE_OFF -> "One-off adjustment: cost split for this month only";
+                        default -> "Ongoing adjustment: cost split for a period of months";
+                    }, st.plainLeft);
                 }
 
                 sh.createFreezePane(0, HEAD_ROW + 2);
@@ -212,7 +226,7 @@ public class InvoiceSheetService {
 
     private static final class Styles {
         final XSSFWorkbook wb;
-        final CellStyle title, boldLeft, longDate, header, subHeader, center, left, small, right, date, plainLeft;
+        final CellStyle title, boldLeft, longDate, header, subHeader, center, left, small, right, date, plainLeft, totalLabel;
         final Map<String, CellStyle> money = new HashMap<>(), moneyTotal = new HashMap<>();
         final Map<String, CellStyle> tints = new HashMap<>();
 
@@ -239,6 +253,7 @@ public class InvoiceSheetService {
 
             title = style(titleFont, HorizontalAlignment.CENTER, false);
             boldLeft = style(bold, HorizontalAlignment.LEFT, false);
+            totalLabel = style(bold, HorizontalAlignment.RIGHT, false);
             longDate = style(bold, HorizontalAlignment.LEFT, false);
             longDate.setDataFormat(df.getFormat("dddd, mmmm d, yyyy"));
 

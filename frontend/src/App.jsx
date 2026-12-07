@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy as reactLazy, useEffect, useRef, useState } from 'react'
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
@@ -11,21 +11,28 @@ import BrandMark from './components/BrandMark'
 import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
 import { Spinner } from './components/ui'
 import CommandPalette from './components/CommandPalette'
-import Dashboard from './pages/Dashboard'
-import Projects from './pages/Projects'
-import PurchaseOrders from './pages/PurchaseOrders'
-import Employees from './pages/Employees'
-import EmployeeProfile from './pages/EmployeeProfile'
-import AddCandidate from './pages/AddCandidate'
-import Invoices from './pages/Invoices'
-import Rewards from './pages/Rewards'
-import Spocs from './pages/Spocs'
-import SpocProfile from './pages/SpocProfile'
-import AuditLog from './pages/AuditLog'
-import Admin from './pages/Settings'
-import Administration from './pages/Administration'
-import Reports from './pages/Reports'
 import Login from './pages/Login'
+
+// Each page's code downloads only when it is first opened. After an update the old page files are
+// gone, so a tab left open from before reloads once to pick up the new version.
+const lazy = (load) => reactLazy(() => load().catch((e) => {
+  if (sessionStorage.getItem('poms:reloaded')) throw e
+  sessionStorage.setItem('poms:reloaded', '1'); window.location.reload(); return new Promise(() => {})
+}).then((m) => { sessionStorage.removeItem('poms:reloaded'); return m }))
+const Dashboard = lazy(() => import('./pages/Dashboard'))
+const Projects = lazy(() => import('./pages/Projects'))
+const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders'))
+const Employees = lazy(() => import('./pages/Employees'))
+const EmployeeProfile = lazy(() => import('./pages/EmployeeProfile'))
+const AddCandidate = lazy(() => import('./pages/AddCandidate'))
+const Invoices = lazy(() => import('./pages/Invoices'))
+const Rewards = lazy(() => import('./pages/Rewards'))
+const Spocs = lazy(() => import('./pages/Spocs'))
+const SpocProfile = lazy(() => import('./pages/SpocProfile'))
+const AuditLog = lazy(() => import('./pages/AuditLog'))
+const Admin = lazy(() => import('./pages/Settings'))
+const Administration = lazy(() => import('./pages/Administration'))
+const Reports = lazy(() => import('./pages/Reports'))
 
 // `needs`: a key of `can` ('admin', 'audit') or of `can.see` ('see.projects') - the item shows only when it's true.
 export const NAV_GROUPS = [
@@ -201,6 +208,7 @@ function Shell() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} groups={groups} />
 
       <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
+        <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-6 w-6 text-indigo-500" /></div>}>
         <Routes>
           <Route path="/" element={<Navigate to={home} replace />} />
           <Route path="/dashboard" element={only(can.see.dashboard, <Dashboard />)} />
@@ -221,6 +229,7 @@ function Shell() {
           <Route path="/settings" element={<Navigate to="/admin" replace />} />
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
+        </Suspense>
         <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 pb-4 text-xs text-slate-500 dark:text-slate-400 print:hidden">
           <span>Advansys ESC · Workforce &amp; Purchase Order Management</span>
           <a href="/swagger-ui.html" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 transition hover:text-cyan-300"><Code2 size={12} /> API documentation <span>↗</span></a>

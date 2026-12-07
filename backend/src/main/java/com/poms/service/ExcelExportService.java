@@ -5,10 +5,14 @@ import com.poms.security.Access;
 import com.poms.web.dto.EmployeeDtos.EmployeeSummary;
 import com.poms.web.dto.EmployeeDtos.VacancyDto;
 import com.poms.web.dto.ExportDtos.ExcelExportRequest;
+import com.poms.web.dto.ExportDtos.ExportColumns;
 import com.poms.web.dto.RenewalDtos.RenewalRow;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.WorkbookUtil;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 
@@ -47,36 +51,66 @@ public class ExcelExportService {
         Set<Long> ids = req.ids() == null ? Set.of() : new HashSet<>(req.ids());
         Set<String> projects = req.projects() == null ? Set.of() : new HashSet<>(req.projects());
         boolean perProject = Boolean.TRUE.equals(req.perProject());
-        String status = req.status() == null || req.status().isBlank() ? null : req.status().trim().toUpperCase();
+        Set<String> statuses = req.statusSet();
         String day = clock.today().toString();
         return switch (req.source()) {
             case "VACANCIES" -> {
-                List<VacancyDto> rows = employees.listVacancies(status).stream()
+                List<VacancyDto> rows = employees.listVacancies(null).stream()
+                        .filter(v -> statuses.isEmpty() || statuses.contains(v.status()))
                         .filter(v -> ids.isEmpty() || ids.contains(v.id()))
                         .filter(v -> projects.isEmpty() || projects.contains(project(v.projectName())))
                         .sorted(Comparator.comparing((VacancyDto v) -> project(v.projectName())).thenComparing(VacancyDto::id)).toList();
-                yield new File("vacant-positions-" + day + ".xlsx", write("Vacant positions", rows, vacancyColumns(), v -> project(v.projectName()), perProject));
+                yield new File("vacant-positions-" + day + ".xlsx", write("Vacant positions", rows, pick(vacancyColumns(), req.columns()), v -> project(v.projectName()), perProject, req.table()));
             }
             case "RENEWALS" -> {
                 List<RenewalRow> rows = renewalRows(req).stream()
                         .filter(r -> ids.isEmpty() || ids.contains(r.id()))
                         .filter(r -> projects.isEmpty() || projects.contains(project(r.projectName()))).toList();
-                yield new File("upcoming-renewals-" + day + ".xlsx", write("Upcoming renewals", rows, renewalColumns(), r -> project(r.projectName()), perProject));
+                yield new File("upcoming-renewals-" + day + ".xlsx", write("Upcoming renewals", rows, pick(renewalColumns(), req.columns()), r -> project(r.projectName()), perProject, req.table()));
             }
             default -> {
-                List<EmployeeSummary> rows = employees.list(null, status).stream()
+                List<EmployeeSummary> rows = employees.list(null, null).stream()
+                        .filter(s -> statuses.isEmpty() || statuses.contains(s.status()))
                         .filter(s -> ids.isEmpty() || ids.contains(s.id()))
                         .filter(s -> projects.isEmpty() || projects.contains(project(s.projectName())))
                         .sorted(Comparator.comparing((EmployeeSummary s) -> project(s.projectName())).thenComparing(EmployeeSummary::employeeId,
                                 Comparator.nullsLast(Comparator.naturalOrder()))).toList();
-                yield new File("employees-" + day + ".xlsx", write("Employees", rows, employeeColumns(), s -> project(s.projectName()), perProject));
+                yield new File("employees-" + day + ".xlsx", write("Employees", rows, pick(employeeColumns(), req.columns()), s -> project(s.projectName()), perProject, req.table()));
             }
         };
     }
 
     /** The chosen people only (the bulk bar's "Export to Excel"). */
     public byte[] employees(List<Long> ids) {
-        return export(new ExcelExportRequest("EMPLOYEES", ids, null, null, null, null, null, null, false)).bytes();
+        return export(new ExcelExportRequest("EMPLOYEES", ids, null, null, null, null, null, null, false, null, null, "LIST")).bytes();
+    }
+
+    /** The fields this user may export for a source, and the ones ticked at first. */
+    public ExportColumns columns(String source) {
+        List<String> all = switch (source == null ? "" : source.toUpperCase()) {
+            case "VACANCIES" -> names(vacancyColumns());
+            case "RENEWALS" -> names(renewalColumns());
+            default -> names(employeeColumns());
+        };
+        List<String> wanted = switch (source == null ? "" : source.toUpperCase()) {
+            case "VACANCIES" -> List.of("Vacancy #", "Role", "Team", "Status", "PO", "Line", "Opened on", "Days open");
+            case "RENEWALS" -> List.of("Full name", "Role", "Team", "PO", "Line", "Due", "Due by", "Days left");
+            default -> List.of("Full name", "Role", "Team", "Status", "PO", "Line", "Hire date", "Contract end");
+        };
+        return new ExportColumns(all, wanted.stream().filter(all::contains).toList());
+    }
+
+    private static <T> List<String> names(List<Col<T>> cols) { return cols.stream().map(Col::name).toList(); }
+
+    /** Only the chosen columns, in the chosen order; fields the user can't see are never added. Nothing chosen = all. */
+    private static <T> List<Col<T>> pick(List<Col<T>> all, List<String> chosen) {
+        if (chosen == null || chosen.isEmpty()) return all;
+        Map<String, Col<T>> byName = new LinkedHashMap<>();
+        for (Col<T> c : all) byName.put(c.name().toLowerCase(Locale.ROOT), c);
+        List<Col<T>> out = chosen.stream().filter(Objects::nonNull).map(n -> byName.get(n.trim().toLowerCase(Locale.ROOT)))
+                .filter(Objects::nonNull).distinct().toList();
+        if (out.isEmpty()) throw ApiException.rule("Choose at least one column.", Map.of("columns", "Choose at least one column."));
+        return out;
     }
 
     private static String project(String name) { return name == null || name.isBlank() ? NO_PROJECT : name; }
@@ -156,14 +190,39 @@ public class ExcelExportService {
 
     // ------------------------------------------------------------------ workbook
 
-    private <T> byte[] write(String title, List<T> rows, List<Col<T>> cols, Function<T, String> projectOf, boolean perProject) {
-        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+    private <T> byte[] write(String title, List<T> rows, List<Col<T>> cols, Function<T, String> projectOf, boolean perProject, boolean table) {
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Styles st = new Styles(wb);
-            if (!perProject) {
+            // projects A-Z, "No project" last
+            Map<String, List<T>> byProject = new TreeMap<>(Comparator.comparing((String p) -> p.equals(NO_PROJECT)).thenComparing(String.CASE_INSENSITIVE_ORDER));
+            for (T r : rows) byProject.computeIfAbsent(projectOf.apply(r), k -> new ArrayList<>()).add(r);
+            if (table) {
+                TableStyles ts = new TableStyles(wb);
+                if (!perProject) {
+                    // one sheet: a titled table per project, one under the other
+                    Sheet sh = wb.createSheet(WorkbookUtil.createSafeSheetName(title));
+                    int r = 0;
+                    if (byProject.isEmpty()) r = block(sh, ts, r, title, List.of(), cols);
+                    for (Map.Entry<String, List<T>> e : byProject.entrySet()) r = block(sh, ts, r, e.getKey(), e.getValue(), cols) + 1;
+                    fit(sh, cols.size());
+                } else {
+                    Sheet sum = wb.createSheet("Summary");
+                    List<Col<Map.Entry<String, List<T>>>> sumCols = List.of(new Col<>("Project", Map.Entry::getKey), new Col<>(title, e -> e.getValue().size()));
+                    int end = block(sum, ts, 0, title + " by project", new ArrayList<>(byProject.entrySet()), sumCols);
+                    Row total = sum.createRow(end);
+                    tcell(total, 0, "Total", ts.head); tcell(total, 1, rows.size(), ts.head);
+                    fit(sum, 2);
+                    Set<String> used = new HashSet<>(List.of("summary"));
+                    for (Map.Entry<String, List<T>> e : byProject.entrySet()) {
+                        Sheet sh = wb.createSheet(unique(e.getKey(), used));
+                        block(sh, ts, 0, e.getKey(), e.getValue(), cols);
+                        sh.createFreezePane(0, 2);
+                        fit(sh, cols.size());
+                    }
+                }
+            } else if (!perProject) {
                 sheet(wb, st, title, rows, cols);
             } else {
-                Map<String, List<T>> byProject = new TreeMap<>();
-                for (T r : rows) byProject.computeIfAbsent(projectOf.apply(r), k -> new ArrayList<>()).add(r);
                 // summary first: how many rows each project has
                 Sheet sum = wb.createSheet("Summary");
                 Row h = sum.createRow(0);
@@ -211,6 +270,88 @@ public class ExcelExportService {
         if (!rows.isEmpty()) sh.setAutoFilter(new CellRangeAddress(0, rows.size(), 0, cols.size() - 1));
         for (int i = 0; i < cols.size(); i++) sh.autoSizeColumn(i);
         sh.createFreezePane(0, 1);
+    }
+
+    /**
+     * A report-style table: the title (project name) in bold red across the table, a dark blue header row with
+     * white bold text, then the rows, everything centred with borders. Returns the next free row.
+     */
+    private static <T> int block(Sheet sh, TableStyles st, int r, String title, List<T> rows, List<Col<T>> cols) {
+        int n = cols.size();
+        Row t = sh.createRow(r);
+        t.setHeightInPoints(21);
+        for (int i = 0; i < n; i++) tcell(t, i, i == 0 ? title : null, st.title);
+        if (n > 1) sh.addMergedRegion(new CellRangeAddress(r, r, 0, n - 1));
+        Row h = sh.createRow(r + 1);
+        h.setHeightInPoints(20);
+        for (int i = 0; i < n; i++) tcell(h, i, cols.get(i).name(), st.head);
+        int x = r + 2;
+        for (T row : rows) {
+            Row line = sh.createRow(x++);
+            line.setHeightInPoints(17);
+            for (int i = 0; i < n; i++) {
+                Object v = cols.get(i).value().apply(row);
+                tcell(line, i, v, v instanceof BigDecimal ? st.money : v instanceof LocalDate ? st.date : st.body);
+            }
+        }
+        return x;
+    }
+
+    /** Fit columns to their content, within sensible limits (titles span the table, so they don't count). */
+    private static void fit(Sheet sh, int n) {
+        for (int i = 0; i < n; i++) {
+            sh.autoSizeColumn(i);
+            sh.setColumnWidth(i, Math.max(12 * 256, Math.min(60 * 256, sh.getColumnWidth(i) + 3 * 256)));
+        }
+    }
+
+    /** Like cell(), but always creates the cell so empty ones keep their borders. */
+    private static void tcell(Row row, int i, Object v, CellStyle style) {
+        Cell c = row.createCell(i);
+        c.setCellStyle(style);
+        if (v == null) return;
+        if (v instanceof BigDecimal b) c.setCellValue(b.doubleValue());
+        else if (v instanceof Number num) c.setCellValue(num.doubleValue());
+        else if (v instanceof LocalDate d) c.setCellValue(d);
+        else c.setCellValue(v.toString());
+    }
+
+    private static final class TableStyles {
+        static final byte[] HEAD_BLUE = {(byte) 0x1F, (byte) 0x5C, (byte) 0x7E};
+        static final byte[] TITLE_RED = {(byte) 0xFF, 0, 0};
+        final CellStyle title, head, body, date, money;
+
+        TableStyles(XSSFWorkbook wb) {
+            DataFormat df = wb.createDataFormat();
+            XSSFFont titleFont = wb.createFont();
+            titleFont.setBold(true); titleFont.setFontHeightInPoints((short) 14); titleFont.setColor(new XSSFColor(TITLE_RED, null));
+            XSSFFont headFont = wb.createFont();
+            headFont.setBold(true); headFont.setFontHeightInPoints((short) 12); headFont.setColor(new XSSFColor(new byte[]{(byte) 0xFF, (byte) 0xFF, (byte) 0xFF}, null));
+            XSSFFont bodyFont = wb.createFont();
+            bodyFont.setFontHeightInPoints((short) 11);
+
+            title = base(wb, titleFont);
+            XSSFCellStyle h = base(wb, headFont);
+            h.setFillForegroundColor(new XSSFColor(HEAD_BLUE, null));
+            h.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+            h.setWrapText(true);
+            head = h;
+            body = base(wb, bodyFont);
+            date = base(wb, bodyFont);
+            date.setDataFormat(df.getFormat("d-mmm-yyyy"));
+            money = base(wb, bodyFont);
+            money.setDataFormat(df.getFormat("#,##0.00"));
+        }
+
+        private static XSSFCellStyle base(XSSFWorkbook wb, Font f) {
+            XSSFCellStyle s = wb.createCellStyle();
+            s.setFont(f);
+            s.setAlignment(HorizontalAlignment.CENTER);
+            s.setVerticalAlignment(VerticalAlignment.CENTER);
+            s.setBorderTop(BorderStyle.THIN); s.setBorderBottom(BorderStyle.THIN);
+            s.setBorderLeft(BorderStyle.THIN); s.setBorderRight(BorderStyle.THIN);
+            return s;
+        }
     }
 
     private static void cell(Row row, int i, Object v, CellStyle style) {

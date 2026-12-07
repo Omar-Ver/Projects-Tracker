@@ -127,6 +127,27 @@ class RewardsAndSpocIntegrationTest {
             assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(doc)).contains("One-time reward");
         }
 
+        // billing sheet: the reward row is highlighted, its Position is the PO line item, and a key explains the colour
+        byte[] sheet = mvc.perform(get("/api/invoices/preview/export").param("year", String.valueOf(month.getYear()))
+                .param("month", String.valueOf(month.getMonthValue())).param("poNumber", po).param("format", "sheet"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(sheet))) {
+            var sh = wb.getSheetAt(0);
+            org.apache.poi.ss.usermodel.Row rewardRow = null;
+            boolean keyed = false;
+            for (var row : sh) {
+                var amount = row.getCell(9);
+                if (row.getRowNum() > 4 && amount != null && amount.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                        && amount.getNumericCellValue() == 5000 && row.getCell(7) != null && row.getCell(7).getCellType() == org.apache.poi.ss.usermodel.CellType.BLANK) rewardRow = row;
+                if (row.getCell(1) != null && row.getCell(1).toString().startsWith("One-time reward")) keyed = true;
+            }
+            assertThat(rewardRow).isNotNull();
+            assertThat(rewardRow.getCell(5).getStringCellValue()).isEqualTo(line.get("lineDescription").asText());
+            var fill = ((org.apache.poi.xssf.usermodel.XSSFCellStyle) rewardRow.getCell(2).getCellStyle()).getFillForegroundXSSFColor();
+            assertThat(fill.getRGB()).containsExactly(0xFF, 0xF2, 0x99);
+            assertThat(keyed).isTrue();
+        }
+
         // issued -> stored as a reward line, and the reward can no longer be deleted
         JsonNode inv = send(post("/api/invoices"), Map.of("year", month.getYear(), "month", month.getMonthValue(), "poNumber", po), 201);
         long invId = inv.get("summary").get("id").asLong();

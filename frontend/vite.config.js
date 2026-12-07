@@ -13,5 +13,11 @@ export default defineConfig({
   build: {
     outDir: '../backend/src/main/resources/static',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // libraries change rarely: in their own file, browsers keep them across app updates
+        manualChunks: { vendor: ['react', 'react-dom', 'react-router-dom'] },
+      },
+    },
   },
 })

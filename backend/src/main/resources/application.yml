@@ -2,6 +2,11 @@ server:
   port: ${PORT:8080}
   # Honour X-Forwarded-* headers from a reverse proxy (nginx, IIS, a load balancer) for HTTPS.
   forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:native}
+  # Gzip text responses (app code, styles, JSON): roughly 4x less to download over the network.
+  compression:
+    enabled: true
+    min-response-size: 1KB
+    mime-types: text/html,text/css,text/plain,text/javascript,application/javascript,application/json,image/svg+xml
   servlet:
     session:
       timeout: ${SESSION_TIMEOUT:8h}

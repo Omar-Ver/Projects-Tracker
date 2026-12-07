@@ -190,6 +190,12 @@ class WorkflowIntegrationTest {
             assertThat(sh.getRow(3).getCell(9).getStringCellValue()).isEqualTo("Net Pay For The Period");
             int last = sh.getLastRowNum();
             assertThat(sh.getRow(last).getCell(9).getCellFormula()).startsWith("SUM(J6:");
+            // the total is stored with its result, so viewers that don't recalculate still show it
+            double sum = 0;
+            for (int i = 5; i < last; i++) sum += sh.getRow(i).getCell(9).getNumericCellValue();
+            assertThat(sh.getRow(last).getCell(9).getNumericCellValue()).isEqualTo(sum, org.assertj.core.data.Offset.offset(0.005));
+            assertThat(sum).isPositive();
+            assertThat(sh.getRow(last).getCell(8).getStringCellValue()).isEqualTo("Total");
             StringBuilder all = new StringBuilder();
             for (var s : wb) for (var r : s) for (var c : r) all.append(c).append('|');
             assertThat(all.toString()).contains("EMP-1010").contains("EMP-1009").contains("Working Days");
