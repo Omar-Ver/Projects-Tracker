@@ -27,12 +27,15 @@ public class PurchaseOrderService {
     private final SpocProfileRepository spocProfiles;
     private final ClockService clock;
     private final com.poms.repository.CostSplitRepository costSplits;
+    private final com.poms.repository.PoLineChargeRepository lineCharges;
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
                                 InvoiceRepository invoices, SettingsService settings, AuditService audit,
                                 EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles, ClockService clock,
-                                com.poms.repository.CostSplitRepository costSplits) {
+                                com.poms.repository.CostSplitRepository costSplits,
+                                com.poms.repository.PoLineChargeRepository lineCharges) {
+        this.lineCharges = lineCharges;
         this.costSplits = costSplits;
         this.rewards = rewards;
         this.clock = clock;
@@ -281,6 +284,9 @@ public class PurchaseOrderService {
         PurchaseOrder po = find(id);
         if (costSplits.countSharesOnPo(id) > 0)
             throw ApiException.rule("PO " + po.getPoNumber() + " carries part of someone's cost through a cost split, so it can't be deleted. Close it instead.");
+        long charged = lineCharges.countByLineItemPurchaseOrderId(id);
+        if (charged > 0)
+            throw ApiException.rule("PO " + po.getPoNumber() + " has " + charged + " line charge(s) on it, so it can't be deleted. Remove them or close the PO instead.");
         long rewarded = rewards.countByLineItemPurchaseOrderId(id);
         if (rewarded > 0)
             throw ApiException.rule("PO " + po.getPoNumber() + " has " + rewarded + " one-time reward(s) billed on it, so it can't be deleted. Close it instead.");
@@ -342,11 +348,19 @@ public class PurchaseOrderService {
         PoAssignment a = assignments.findById(assignmentId)
                 .filter(x -> x.getLineItem().getPurchaseOrder().getId().equals(poId))
                 .orElseThrow(() -> ApiException.notFound("Assignment " + assignmentId + " not found on PO " + po.getPoNumber() + "."));
-        if (!a.isActive()) throw ApiException.rule("Only a current allocation's rate can be changed.");
+        // a finished allocation (resigned, moved or ended) needs its own permission; a current one needs "POs & Vacancies"
+        if (!a.isActive() && !com.poms.security.Access.can(Permission.RATE_PAST))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Only a current allocation's rate can be changed. "
+                    + "Changing the rate of someone who resigned or left this line needs the \"Rates of past allocations\" permission.", null);
+        if (a.isActive() && !com.poms.security.Access.can(Permission.POS))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Changing a current allocation's rate needs the \"POs & Vacancies\" permission.", null);
         if (a.getMonthlyRate().compareTo(req.monthlyRate()) == 0) throw ApiException.rule("That is already the rate.", Map.of("monthlyRate", "Enter a different rate."));
         BigDecimal old = a.getMonthlyRate();
         Employee e = a.getEmployee();
         String how = changeRate(a, req.monthlyRate(), req.effectiveFrom());
+        BigDecimal linePrice = a.getLineItem().getMonthlyRate();
+        if (linePrice != null) how += req.monthlyRate().compareTo(linePrice) == 0 ? " - back to the PO line price"
+                : " - special unit price (PO line price " + linePrice.stripTrailingZeros().toPlainString() + ")";
         assignments.flush();
         String where = po.getPoNumber() + " / line " + a.getLineItem().getLineNumber();
         audit.record("RATE_CHANGED", "PurchaseOrder", poId, where, e.getEmployeeId() + " " + e.getFullName() + ": " + old + " → " + req.monthlyRate() + " " + how);
@@ -534,13 +548,36 @@ public class PurchaseOrderService {
         Employee e = a.getEmployee();
         java.time.LocalDate last = a.getLineItem().getPurchaseOrder().getEndDate();
         if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(last)) last = e.getLastWorkingDay();
+        if (!a.isActive() && a.getEndDate() != null && a.getEndDate().isBefore(last)) last = a.getEndDate();
         if (from.isAfter(last))
             throw ApiException.rule("Date after the allocation ends.", Map.of("effectiveFrom", e.getFullName() + "'s allocation ends on " + last + "."));
+        boolean ended = !a.isActive();
+        java.time.LocalDate endedOn = a.getEndDate();
+        String endReason = a.getEndReason();
         a.close(from.minusDays(1), "RATE_CHANGE");
         PoAssignment next = new PoAssignment(e, a.getLineItem(), from, rate);
         next.setProject(a.getProject());
+        if (ended) next.close(endedOn, endReason);       // the new rate ends when the allocation did
         assignments.save(next);
+        moveSplits(a, next, from, rate);
         return "(from " + from + "; old rate until " + from.minusDays(1) + ")";
+    }
+
+    /**
+     * A price change from a date: cost splits of the old allocation from that date on go with the new one, so the
+     * split keeps its percentages of the new unit price. A split running across the date is divided at it.
+     */
+    private void moveSplits(PoAssignment old, PoAssignment next, java.time.LocalDate from, BigDecimal rate) {
+        for (CostSplit s : costSplits.findByAssignmentIdAndStatus(old.getId(), CostSplit.ACTIVE)) {
+            if (s.getEndDate().isBefore(from)) continue;
+            if (!s.getStartDate().isBefore(from)) { s.setAssignment(next); continue; }
+            CostSplit rest = new CostSplit(s.getEmployee(), next, from, s.getEndDate(), rate, s.getNote(), s.getCreatedBy());
+            for (CostSplitShare sh : s.getShares())
+                rest.addShare(new CostSplitShare(sh.getLineItem(), sh.getFraction(),
+                        rate.multiply(sh.getFraction()).setScale(2, java.math.RoundingMode.HALF_UP)));
+            s.setEndDate(from.minusDays(1));
+            costSplits.save(rest);
+        }
     }
 
     @Transactional
@@ -549,8 +586,8 @@ public class PurchaseOrderService {
         PoLineItem li = po.getLineItems().stream().filter(l -> l.getId().equals(lineId)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("Line item " + lineId + " not found on PO " + po.getPoNumber() + "."));
         if (assignments.countByLineItemId(lineId) > 0 || vacancies.countByLineItemId(lineId) > 0 || rewards.countByLineItemId(lineId) > 0
-                || costSplits.countSharesOnLine(lineId) > 0)
-            throw ApiException.rule("Line " + li.getLineNumber() + " has employee, vacancy, reward or cost split history, so it can't be deleted. Reduce its headcount or close the PO instead.");
+                || costSplits.countSharesOnLine(lineId) > 0 || lineCharges.countByLineItemId(lineId) > 0)
+            throw ApiException.rule("Line " + li.getLineNumber() + " has employee, vacancy, reward, cost split or line charge history, so it can't be deleted. Reduce its headcount or close the PO instead.");
         if (po.getLineItems().size() == 1)
             throw ApiException.rule("A PO needs at least one line item. Delete the whole PO instead.");
         po.getLineItems().remove(li);

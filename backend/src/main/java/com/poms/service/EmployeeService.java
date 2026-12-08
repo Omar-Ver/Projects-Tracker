@@ -234,6 +234,12 @@ public class EmployeeService {
             throw ApiException.rule("PO allocation is required.", Map.of("allocation",
                     "Every hire must be linked to a PO Number and Line Item (or an open vacant position)."));
         }
+        // a special unit price for this person instead of the line's (or the vacancy's)
+        if (req.unitPrice() != null && req.unitPrice().compareTo(rate) != 0) {
+            if (!com.poms.security.Access.can(Permission.POS))
+                throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Setting a special unit price needs the \"POs & Vacancies\" permission.", null);
+            rate = req.unitPrice();
+        }
         PurchaseOrder po = lineItem.getPurchaseOrder();
         if (po.getStatus() != PoStatus.ACTIVE && !pastLeaver)
             throw ApiException.rule("PO is closed.", Map.of("allocation", "PO " + po.getPoNumber() + " is closed."));
@@ -742,6 +748,12 @@ public class EmployeeService {
                 salaryNote = "; salary " + (old == null ? "not set" : old.toPlainString()) + " → " + req.newSalary().toPlainString() + " from " + req.effectiveDate();
             } else salaryNote = "; salary unchanged";
         }
+        // title: kept, or the new position's (asked in the re-allocation); a backfill above keeps the old title
+        String titleNote = "";
+        if (!Normalizer.isBlank(req.newRole()) && !req.newRole().trim().equals(e.getRole())) {
+            titleNote = "; title " + e.getRole() + " → " + req.newRole().trim();
+            e.setRole(req.newRole().trim());
+        }
         PoAssignment moved = new PoAssignment(e, target, req.effectiveDate(), rate);
         Project chosen = req.projectId() != null
                 ? projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found.")))
@@ -757,7 +769,7 @@ public class EmployeeService {
         String reason = Normalizer.isBlank(req.reason()) ? "" : "; reason: " + req.reason().trim();
         audit.record("EMPLOYEE_TRANSFERRED", "Employee", id, e.getEmployeeId(), "→ " + to.getPoNumber()
                 + " / line " + target.getLineNumber() + " from " + req.effectiveDate() + projectNote
-                + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : "") + budgetNote + salaryNote + reason);
+                + (vacancy != null ? ", fills vacancy #" + vacancy.getId() : "") + titleNote + budgetNote + salaryNote + reason);
         audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", to.getId(), to.getPoNumber() + " / line " + target.getLineNumber(),
                 e.getEmployeeId() + " " + e.getFullName() + " re-allocated in from " + req.effectiveDate());
         if (current != null) {

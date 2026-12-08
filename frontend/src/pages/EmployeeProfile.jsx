@@ -15,6 +15,8 @@ import { RewardsSection } from '../components/Rewards'
 import { CostSplitSection } from '../components/CostSplits'
 import PastWorkModal from '../components/PastWork'
 import { ReplacementSection } from '../components/Replacements'
+import { HrCode, ProfileUpdates, UpdatedTag, byField } from '../components/FieldUpdates'
+import { SpecialPriceTag, UnitPriceInfo } from '../components/UnitPrice'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -45,11 +47,14 @@ export default function EmployeeProfile() {
   }, [params, emp]) // eslint-disable-line react-hooks/exhaustive-deps
   const [transferOpen, setTransferOpen] = useState(false)
 
+  const [updateList, setUpdateList] = useState([]) // fields changed since first entered, newest first
   useEffect(() => {
     api.get(`/api/employees/${id}`)
       .then((e) => { setEmp(e); setLwd(e.lastWorkingDay || ''); setError(null) })
       .catch((e) => setError(e.message))
+    api.get(`/api/employees/${id}/field-updates`).then(setUpdateList).catch(() => setUpdateList([]))
   }, [id, version])
+  const upd = byField(updateList)
 
   if (error) return <div className="card p-6 text-sm text-rose-600">{error}</div>
   if (!emp) return <div className="flex justify-center p-16"><Spinner /></div>
@@ -118,9 +123,9 @@ export default function EmployeeProfile() {
             <StatusBadge status={emp.status} />
             {joinsLater && <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">Joins {fmtDate(emp.hireDate)}</span>}
           </div>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{emp.employeeId}</span> · {emp.role}
-            {emp.shortName && <> · “{emp.shortName}”</>}{emp.team && <> · {emp.team} team</>}
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
+            <HrCode code={emp.employeeId} temporary={emp.systemEmployeeId} />
+            <span>{emp.role}{emp.shortName && <> · “{emp.shortName}”</>}{emp.team && <> · {emp.team} team</>}</span>
           </p>
         </div>
         {(can.employees || can.del.employees) && (
@@ -175,7 +180,7 @@ export default function EmployeeProfile() {
                 <Info label="PO number" value={cur.poNumber} strong />
                 <Info label="Line item" value={`${cur.lineNumber} · ${cur.lineDescription}`} />
                 <Info label="Project" value={cur.projectName} />
-                <Info label="Unit price" value={`${money(cur.monthlyRate, cur.currency)} / mo`} strong />
+                <UnitPriceInfo emp={emp} cur={cur} onChanged={refresh} />
                 <Info label={cur.startDate > (today || '') ? 'Starts on' : 'Assigned since'} value={fmtDate(cur.startDate)} />
               </div>
             ) : (
@@ -202,7 +207,7 @@ export default function EmployeeProfile() {
                       <tr key={a.id}>
                         <td className="td font-semibold">{a.poNumber}</td><td className="td">{a.lineNumber} · {a.lineDescription}</td>
                         <td className="td">{a.projectName}</td><td className="td">{fmtDate(a.startDate)}</td><td className="td">{fmtDate(a.endDate)}</td>
-                        <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}</td>
+                        <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}<SpecialPriceTag price={a.monthlyRate} linePrice={a.linePrice} currency={a.currency} className="ml-1" /></td>
                         <td className="td">
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason || '—'}</span>
                           {a.endReason === 'ADDED_LATER' && can.del.employees && (
@@ -242,28 +247,31 @@ export default function EmployeeProfile() {
         </div>
 
         <div className="space-y-6">
+          <ProfileUpdates list={updateList} />
           <section className="card space-y-4 p-5">
             <h2 className="font-semibold">Personal & contact</h2>
             {can.see.contacts ? <>
-              <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} />
-              <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} />
+              <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} updated={upd.email} />
+              <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} updated={upd.phone} />
             </> : <Info icon={Lock} label="Email & phone" value="Hidden by your role" />}
-            <Info icon={CalendarDays} label="Hire date" value={fmtDate(emp.hireDate)} />
-            <Info icon={CalendarDays} label="Contract end" value={emp.contractEndDate ? fmtDate(emp.contractEndDate) : 'Not set'} />
-            {emp.team && <Info icon={Users} label="Team" value={emp.team} />}
-            {emp.recruiter && <Info label="Recruiter" value={emp.recruiter} />}
-            {emp.noticePeriod && <Info label="Notice period" value={/^\d+$/.test(emp.noticePeriod) ? `${emp.noticePeriod} days` : emp.noticePeriod} />}
-            {emp.experienceYears != null && <Info label="Experience" value={`${emp.experienceYears} years`} />}
-            {(emp.resignedOn || emp.resignationReason) && <Info label="Resignation" value={[emp.resignedOn && `submitted ${fmtDate(emp.resignedOn)}`, emp.resignationReason].filter(Boolean).join(' · ')} />}
+            <Info icon={CalendarDays} label="Hire date" value={fmtDate(emp.hireDate)} updated={upd.hireDate} />
+            <Info icon={CalendarDays} label="Contract end" value={emp.contractEndDate ? fmtDate(emp.contractEndDate) : 'Not set'} updated={upd.contractEndDate} />
+            {emp.lastWorkingDay && <Info icon={CalendarDays} label="Last working day" value={fmtDate(emp.lastWorkingDay)} updated={upd.lastWorkingDay} />}
+            {emp.team && <Info icon={Users} label="Team" value={emp.team} updated={upd.team} />}
+            {emp.recruiter && <Info label="Recruiter" value={emp.recruiter} updated={upd.recruiter} />}
+            {emp.noticePeriod && <Info label="Notice period" value={/^\d+$/.test(emp.noticePeriod) ? `${emp.noticePeriod} days` : emp.noticePeriod} updated={upd.noticePeriod} />}
+            {emp.experienceYears != null && <Info label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears} />}
+            {(emp.resignedOn || emp.resignationReason) && <Info label="Resignation" value={[emp.resignedOn && `submitted ${fmtDate(emp.resignedOn)}`, emp.resignationReason].filter(Boolean).join(' · ')}
+              updated={[upd.resignedOn, upd.resignationReason].filter(Boolean).sort((a, b) => b.at.localeCompare(a.at))[0]} />}
             {emp.notes && (
               <div>
-                <p className="label flex items-center gap-1"><StickyNote className="h-3 w-3" />Notes</p>
+                <p className="label flex items-center gap-1"><StickyNote className="h-3 w-3" />Notes<UpdatedTag u={upd.notes} className="ml-auto" /></p>
                 <p className="whitespace-pre-line text-sm text-slate-600 dark:text-slate-400">{emp.notes}</p>
               </div>
             )}
             {emp.skills && (
               <div>
-                <p className="label">Skills</p>
+                <p className="label flex items-center gap-1">Skills<UpdatedTag u={upd.skills} className="ml-auto" /></p>
                 <div className="flex flex-wrap gap-1.5">{emp.skills.split(',').map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{s.trim()}</span>)}</div>
               </div>
             )}
@@ -273,9 +281,9 @@ export default function EmployeeProfile() {
             <h2 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4 text-indigo-500" />Financials</h2>
             <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
             {/* each sensitive field follows its own permission; margins come from the server */}
-            {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} />}
+            {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} updated={upd.positionBudget} />}
             {can.see.margins && <Info label="Margin (unit price − budget)" value={pctMargin(emp.marginOnBudget)} />}
-            {can.see.salary && <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} />}
+            {can.see.salary && <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} updated={upd.monthlySalary} />}
             {can.see.margins && <Info label="Margin after net (unit price − salary)" value={pctMargin(emp.marginOnSalary)} />}
             {can.see.increases && <SalaryChanges empId={emp.id} currency={cur?.currency} />}
             {!(can.see.budget && can.see.salary && can.see.margins && can.see.increases) && (
@@ -343,10 +351,10 @@ export default function EmployeeProfile() {
   )
 }
 
-function Info({ label, value, icon: Icon, strong }) {
+function Info({ label, value, icon: Icon, strong, updated }) {
   return (
     <div className="min-w-0">
-      <p className="label">{label}</p>
+      <p className="label flex items-center gap-2">{label}{updated && <UpdatedTag u={updated} className="ml-auto" />}</p>
       <p className={`flex items-center gap-1.5 truncate text-sm ${strong ? 'font-semibold' : ''}`}>{Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />}{value}</p>
     </div>
   )

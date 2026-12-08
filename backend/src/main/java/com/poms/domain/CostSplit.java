@@ -57,6 +57,8 @@ public class CostSplit {
     /** Merge: moves to the employee record that is kept. */
     public void setEmployee(Employee employee) { this.employee = employee; }
     public PoAssignment getAssignment() { return assignment; }
+    /** A price change from a date splits the allocation in two: the part of the split after it moves to the new one. */
+    public void setAssignment(PoAssignment assignment) { this.assignment = assignment; }
     public LocalDate getStartDate() { return startDate; }
     public LocalDate getEndDate() { return endDate; }
     public void setEndDate(LocalDate endDate) { this.endDate = endDate; }

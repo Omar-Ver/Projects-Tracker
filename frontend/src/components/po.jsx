@@ -2,10 +2,10 @@
 // and edit projects, POs and line items. Used by the Dashboard and the Purchase Orders page.
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, FileUp, AlertTriangle, BarChart3 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, FileUp, AlertTriangle, BarChart3, Receipt } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
-import { money, fmtDate, defaultCurrency, plainAmount, fmtHc, lineUnits, lineBudgetOf } from '../format'
+import { money, fmtDate, defaultCurrency, plainAmount, fmtHc, lineUnits, lineBudgetOf, todayIso } from '../format'
 import { ConfirmDialog, Field, IconButton, Modal, ProgressBar, StatusBadge, Toggle } from './ui'
 import HistoryTimeline from './History'
 import ActionCenter from './ActionCenter'
@@ -58,6 +58,12 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
     </th>
   )
   const expanded = open || expandAll
+  // charges on a line without a candidate (loaded when the card is opened)
+  const [charges, setCharges] = useState([])
+  const [chargeLine, setChargeLine] = useState(null) // the line a charge is being added to
+  const [chargeDelete, setChargeDelete] = useState(null)
+  const loadCharges = () => api.get(`/api/purchase-orders/${po.poId}/line-charges`).then(setCharges).catch(() => setCharges([]))
+  useEffect(() => { if (expanded) loadCharges() }, [expanded, po.poId]) // eslint-disable-line react-hooks/exhaustive-deps
   const m = po.metrics
   const closed = po.status === 'CLOSED'
   // people (and vacancies) who will need a decision once this PO is closed
@@ -242,7 +248,15 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                           <Plus className="h-3 w-3" />Position
                         </button>
                       )}
+                      {can.lineCharges && (
+                        <button type="button" onClick={() => setChargeLine(li)} title="Bill a charge or adjustment on this line without a candidate (needs a reason)"
+                          className="inline-flex items-center gap-0.5 rounded-lg border border-dashed border-orange-300 px-2 py-0.5 text-xs font-medium text-orange-700 hover:border-orange-400 hover:bg-orange-50 dark:border-orange-500/40 dark:text-orange-300 dark:hover:bg-orange-500/10">
+                          <Receipt className="h-3 w-3" />Charge
+                        </button>
+                      )}
                     </div>
+                    <LineCharges list={charges.filter((c) => c.lineItemId === li.lineItemId)} canDelete={can.lineCharges}
+                      onDelete={(c) => setChargeDelete(c)} />
                     {(li.users?.length > 0 || li.vacancies.length > 0 || can.emp.edit) && (
                       <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                         onClick={() => toggleLine(li.lineItemId)} aria-expanded={openLines.has(li.lineItemId)}>
@@ -255,7 +269,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                 {openLines.has(li.lineItemId) && (
                   <tr className="block bg-slate-50/70 md:table-row dark:bg-slate-800/30">
                     <td colSpan={5} className="block px-4 pb-3 pt-1 md:table-cell">
-                      <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.emp.edit} onChanged={onChanged} />
+                      <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.emp.edit} canRatePast={can.ratePast} onChanged={onChanged} />
                     </td>
                   </tr>
                 )}
@@ -295,12 +309,108 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
         projectId={fullPo.projectId} poId={fullPo.id} lineItemId={positionLine} />}
       {budgetAll && <PositionBudgetsModal po={po} onClose={() => setBudgetAll(false)} onSaved={onChanged} />}
       {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} poId={po.poId} poNumber={po.poNumber} />}
+      {chargeLine && <LineChargeModal po={po} li={chargeLine} onClose={() => setChargeLine(null)}
+        onSaved={() => { setChargeLine(null); loadCharges(); onChanged() }} />}
+      <ConfirmDialog open={!!chargeDelete} onClose={() => setChargeDelete(null)} busy={busy} danger
+        title="Remove line charge?" confirmLabel="Remove charge"
+        onConfirm={() => run(() => api.del(`/api/purchase-orders/${po.poId}/line-charges/${chargeDelete.id}`), 'Charge removed',
+          `${po.poNumber} line ${chargeDelete.lineNumber}`).then((ok) => { if (ok) { setChargeDelete(null); loadCharges() } })}>
+        {chargeDelete && <>
+          <p>Remove the charge of <b>{plainAmount(chargeDelete.monthlyAmount)} {chargeDelete.currency}/mo</b> on line {chargeDelete.lineNumber},
+            {' '}{fmtDate(chargeDelete.from)} → {fmtDate(chargeDelete.to)}?</p>
+          <p className="text-xs">Reason: {chargeDelete.reason}</p>
+          <p className="text-xs">Invoices not issued yet stop billing it. Issued invoices never change.</p>
+        </>}
+      </ConfirmDialog>
     </div>
   )
 }
 
+/** Charges billed on one line without a candidate: amount per month, period and reason. */
+function LineCharges({ list, canDelete, onDelete }) {
+  if (!list.length) return null
+  return (
+    <ul className="mt-2 space-y-1">
+      {list.map((c) => (
+        <li key={c.id} className="flex items-start gap-2 rounded-lg bg-orange-50 px-2 py-1 text-xs text-orange-900 ring-1 ring-inset ring-orange-500/20 dark:bg-orange-500/10 dark:text-orange-200">
+          <Receipt className="mt-0.5 h-3 w-3 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p><b className="tabular-nums">{plainAmount(c.monthlyAmount)}/mo</b> · {fmtDate(c.from)} → {fmtDate(c.to)}
+              <span className="text-orange-700/80 dark:text-orange-300/80"> · {plainAmount(c.total)} {c.currency} in total</span></p>
+            <p className="break-words text-orange-800/90 dark:text-orange-200/90" title={`Added by ${c.createdBy || 'unknown'}`}>{c.reason}</p>
+          </div>
+          {canDelete && <IconButton icon={Trash2} label="Remove this charge" danger onClick={() => onDelete(c)} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * Bill a charge or adjustment on a line without a candidate. It is billed like a person on the line:
+ * the amount per month, pro-rated by day, for a whole month or for set dates. A reason is required.
+ */
+function LineChargeModal({ po, li, onClose, onSaved }) {
+  const toast = useToast()
+  const today = todayIso()
+  const [mode, setMode] = useState('month') // month | dates
+  const [month, setMonth] = useState(today.slice(0, 7))
+  const [from, setFrom] = useState(today)
+  const [to, setTo] = useState(today)
+  const [amount, setAmount] = useState(String(li.monthlyRate ?? ''))
+  const [reason, setReason] = useState('')
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const monthEnd = (ym) => { const [y, m] = ym.split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
+  const period = mode === 'month' ? (month ? { from: `${month}-01`, to: monthEnd(month) } : null) : { from, to }
+  const ready = period?.from && period?.to && period.to >= period.from && amount !== '' && Number(amount) !== 0 && reason.trim()
+  const save = async () => {
+    setSaving(true); setErrors({})
+    try {
+      await api.post(`/api/purchase-orders/${po.poId ?? po.id}/line-items/${li.lineItemId}/charges`,
+        { from: period.from, to: period.to, monthlyAmount: Number(amount), reason: reason.trim() })
+      toast.success('Charge added', `${po.poNumber} line ${li.lineNumber}: ${plainAmount(Number(amount))} ${po.currency}/mo`)
+      onSaved()
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not add the charge', errorText(e)) } finally { setSaving(false) }
+  }
+  const outside = period?.from && (period.from < po.startDate || period.to > po.endDate)
+  return (
+    <Modal open onClose={onClose} title={`Add charge · ${po.poNumber} line ${li.lineNumber}`}
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ready || saving} onClick={save}>Add charge</button></>}>
+      <div className="space-y-4 text-sm">
+        <p className="text-slate-600 dark:text-slate-400">{li.description} · line rate {plainAmount(li.monthlyRate)} {po.currency}/mo.
+          {' '}Billed like a person on this line, without a candidate: the amount per month, pro-rated by day.</p>
+        <div className="flex flex-wrap gap-4">
+          <label className="flex items-center gap-2"><input type="radio" checked={mode === 'month'} onChange={() => setMode('month')} />A whole month</label>
+          <label className="flex items-center gap-2"><input type="radio" checked={mode === 'dates'} onChange={() => setMode('dates')} />Specific dates</label>
+        </div>
+        {mode === 'month'
+          ? <Field label="Month" required><input type="month" className="input sm:w-56" value={month} onChange={(e) => setMonth(e.target.value)} /></Field>
+          : <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="From" required error={errors.from}><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+              <Field label="To" required error={errors.to}><input type="date" className="input" min={from} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+            </div>}
+        <Field label={`Amount per month (${po.currency})`} required error={errors.monthlyAmount}
+          hint="Defaults to the line rate. Use a negative amount for a credit.">
+          <input type="number" step="0.01" className="input sm:w-56" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </Field>
+        <Field label="Reason" required error={errors.reason} hint="Shown on the invoice and in the PO history.">
+          <textarea className="input min-h-[4.5rem]" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Client-approved extra hours for March, ref. CR-104" />
+        </Field>
+        {outside && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          This period is outside the PO dates ({fmtDate(po.startDate)} → {fmtDate(po.endDate)}). It is still billed on this PO.</p>}
+        <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400">
+          It shows on the monthly invoice and billing sheet of each month in the period as an adjustment (one month: one-off; longer: ongoing),
+          and counts in the line's usage. Issued invoices never change.
+        </p>
+      </div>
+    </Modal>
+  )
+}
+
 /** Per-person usage of one PO line: billed to date, still to come, and share of what the line has used. */
-function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
+function LineUsers({ li, po, canEdit, canAddPast, canRatePast, onChanged }) {
   const [editing, setEditing] = useState(null) // { kind: 'person' | 'vacancy', ... }
   const [addPast, setAddPast] = useState(false)
   return (
@@ -343,12 +453,13 @@ function LineUsers({ li, po, canEdit, canAddPast, onChanged }) {
                 </p>
                 <p className="whitespace-nowrap">{u.to ? fmtDate(u.to) : 'PO end'}</p>
                 <p className={Number(u.monthlyRate) !== Number(li.monthlyRate) ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-slate-400'}
-                  title={Number(u.monthlyRate) !== Number(li.monthlyRate) ? `Differs from the line rate (${plainAmount(li.monthlyRate)})` : undefined}>
-                  {plainAmount(u.monthlyRate)}/mo
+                  title={Number(u.monthlyRate) !== Number(li.monthlyRate) ? `Special unit price for this person (PO line price ${plainAmount(li.monthlyRate)})` : undefined}>
+                  {plainAmount(u.monthlyRate)}/mo{Number(u.monthlyRate) !== Number(li.monthlyRate) && ' · special price'}
                 </p>
-                {canEdit && u.active && (
+                {(u.active ? canEdit : canRatePast) && (
                   <button className="mt-0.5 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                    onClick={() => setEditing({ kind: 'person', id: u.assignmentId, name: u.fullName, rate: u.monthlyRate, from: u.from })}>Change rate</button>
+                    title={u.active ? undefined : 'Change the rate billed for the time they were on this line'}
+                    onClick={() => setEditing({ kind: 'person', id: u.assignmentId, name: u.fullName, rate: u.monthlyRate, from: u.from, to: u.to, past: !u.active })}>Change unit price</button>
                 )}
               </td>
               <td className="px-3 py-2 text-right font-semibold tabular-nums">{plainAmount(u.utilized)}</td>
@@ -439,12 +550,12 @@ function RateModal({ po, li, target, onClose, onSaved }) {
         {person && (
           <div className="space-y-2">
             <label className="flex items-start gap-2"><input type="radio" className="mt-0.5" checked={mode === 'whole'} onChange={() => setMode('whole')} />
-              <span><b>Correct the rate</b> for the whole current period (since {fmtDate(target.from)})</span></label>
+              <span><b>Correct the rate</b> for the whole {target.past ? <>period on this line ({fmtDate(target.from)} → {fmtDate(target.to)})</> : <>current period (since {fmtDate(target.from)})</>}</span></label>
             <label className="flex items-start gap-2"><input type="radio" className="mt-0.5" checked={mode === 'from'} onChange={() => setMode('from')} />
-              <span><b>New rate from a date</b>: old rate until the day before, new rate from then on</span></label>
+              <span><b>New rate from a date</b>: old rate until the day before, new rate from then on{target.past ? <> until they left the line ({fmtDate(target.to)})</> : null}</span></label>
             {mode === 'from' && (
               <Field label="New rate starts on" required error={errors.effectiveFrom}>
-                <input type="date" className="input sm:w-56" min={target.from} value={from} onChange={(e) => setFrom(e.target.value)} />
+                <input type="date" className="input sm:w-56" min={target.from} max={target.past ? target.to : undefined} value={from} onChange={(e) => setFrom(e.target.value)} />
               </Field>
             )}
           </div>

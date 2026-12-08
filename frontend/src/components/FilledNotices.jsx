@@ -77,7 +77,7 @@ const ACTION = {
   EMPLOYEE_UPDATED: 'Profile updated', EMPLOYEE_ONBOARDED: 'Onboarded', EMPLOYEE_TRANSFERRED: 'Moved to another PO',
   LWD_SET: 'Last working day set', LWD_CHANGED: 'Last working day changed', LWD_CLEARED: 'Last working day removed',
   START_DATE_CHANGED: 'Start date changed', REWARD_ADDED: 'Reward added', COST_SPLIT_ADDED: 'Cost split added',
-  COST_SPLIT_CANCELLED: 'Cost split cancelled', PO_HISTORY_ADDED: 'Past PO work added', REPLACEMENT_RECORDED: 'Replacement recorded',
+  COST_SPLIT_CANCELLED: 'Cost split cancelled', PO_LINE_CHARGE_ADDED: 'Line charge added', PO_LINE_CHARGE_DELETED: 'Line charge removed', PO_HISTORY_ADDED: 'Past PO work added', REPLACEMENT_RECORDED: 'Replacement recorded',
   VACANCY_LINKS_CHANGED: 'Replacing / filled by changed', CONTRACT_DATES_FILLED: 'Contract dates filled',
   PROJECT_CREATED: 'Project created', PROJECT_UPDATED: 'Project updated', PROJECT_MERGED: 'Projects merged', PROJECT_DELETED: 'Project deleted',
   VACANCY_CREATED: 'Position opened', VACANCY_FILLED_WITHOUT_PO: 'Position filled without a PO', VACANCY_TEAM_CHANGED: 'Team changed',

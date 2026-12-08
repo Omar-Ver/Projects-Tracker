@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle } from 'lucide-react'
+import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle, FolderKanban, ClipboardList, UserRound } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { fmtDate, fmtDateTime, money, monthName, plainAmount } from '../format'
@@ -26,13 +28,16 @@ function Generator({ onIssued }) {
   const { can } = useAuth()
   const toast = useToast()
   const [period, setPeriod] = useState('')
-  const [projectId, setProjectId] = useState('')
-  const [poNumber, setPoNumber] = useState('')
+  // filters: several of each can be ticked; none = all
+  const [projectIds, setProjectIds] = useState([])
+  const [poNumbers, setPoNumbers] = useState([])
+  const [spocs, setSpocs] = useState([])
   const [projects, setProjects] = useState([])
   const [pos, setPos] = useState([])
   const [preview, setPreview] = useState(null)
   const [loading, setLoading] = useState(false)
   const [issuing, setIssuing] = useState(false)
+  const [askIssue, setAskIssue] = useState(false)   // amounts left out: confirm before issuing
 
   useEffect(() => { if (date && !period) setPeriod(date.systemDate.slice(0, 7)) }, [date]) // eslint-disable-line
   useEffect(() => {
@@ -40,7 +45,8 @@ function Generator({ onIssued }) {
   }, [version])
 
   const [year, month] = period ? period.split('-').map(Number) : [null, null]
-  const params = { year, month, projectId, poNumber }
+  const params = { year, month, projectIds, poNumbers, spocs }
+  const filterKey = JSON.stringify([projectIds, poNumbers, spocs])
 
   useEffect(() => {
     if (!period) return
@@ -49,7 +55,7 @@ function Generator({ onIssued }) {
       .then(setPreview)
       .catch((e) => toast.error('Could not generate invoice', e.message))
       .finally(() => setLoading(false))
-  }, [period, projectId, poNumber, version]) // eslint-disable-line
+  }, [period, filterKey, version]) // eslint-disable-line
 
   // POs with billable time this month that aren't (fully) invoiced yet: a banner whose Review button opens the list
   const [billing, setBilling] = useState(null)
@@ -63,17 +69,26 @@ function Generator({ onIssued }) {
     return () => { cancel = true }
   }, [period, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const gaps = billing ? billing.notInvoiced + billing.partly : 0
-  const pickPo = (po) => { setProjectId(''); setPoNumber(po); setGapsOpen(false); toast.info('Draft ready', `${po} for ${monthName(month)} ${year}: check it, then press Issue.`) }
-  const pickProject = (id, name) => { setProjectId(String(id)); setPoNumber(''); setGapsOpen(false); toast.info('Draft ready', `${name} for ${monthName(month)} ${year}: check it, then press Issue.`) }
+  const pickPo = (po) => { setProjectIds([]); setSpocs([]); setPoNumbers([po]); setGapsOpen(false); toast.info('Draft ready', `${po} for ${monthName(month)} ${year}: check it, then press Issue.`) }
+  const pickProject = (id, name) => { setProjectIds([id]); setPoNumbers([]); setSpocs([]); setGapsOpen(false); toast.info('Draft ready', `${name} for ${monthName(month)} ${year}: check it, then press Issue.`) }
 
-  const visiblePos = projectId ? pos.filter((p) => String(p.projectId) === String(projectId)) : pos
+  // POs follow the chosen projects; a PO no longer in the list is dropped from the choice
+  const visiblePos = projectIds.length ? pos.filter((p) => projectIds.some((id) => String(id) === String(p.projectId))) : pos
+  useEffect(() => {
+    if (!poNumbers.length) return
+    const kept = poNumbers.filter((n) => visiblePos.some((p) => p.poNumber === n))
+    if (kept.length !== poNumbers.length) setPoNumbers(kept)
+  }, [JSON.stringify(projectIds), pos]) // eslint-disable-line react-hooks/exhaustive-deps
+  // SPOCs named on POs or on projects (a PO without its own SPOC answers to its project's)
+  const spocOptions = [...new Map([...pos, ...projects].map((x) => (x.spocName || '').trim()).filter(Boolean)
+    .map((s) => [s.toLowerCase(), s])).values()].sort((a, b) => a.localeCompare(b)).map((s) => ({ value: s, label: s }))
 
   const exportAs = (format) => api.download('/api/invoices/preview/export' + qs({ ...params, format })).catch((e) => toast.error('Export failed', e.message))
 
   const issue = async () => {
     setIssuing(true)
     try {
-      const inv = await api.post('/api/invoices', { year, month, projectId: projectId ? Number(projectId) : null, poNumber: poNumber || null })
+      const inv = await api.post('/api/invoices', { year, month, projectIds: projectIds.map(Number), poNumbers, spocs })
       toast.success('Invoice issued', `${inv.summary.invoiceNumber} · ${money(inv.summary.totalAmount, inv.summary.currency)}`)
       onIssued(inv)
     } catch (e) { toast.error('Could not issue invoice', e.message) } finally { setIssuing(false) }
@@ -81,31 +96,31 @@ function Generator({ onIssued }) {
 
   return (
     <>
-      <div className="card mb-6 grid grid-cols-1 gap-3 p-4 print:hidden sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
+      <div className="card mb-6 grid grid-cols-1 gap-3 p-4 print:hidden sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label className="label">Billing month</label>
           <input type="month" className="input" value={period} onChange={(e) => setPeriod(e.target.value)} />
         </div>
         <div>
-          <label className="label">Project (optional)</label>
-          <select className="input" value={projectId} onChange={(e) => { setProjectId(e.target.value); setPoNumber('') }}>
-            <option value="">All projects</option>
-            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          <label className="label">Projects</label>
+          <MultiSelect icon={FolderKanban} ariaLabel="Projects" allLabel="All projects" noun="projects" value={projectIds} onChange={setProjectIds}
+            options={projects.map((p) => ({ value: p.id, label: p.name }))} />
         </div>
         <div>
-          <label className="label">PO number (optional)</label>
-          <select className="input" value={poNumber} onChange={(e) => setPoNumber(e.target.value)}>
-            <option value="">All POs</option>
-            {visiblePos.map((p) => <option key={p.id} value={p.poNumber}>{p.poNumber}</option>)}
-          </select>
+          <label className="label">PO numbers</label>
+          <MultiSelect icon={ClipboardList} ariaLabel="PO numbers" allLabel="All POs" noun="POs" value={poNumbers} onChange={setPoNumbers}
+            options={visiblePos.map((p) => ({ value: p.poNumber, label: p.poNumber, hint: projectIds.length === 1 ? undefined : p.projectName }))} />
         </div>
-        <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3 2xl:col-span-1">
+        <div>
+          <label className="label">SPOC</label>
+          <MultiSelect icon={UserRound} ariaLabel="SPOC" allLabel="All SPOCs" noun="SPOCs" value={spocs} onChange={setSpocs} options={spocOptions} />
+        </div>
+        <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-4">
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('sheet')} title={SHEET_TIP}><Sheet className="h-4 w-4" />Billing sheet</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('pdf')} title="Download a print-ready PDF (A4 landscape)"><Printer className="h-4 w-4" />PDF</button>
-          {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={issue} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
+          {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={() => (preview?.actions?.length ? setAskIssue(true) : issue())} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
         </div>
       </div>
       {gaps > 0 && (
@@ -115,9 +130,42 @@ function Generator({ onIssued }) {
           <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setGapsOpen(true)}>Review</button>
         </div>
       )}
+      {preview?.actions?.length > 0 && <ActionsNeeded actions={preview.actions} />}
+      <ConfirmDialog open={askIssue} onClose={() => setAskIssue(false)} busy={issuing} title="Issue without these amounts?" confirmLabel="Issue anyway"
+        onConfirm={async () => { await issue(); setAskIssue(false) }}>
+        <p>{preview?.actions?.length} amount{preview?.actions?.length === 1 ? '' : 's'} above a PO line item's price {preview?.actions?.length === 1 ? 'is' : 'are'} <b>not on this invoice</b>
+          {' '}({money(missingTotal(preview?.actions), preview?.currency)} in total). Split {preview?.actions?.length === 1 ? 'it' : 'them'} onto another PO line from the candidate's profile first, or issue without {preview?.actions?.length === 1 ? 'it' : 'them'}.</p>
+      </ConfirmDialog>
       {gapsOpen && billing && <UninvoicedModal state={billing} canIssue={can.invoices} onPickPo={pickPo} onPickProject={pickProject} onClose={() => setGapsOpen(false)} />}
       {loading && !preview ? <div className="flex justify-center p-16"><Spinner /></div> : preview && <InvoiceDocument p={preview} title="Invoice (draft)" />}
     </>
+  )
+}
+
+/** Total left out of the invoice. */
+const missingTotal = (actions) => (actions || []).reduce((s, a) => s + Number(a.missingAmount), 0)
+
+/**
+ * People billed above their PO line item's price with no split for the rest: the line bills only its own price, so the
+ * rest is not on the invoice until it is split onto another PO line from their profile.
+ */
+function ActionsNeeded({ actions }) {
+  return (
+    <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 print:hidden dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+      <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="h-4 w-4 shrink-0" />Action needed: {money(missingTotal(actions), actions[0].currency)} is not on this invoice</p>
+      <p className="mt-1 text-xs">A PO line item never bills more than its own unit price. These people have a special unit price above it and no cost split
+        {' '}for the rest, so that part is left out. Split it onto another PO line from their profile, then generate the invoice again.</p>
+      <ul className="mt-2 space-y-1">
+        {actions.map((a, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg bg-white/70 px-2.5 py-1.5 dark:bg-slate-900/40">
+            <Link to={`/employees/${a.employeePk}`} className="font-semibold text-indigo-700 hover:underline dark:text-indigo-300">{a.employeeName}</Link>
+            <span className="font-mono text-xs">{a.employeeId}</span>
+            <span className="text-xs">{a.poNumber} line {a.lineNumber} · special {plainAmount(a.unitPrice)} vs line {plainAmount(a.linePrice)} · {fmtDate(a.periodFrom)} → {fmtDate(a.periodTo)}</span>
+            <b className="ml-auto tabular-nums">{money(a.missingAmount, a.currency)} not billed</b>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -280,6 +328,15 @@ function Issued({ viewing, setViewing }) {
 }
 
 /** Printable invoice document (the browser's "Save as PDF" produces the PDF). */
+/** What the invoice covers: the one project / PO chosen, else the projects and POs its lines are on. */
+function scopeLabel(p) {
+  const few = (xs) => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 2).join(', ')} +${xs.length - 2} more`)
+  const projects = p.projectName ? [p.projectName] : [...new Set(p.lines.map((l) => l.projectName).filter(Boolean))].sort()
+  const pos = p.poNumber ? [p.poNumber] : [...new Set(p.lines.map((l) => l.poNumber).filter(Boolean))].sort()
+  if (!projects.length && !pos.length) return 'All projects'
+  return [few(projects), pos.length && few(pos)].filter(Boolean).join(' · ')
+}
+
 function InvoiceDocument({ p, title, issuedAt }) {
   const { settings } = useSettings()
   // one currency: show it once in the headers and plain numbers in the cells
@@ -303,7 +360,7 @@ function InvoiceDocument({ p, title, issuedAt }) {
           {issuedAt && <p className="text-sm text-slate-500">Issued {fmtDateTime(issuedAt)}</p>}
         </div>
         <div className="text-left sm:text-right">
-          <p className="text-sm text-slate-500">{p.projectName || 'All projects'}{p.poNumber ? ` · ${p.poNumber}` : ''}</p>
+          <p className="text-sm text-slate-500">{scopeLabel(p)}</p>
           <p className="text-xs uppercase tracking-wide text-slate-500">Amount due</p>
           <p className="break-words text-2xl font-bold tabular-nums sm:text-3xl">{money(p.total, p.currency)}</p>
         </div>
@@ -331,6 +388,7 @@ function InvoiceDocument({ p, title, issuedAt }) {
                     <td className="block min-w-0 sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
                       <p className="break-words font-medium">{l.employeeName}</p>
                       <p className="font-mono text-xs text-slate-500">{l.employeeId}</p>
+                      {l.kind === 'CHARGE' && <span className="mr-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">NO CANDIDATE</span>}
                       {l.adjustment === 'ONE_OFF' && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-800 dark:bg-orange-500/20 dark:text-orange-300">ONE-OFF ADJUSTMENT</span>}
                       {l.adjustment === 'ONGOING' && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:bg-violet-500/20 dark:text-violet-300">ONGOING ADJUSTMENT</span>}
                       {l.note && <p className={`text-xs [overflow-wrap:anywhere] ${l.kind === 'REWARD' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{l.note}</p>}

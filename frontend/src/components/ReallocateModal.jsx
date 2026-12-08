@@ -33,12 +33,14 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
   const [salaryMode, setSalaryMode] = useState('')
   const [newSalary, setNewSalary] = useState('')
   const [reason, setReason] = useState('')
+  // job title after the move: keep the current one, or take the new position's (asked when they differ)
+  const [titleMode, setTitleMode] = useState('')
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!open) return
-    setOptions(null); setErrors({}); setSlot(''); setPo(''); setReason(''); setBackfill(false); setSalaryMode(''); setNewSalary(''); setPerson(null); setBudgetFrom('')
+    setOptions(null); setErrors({}); setSlot(''); setPo(''); setReason(''); setBackfill(false); setSalaryMode(''); setNewSalary(''); setPerson(null); setBudgetFrom(''); setTitleMode('')
     setProjectMode(current ? 'same' : 'different')
     setProject(current?.projectName || '')
     setEffectiveDate(date?.systemDate || '')
@@ -83,6 +85,13 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
     else { setBudget(ownBudget); setBudgetFrom('') }
   }, [slot, po, ownBudget]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the title question: only when the new position's title differs from the person's current one
+  const currentTitle = person?.role ?? emp?.role ?? ''
+  const positionTitle = (target?.title || target?.description || '').trim()
+  const titleAsked = !!target && !!positionTitle && positionTitle.toLowerCase() !== currentTitle.trim().toLowerCase()
+  useEffect(() => { setTitleMode('') }, [slot])
+  const titleOk = !titleAsked || titleMode !== ''
+
   const currentSalary = person?.monthlySalary
   const salaryAsked = can.see.salary
   const salaryOk = !salaryAsked || salaryMode === 'keep' || (salaryMode === 'change' && newSalary !== '' && Number(newSalary) >= 0)
@@ -99,6 +108,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
         positionBudget: budget === '' ? null : Number(budget),
         reason: reason || null,
         newSalary: salaryAsked && salaryMode === 'change' ? Number(newSalary) : null,
+        newRole: titleAsked && titleMode === 'position' ? positionTitle : null,
       })
       toast.success(current ? 'Re-allocated' : 'Assigned to PO',
         `${emp.fullName} → ${target.poNumber} line ${target.lineNumber} from ${fmtDate(effectiveDate)}.`)
@@ -109,7 +119,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
     } finally { setSaving(false) }
   }
 
-  const ready = target && effectiveDate && salaryOk
+  const ready = target && effectiveDate && salaryOk && titleOk
   const crossProject = current && chosenProject && chosenProject !== current.projectName
 
   return (
@@ -192,6 +202,19 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
             </div>
           </Step>
 
+          {titleAsked && (
+            <div>
+              <p className="mb-2 text-sm font-semibold">Job title after the move <span className="text-rose-600">*</span></p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Choice active={titleMode === 'keep'} onClick={() => setTitleMode('keep')}
+                  title="Keep the current title" sub={currentTitle || 'No title on file'} />
+                <Choice active={titleMode === 'position'} onClick={() => setTitleMode('position')}
+                  title={target.type === 'VACANCY' ? "Use the vacancy's title" : "Use the line item's title"} sub={positionTitle} />
+              </div>
+              {!titleMode && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Choose whether the title stays the same or follows the new position.</p>}
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             {can.see.budget && (
             <Field label="Position budget on the new PO" error={errors.positionBudget}
@@ -239,6 +262,9 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
                 <li><b>{target.poNumber}</b> is billed from <b>{fmtDate(effectiveDate)}</b> at {money(target.monthlyRate, target.currency)}/mo.</li>
                 {current && <li>The month of the change shows both POs, each pro-rated by its days.</li>}
                 {target.type === 'VACANCY' && <li>Fills open vacancy #{target.vacancyId}.</li>}
+                <li>{titleAsked && titleMode === 'position'
+                  ? <>Title changes{currentTitle && <> from <b>{currentTitle}</b></>} to <b>{positionTitle}</b>.</>
+                  : <>Title stays <b>{currentTitle || 'as it is'}</b>.</>}</li>
                 {salaryAsked && <li>{salaryMode === 'change'
                   ? <>Salary changes{currentSalary != null && <> from <b>{money(currentSalary, target.currency)}</b></>} to <b>{money(newSalary, target.currency)}</b>.</>
                   : 'Salary stays the same.'}</li>}

@@ -130,6 +130,8 @@ export function AuthProvider({ children }) {
       vacancyLinks: has('ADMIN') || has('VACANCY_LINKS'),
       // billing a candidate's unit price across several PO lines (granted in Administration)
       costSplit: has('ADMIN') || has('COST_SPLIT'),
+      // rates of people who resigned / left a line, and charges on a PO line without a candidate (granted in Administration)
+      ratePast: has('ADMIN') || has('RATE_PAST'), lineCharges: has('ADMIN') || has('LINE_CHARGES'),
       // teams on people and positions, a project's SPOC, onboarding before the PO arrives (granted in Administration)
       teams: has('ADMIN') || has('TEAMS'), projectSpoc: has('ADMIN') || has('PROJECT_SPOC'), hireWithoutPo: has('ADMIN') || has('HIRE_WITHOUT_PO'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields

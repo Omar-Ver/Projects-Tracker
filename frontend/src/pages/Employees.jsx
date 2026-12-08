@@ -13,6 +13,8 @@ import { BulkBar } from '../components/BulkActions'
 import { ExcelExportButton } from '../components/ExcelExport'
 import { CancelVacancyModal, HoldVacancyModal, VacancyLinksModal } from '../components/VacancyEdit'
 import { TeamFilter, TeamInput, teamMatches, useTeams } from '../components/Teams'
+import { HrCode } from '../components/FieldUpdates'
+import { SpecialPriceTag } from '../components/UnitPrice'
 
 export default function Employees() {
   const { can } = useAuth()
@@ -157,8 +159,8 @@ function EmployeeTable() {
               <td className="px-3 py-3">{box(e)}</td>
               <td className="px-4 py-3 text-sm">
                 <p className="break-words font-semibold leading-snug">{e.fullName}</p>
-                <p className="mt-0.5 break-words text-xs text-slate-500">
-                  <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</span> · {e.role}{e.team ? ` · ${e.team}` : ''}
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500">
+                  <HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span>{e.role}{e.team ? ` · ${e.team}` : ''}</span>
                 </p>
               </td>
               <td className="hidden px-4 py-3 text-sm xl:table-cell">
@@ -171,7 +173,7 @@ function EmployeeTable() {
                 {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p></> : <span className="text-slate-400">No PO</span>}
               </td>
               <td className="px-4 py-3 text-right text-sm tabular-nums">
-                <p>{e.billingRate ? money(e.billingRate, e.currency) : '—'}</p>
+                <p>{e.billingRate ? money(e.billingRate, e.currency) : '—'}</p><SpecialPriceTag price={e.billingRate} linePrice={e.linePrice} currency={e.currency} />
                 <p className="text-xs text-slate-500">{!can.see.budget ? '' : e.positionBudget != null ? money(e.positionBudget, e.currency) : '—'}</p>
               </td>
               <td className="px-4 py-3 text-sm">
@@ -204,14 +206,14 @@ function EmployeeTable() {
               <div className="pt-0.5">{box(e)}</div>
               <div className="min-w-0 flex-1">
                 <p className="break-words font-semibold">{e.fullName}</p>
-                <p className="break-words text-xs text-slate-500"><span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{e.employeeId}</span> · {e.role}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500"><HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span>{e.role}</span></p>
               </div>
               <StatusBadge status={e.status} />
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
               <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : 'No PO'}</dd></div>
               <div><dt className="text-slate-400">Project</dt><dd className="break-words">{e.projectName || '—'}</dd></div>
-              <div><dt className="text-slate-400">Unit price</dt><dd className="tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'}</dd></div>
+              <div><dt className="text-slate-400">Unit price</dt><dd className="tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'} <SpecialPriceTag price={e.billingRate} linePrice={e.linePrice} currency={e.currency} /></dd></div>
               <div><dt className="text-slate-400">{e.lastWorkingDay ? 'LWD' : 'Hired'}</dt><dd>{fmtDate(e.lastWorkingDay || e.hireDate)}</dd></div>
             </dl>
             {can.emp.move && e.status !== 'RESIGNED' && (

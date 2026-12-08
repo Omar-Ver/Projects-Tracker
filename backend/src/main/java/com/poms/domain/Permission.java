@@ -27,6 +27,8 @@ public enum Permission {
     HIRE_WITHOUT_PO(Kind.CHANGE, "Onboard without a PO", "Onboard a candidate into a vacant position that has no PO yet; they go on the PO line when it is assigned to the position"),
     TEAMS(Kind.CHANGE, "Teams", "Set or change the team of employees and vacant positions"),
     PROJECT_SPOC(Kind.CHANGE, "Project SPOC", "Set or change the SPOC of a project, also before it has a PO"),
+    RATE_PAST(Kind.CHANGE, "Rates of past allocations", "Change the monthly rate on a PO line for people who resigned, were moved or whose allocation ended (for the whole allocation or from a date)"),
+    LINE_CHARGES(Kind.CHANGE, "PO line charges", "Add charges or adjustments on a PO line without a candidate (with a reason), billed like a person on that line for a month or set dates"),
     INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
     DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
     AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),

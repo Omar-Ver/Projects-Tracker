@@ -21,7 +21,7 @@ public class AppRole {
     @Column(length = 300)
     private String description;
     /** Comma-separated {@link Permission} names. */
-    @Column(nullable = false, length = 1000)
+    @Column(nullable = false, length = 2000)
     private String permissions = "";
     @Enumerated(EnumType.STRING) @Column(length = 20)
     private UserRole preset;

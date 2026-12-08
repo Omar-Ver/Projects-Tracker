@@ -24,7 +24,7 @@ public class AppUser {
     private Instant createdAt = Instant.now();
     private Instant lastLoginAt;
     /** Comma-separated {@link Permission} names. */
-    @Column(nullable = false, length = 500)
+    @Column(nullable = false, length = 2000)
     private String permissions = "";
     /** The role this user has; null = permissions picked by hand ("Custom"). Its permissions are copied to the user. */
     @ManyToOne(fetch = FetchType.EAGER)

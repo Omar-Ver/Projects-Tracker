@@ -125,7 +125,7 @@ class CostSplitIntegrationTest {
         assertThat(mayB).hasSize(1);
         assertThat(mayB.get(0).get("amount").decimalValue()).isEqualByComparingTo("4000");
         assertThat(mayB.get(0).get("note").asText()).contains("Cost split").contains("40%");
-        // "Net Monthly Pay" is the line item's unit price; the amount is what the row bills; a period split is an ongoing adjustment
+        // "Net Monthly Pay" is always the row's own PO line item price; the amount is what the row bills; a period split is an ongoing adjustment
         assertThat(mayB.get(0).get("monthlyRate").decimalValue()).isEqualByComparingTo("8000");
         assertThat(mayB.get(0).get("adjustment").asText()).isEqualTo("ONGOING");
         assertThat(mayA.get(0).get("adjustment").asText()).isEqualTo("ONGOING");

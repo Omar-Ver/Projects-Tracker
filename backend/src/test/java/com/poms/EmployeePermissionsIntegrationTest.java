@@ -80,6 +80,45 @@ class EmployeePermissionsIntegrationTest {
     }
 
     @Test
+    void profileFieldsShowWhenTheyWereLastChanged() throws Exception {
+        MockMvc admin = as("qa-perm-admin");
+        LocalDate t = clock.today();
+        long projectId = call(admin, get("/api/projects"), null, 200).get(0).get("id").asLong();
+        JsonNode po = call(admin, post("/api/purchase-orders"), Map.of("poNumber", "PO-FIELD-UPD", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(11).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 2),
+                        Map.of("lineNumber", "20", "description", "QA Lead", "monthlyRate", 35000, "headcount", 2))), 201);
+        Map<String, Object> p = person("Field Dates", "lineItemId", po.get("lineItems").get(0).get("id").asLong());
+        long pk = call(admin, post("/api/employees"), p, 201).get("id").asLong();
+
+        // just added: nothing has been changed yet
+        assertThat(call(admin, get("/api/employees/" + pk + "/field-updates"), null, 200).size()).isZero();
+
+        // only the role changes; fields sent again with the same value don't count
+        Map<String, Object> edit = new HashMap<>(Map.of("fullName", p.get("fullName"), "email", p.get("email"), "phone", p.get("phone"),
+                "role", "Senior Dev", "hireDate", p.get("hireDate")));
+        call(admin, put("/api/employees/" + pk), edit, 200);
+        Map<String, JsonNode> updates = new HashMap<>();
+        call(admin, get("/api/employees/" + pk + "/field-updates"), null, 200).forEach(u -> updates.put(u.get("field").asText(), u));
+        assertThat(updates).containsKey("role").doesNotContainKeys("fullName", "email", "phone", "hireDate");
+        assertThat(updates.get("role").get("by").asText()).isEqualTo("qa-perm-admin");
+        assertThat(updates.get("role").get("at").asText()).isNotBlank();
+
+        // re-allocated to another line item, taking that line's title (asked in the re-allocation)
+        long line20 = po.get("lineItems").get(1).get("id").asLong();
+        JsonNode moved = call(admin, post("/api/employees/" + pk + "/transfer"), Map.of("lineItemId", line20,
+                "effectiveDate", t.plusDays(1).toString(), "newRole", "QA Lead"), 200);
+        assertThat(moved.get("role").asText()).isEqualTo("QA Lead");
+        assertThat(call(admin, get("/api/audit?limit=5"), null, 200).toString()).contains("title Senior Dev → QA Lead");
+
+        // changes made elsewhere count too: setting a last working day
+        call(admin, put("/api/employees/" + pk + "/last-working-day"), Map.of("lastWorkingDay", t.plusDays(30).toString(), "requireReplacement", false), 200);
+        List<String> fields = new ArrayList<>();
+        call(admin, get("/api/employees/" + pk + "/field-updates"), null, 200).forEach(u -> fields.add(u.get("field").asText()));
+        assertThat(fields).contains("lastWorkingDay", "role");
+    }
+
+    @Test
     void eachEmployeePermissionStandsAlone() throws Exception {
         MockMvc admin = as("qa-perm-admin"), filler = as("qa-perm-filler"), adder = as("qa-perm-adder"), editor = as("qa-perm-editor");
         LocalDate t = clock.today();

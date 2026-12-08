@@ -19,6 +19,9 @@ public interface CostSplitRepository extends JpaRepository<CostSplit, Long> {
     @Query("select s from CostSplit s where s.status = 'ACTIVE'")
     List<CostSplit> findAllActiveWithShares();
 
+    @EntityGraph(attributePaths = {"shares", "shares.lineItem"})
+    List<CostSplit> findByAssignmentIdAndStatus(Long assignmentId, String status);
+
     @Query("select count(sh) from CostSplitShare sh where sh.lineItem.id = :lineId")
     long countSharesOnLine(@org.springframework.data.repository.query.Param("lineId") Long lineId);
 

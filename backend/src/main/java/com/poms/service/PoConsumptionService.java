@@ -43,11 +43,13 @@ public class PoConsumptionService {
     private final InvoiceRepository invoices;
     private final ClockService clock;
     private final CostSplitService costSplits;
+    private final LineChargeService lineCharges;
 
     public PoConsumptionService(PurchaseOrderRepository orders, PoAssignmentRepository assignments, VacantPositionRepository vacancies,
                                 EmployeeRewardRepository rewards, InvoiceRepository invoices, ClockService clock,
-                                CostSplitService costSplits) {
+                                CostSplitService costSplits, LineChargeService lineCharges) {
         this.costSplits = costSplits;
+        this.lineCharges = lineCharges;
         this.orders = orders; this.assignments = assignments; this.vacancies = vacancies; this.rewards = rewards;
         this.invoices = invoices; this.clock = clock;
     }
@@ -142,6 +144,23 @@ public class PoConsumptionService {
             BigDecimal[] l = perLine.computeIfAbsent(r.getLineItem().getId(), k -> zeros());
             if (y.isAfter(YearMonth.from(today))) { row[1] = row[1].add(r.getAmount()); l[1] = l[1].add(r.getAmount()); }
             else { row[0] = row[0].add(r.getAmount()); l[0] = l[0].add(r.getAmount()); }
+        }
+        // charges on its lines without a candidate: like a person on the line (consumed up to today, planned after)
+        for (PoLineCharge c : lineCharges.onPo(poId)) {
+            BigDecimal[] l = perLine.computeIfAbsent(c.getLineItem().getId(), k -> zeros());
+            for (YearMonth y = YearMonth.from(c.getStartDate()); !y.isAfter(YearMonth.from(c.getEndDate())); y = y.plusMonths(1)) {
+                BigDecimal[] row = m.get(y);
+                if (row == null) continue;
+                LocalDate ms = ProRata.max(y.atDay(1), c.getStartDate()), me = ProRata.minOpen(y.atEndOfMonth(), c.getEndDate());
+                if (!ms.isAfter(today)) {
+                    BigDecimal u = ProRata.amountBetween(c.getMonthlyAmount(), ms, ProRata.minOpen(me, today));
+                    row[0] = row[0].add(u); l[0] = l[0].add(u);
+                }
+                if (me.isAfter(today)) {
+                    BigDecimal p = ProRata.amountBetween(c.getMonthlyAmount(), ProRata.max(ms, today.plusDays(1)), me);
+                    row[1] = row[1].add(p); l[1] = l[1].add(p);
+                }
+            }
         }
         // issued invoices: the lines billed to this PO, by billing month
         boolean seesInvoices = Access.can(Permission.SEE_INVOICES);

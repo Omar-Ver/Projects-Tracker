@@ -143,6 +143,13 @@ class RewardsAndSpocIntegrationTest {
             }
             assertThat(rewardRow).isNotNull();
             assertThat(rewardRow.getCell(5).getStringCellValue()).isEqualTo(line.get("lineDescription").asText());
+            // net monthly pay = the line item's own price; the reward is only the amount for the period
+            double linePrice = 0;
+            for (JsonNode l : after.get("lines"))
+                if (!"REWARD".equals(l.get("kind").asText()) && l.get("lineNumber").asText().equals(line.get("lineNumber").asText())) linePrice = l.get("monthlyRate").asDouble();
+            if (linePrice > 0) assertThat(rewardRow.getCell(8).getNumericCellValue()).isEqualTo(linePrice);
+            assertThat(rewardRow.getCell(8).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.NUMERIC);
+            assertThat(rewardRow.getCell(9).getNumericCellValue()).isEqualTo(5000);
             var fill = ((org.apache.poi.xssf.usermodel.XSSFCellStyle) rewardRow.getCell(2).getCellStyle()).getFillForegroundXSSFColor();
             assertThat(fill.getRGB()).containsExactly(0xFF, 0xF2, 0x99);
             assertThat(keyed).isTrue();

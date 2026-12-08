@@ -14,7 +14,8 @@ public final class DtoMapper {
         PoLineItem li = a.getLineItem();
         PurchaseOrder po = li.getPurchaseOrder();
         return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
-                li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency());
+                li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency(),
+                po.getId(), li.getMonthlyRate());
     }
 
     public static VacancyDto vacancy(VacantPosition v, java.time.LocalDate today) {
@@ -70,7 +71,8 @@ public final class DtoMapper {
                 e.getHireDate(), e.getLastWorkingDay(), e.displayStatus(today),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
-                e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId());
+                e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId(),
+                li == null ? null : li.getMonthlyRate());
     }
 
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today,

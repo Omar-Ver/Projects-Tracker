@@ -16,7 +16,9 @@ export function setUnauthorizedHandler(fn) { onUnauthorized = fn }
 export function qs(params = {}) {
   const sp = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && String(v).trim() !== '') sp.append(k, v)
+    // a list goes as the same name repeated (k=a&k=b), so values may contain commas
+    if (Array.isArray(v)) v.filter((x) => x !== undefined && x !== null && String(x).trim() !== '').forEach((x) => sp.append(k, x))
+    else if (v !== undefined && v !== null && String(v).trim() !== '') sp.append(k, v)
   })
   const s = sp.toString()
   return s ? `?${s}` : ''

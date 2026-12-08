@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
+import java.util.*;
 
 /** Monthly pro-rata invoices. */
 public final class InvoiceDtos {
@@ -25,7 +25,39 @@ public final class InvoiceDtos {
     public record InvoiceRequest(@NotNull @Min(2000) @Max(2100) Integer year,
                                  @NotNull @Min(1) @Max(12) Integer month,
                                  Long projectId,
-                                 String poNumber) {}
+                                 String poNumber,
+                                 /* several at once (any of them); used together with projectId / poNumber when both are given */
+                                 List<Long> projectIds,
+                                 List<String> poNumbers,
+                                 /* the SPOC of the PO (or of the project when the PO has none) */
+                                 List<String> spocs) {
+
+        /** Every project asked for (projectId and projectIds together); empty = all. */
+        public Set<Long> projectSet() {
+            Set<Long> s = new HashSet<>();
+            if (projectId != null) s.add(projectId);
+            if (projectIds != null) projectIds.stream().filter(Objects::nonNull).forEach(s::add);
+            return s;
+        }
+
+        /** Every PO asked for, upper case; empty = all. */
+        public Set<String> poSet() { return upper(poNumber == null ? poNumbers : concat(poNumbers, poNumber)); }
+
+        /** Every SPOC asked for, upper case; empty = all. */
+        public Set<String> spocSet() { return upper(spocs); }
+
+        private static List<String> concat(List<String> list, String one) {
+            List<String> out = new ArrayList<>(list == null ? List.of() : list);
+            out.add(one);
+            return out;
+        }
+
+        private static Set<String> upper(List<String> list) {
+            Set<String> s = new HashSet<>();
+            if (list != null) list.stream().filter(x -> x != null && !x.isBlank()).forEach(x -> s.add(x.trim().toUpperCase(Locale.ROOT)));
+            return s;
+        }
+    }
 
     /**
      * One billable row = one employee on one PO line item for the overlap of their
@@ -65,7 +97,26 @@ public final class InvoiceDtos {
 
     public record InvoicePreview(int year, int month, LocalDate periodStart, LocalDate periodEnd, int totalDays,
                                  Long projectId, String projectName, String poNumber, String currency,
-                                 List<InvoiceLineDto> lines, List<PoSubtotal> subtotals, BigDecimal total) {}
+                                 List<InvoiceLineDto> lines, List<PoSubtotal> subtotals, BigDecimal total,
+                                 /* amounts left out: people billed above their line item's price with no split for the rest */
+                                 List<ActionNeeded> actions) {
+        public InvoicePreview(int year, int month, LocalDate periodStart, LocalDate periodEnd, int totalDays, Long projectId,
+                              String projectName, String poNumber, String currency, List<InvoiceLineDto> lines,
+                              List<PoSubtotal> subtotals, BigDecimal total) {
+            this(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, List.of());
+        }
+        public InvoicePreview withActions(List<ActionNeeded> a) {
+            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, a);
+        }
+    }
+
+    /**
+     * Someone whose price is above their PO line item's: the line bills only its own price, the rest (missingAmount for
+     * this period) is not on the invoice until it is split onto another PO line from their profile.
+     */
+    public record ActionNeeded(Long employeePk, String employeeId, String employeeName, String poNumber, String lineNumber,
+                               BigDecimal unitPrice, BigDecimal linePrice, BigDecimal missingAmount, String currency,
+                               LocalDate periodFrom, LocalDate periodTo) {}
 
     public record InvoiceSummary(Long id, String invoiceNumber, int year, int month, String projectName,
                                  String poNumber, BigDecimal totalAmount, String currency, int lineCount,

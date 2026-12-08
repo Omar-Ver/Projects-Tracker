@@ -38,7 +38,9 @@ public final class EmployeeDtos {
             Long replacesEmployeeId,
             /* when the person being replaced has no last working day yet */
             LocalDate replacedLastWorkingDay,
-            Boolean additionalHeadcount) {}
+            Boolean additionalHeadcount,
+            /* optional special unit price for this person (default: the vacancy's or the PO line's); needs "POs & Vacancies" */
+            @PositiveOrZero BigDecimal unitPrice) {}
 
     /** HR-sheet details shared by onboarding and editing (all optional). */
     public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
@@ -104,7 +106,9 @@ public final class EmployeeDtos {
                                   @PositiveOrZero BigDecimal positionBudget,
                                   @Size(max = 500) String reason,
                                   /* the salary from the re-allocation date; null keeps the current salary */
-                                  @PositiveOrZero BigDecimal newSalary) {}
+                                  @PositiveOrZero BigDecimal newSalary,
+                                  /* the job title from the re-allocation: the new position's title; null keeps the current one */
+                                  @Size(max = 255) String newRole) {}
 
     public record UniquenessResult(boolean available, Map<String, String> conflicts,
                                    String normalizedEmail, String normalizedPhone) {}
@@ -116,11 +120,15 @@ public final class EmployeeDtos {
                                   String currentPoNumber, String currentLineNumber, String projectName,
                                   BigDecimal billingRate, String currency,
                                   String shortName, String team, BigDecimal positionBudget, BigDecimal monthlySalary,
-                                  Long currentLineItemId, LocalDate contractEndDate, boolean systemEmployeeId) {}
+                                  Long currentLineItemId, LocalDate contractEndDate, boolean systemEmployeeId,
+                                  /* the current PO line's own unit price (billingRate differs when they have a special price) */
+                                  BigDecimal linePrice) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
-                                BigDecimal monthlyRate, boolean active, String endReason, String currency) {}
+                                BigDecimal monthlyRate, boolean active, String endReason, String currency,
+                                /* the PO (for changing the price) and its line's own unit price: monthlyRate differs when they have a special price */
+                                Long poId, BigDecimal linePrice) {}
 
     public record VacancyDto(Long id, String status, String role, BigDecimal monthlyRate, Long lineItemId,
                              String poNumber, String projectName, String lineNumber, String lineDescription,

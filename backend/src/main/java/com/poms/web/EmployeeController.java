@@ -21,10 +21,15 @@ public class EmployeeController {
 
     private final EmployeeService service;
     private final ResumeParserService resumes;
+    private final com.poms.service.EmployeeFieldUpdates fieldUpdates;
 
-    public EmployeeController(EmployeeService service, ResumeParserService resumes) {
-        this.service = service; this.resumes = resumes;
+    public EmployeeController(EmployeeService service, ResumeParserService resumes, com.poms.service.EmployeeFieldUpdates fieldUpdates) {
+        this.service = service; this.resumes = resumes; this.fieldUpdates = fieldUpdates;
     }
+
+    @GetMapping("/employees/{id}/field-updates")
+    @Operation(summary = "When each profile field was last changed and by whom (fields never changed are not listed)")
+    public List<com.poms.service.EmployeeFieldUpdates.FieldUpdate> fieldUpdates(@PathVariable Long id) { return fieldUpdates.forEmployee(id); }
 
     @GetMapping("/employees")
     @Operation(summary = "Employee directory (search by ID, name, email, phone, role, PO, project)")

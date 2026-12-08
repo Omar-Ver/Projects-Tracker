@@ -42,10 +42,13 @@ public class DashboardService {
     private final ClockService clock;
     private final InvoiceService invoices;
     private final CostSplitService costSplits;
+    private final com.poms.repository.PoLineChargeRepository lineCharges;
 
     public DashboardService(PurchaseOrderRepository orders, PoAssignmentRepository assignments,
                             VacantPositionRepository vacancies, PurchaseOrderService poService, ClockService clock,
-                            InvoiceService invoices, CostSplitService costSplits) {
+                            InvoiceService invoices, CostSplitService costSplits,
+                            com.poms.repository.PoLineChargeRepository lineCharges) {
+        this.lineCharges = lineCharges;
         this.invoices = invoices;
         this.costSplits = costSplits;
         this.orders = orders; this.assignments = assignments; this.vacancies = vacancies;
@@ -64,6 +67,9 @@ public class DashboardService {
                 .filter(v -> v.getStatus().isLive() && v.hasPo())
                 .collect(Collectors.groupingBy(v -> v.getLineItem().getId()));
         Map<Long, PurchaseOrderService.SlotUsage> usage = poService.slotUsage();
+        // charges billed on a line without a candidate count like a person on it
+        Map<Long, List<PoLineCharge>> chargesByLine = lineCharges.findAllWithDetails().stream()
+                .collect(Collectors.groupingBy(c -> c.getLineItem().getId()));
 
         List<PoRow> poRows = new ArrayList<>();
         for (PurchaseOrder po : orders.findAllWithDetails()) {
@@ -74,7 +80,7 @@ public class DashboardService {
                 if (!matches(f, po, li, as, vs)) continue;
                 // people on other lines whose cost split charges part of their unit price to this line
                 List<PoAssignment> guests = plan.guestAssignments(li.getId()).stream().map(byId::get).filter(Objects::nonNull).toList();
-                lines.add(lineRow(po, li, as, guests, vs, usage, today, plan));
+                lines.add(lineRow(po, li, as, guests, vs, usage, today, plan, chargesByLine.getOrDefault(li.getId(), List.of())));
             }
             if (lines.isEmpty()) continue;
             // Filtering by a project that shares this PO (e.g. "Cash 25-2" on a "Cash" PO): show it under that project.
@@ -151,7 +157,8 @@ public class DashboardService {
     // ------------------------------------------------------------------ per line item
 
     private LineRow lineRow(PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<PoAssignment> guests, List<VacantPosition> vs,
-                            Map<Long, PurchaseOrderService.SlotUsage> usage, LocalDate today, CostSplitService.Plan plan) {
+                            Map<Long, PurchaseOrderService.SlotUsage> usage, LocalDate today, CostSplitService.Plan plan,
+                            List<PoLineCharge> charges) {
         BigDecimal utilized = BigDecimal.ZERO;
         BigDecimal forecast = BigDecimal.ZERO;
         long active = 0, resigning = 0;
@@ -198,6 +205,10 @@ public class DashboardService {
                     return new LineUser(u.a().getId(), e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(), u.a().isActive(),
                             u.from(), u.to(), u.rate(), u.used(), u.ahead(), share, u.a().getStartDate());
                 }).toList();
+        for (PoLineCharge c : charges) {
+            utilized = utilized.add(ProRata.amountBetween(c.getMonthlyAmount(), c.getStartDate(), ProRata.minOpen(c.getEndDate(), today)));
+            forecast = forecast.add(ProRata.amountBetween(c.getMonthlyAmount(), ProRata.max(c.getStartDate(), today.plusDays(1)), c.getEndDate()));
+        }
         List<VacancyChip> vacancyChips = new ArrayList<>();
         for (VacantPosition v : vs) {
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
@@ -261,7 +272,7 @@ public class DashboardService {
             assignments.findAllWithDetails().stream().map(PoAssignment::getProject).filter(Objects::nonNull)
                     .filter(p -> projectMatch(p, f.project())).forEach(p -> projectNames.add(p.getName()));
         }
-        var preview = invoices.preview(new com.poms.web.dto.InvoiceDtos.InvoiceRequest(ym.getYear(), ym.getMonthValue(), null, null));
+        var preview = invoices.preview(new com.poms.web.dto.InvoiceDtos.InvoiceRequest(ym.getYear(), ym.getMonthValue(), null, null, null, null, null));
         var lines = preview.lines().stream()
                 .filter(l -> keys.contains(l.poNumber() + "#" + l.lineNumber()))
                 .filter(l -> !has(f.project()) || projectNames.contains(l.projectName()))

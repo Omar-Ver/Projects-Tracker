@@ -1,6 +1,6 @@
 // Candidate profile: bill the person's unit price across several POs / line items for one month or a period.
 import { useEffect, useMemo, useState } from 'react'
-import { Ban, CalendarX, Plus, Split, Trash2 } from 'lucide-react'
+import { AlertTriangle, Ban, CalendarX, Plus, Split, Trash2 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
@@ -12,6 +12,27 @@ const ymOf = (iso) => iso ? iso.slice(0, 7) : ''
 const addMonths = (ym, n) => { const d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
 const round2 = (v) => Math.round(v * 100) / 100
 const pctOf = (amount, total) => total > 0 ? round2((amount / total) * 100) : 0
+
+/**
+ * Months (from this month to the end of their time on the line) where the part of a special unit price above the PO
+ * line price is not billed on another line: "open" = no split at all, "short" = a split that leaves the own line with
+ * more than the line price. Each as runs of consecutive months { from, to }. Null when nothing needs aligning.
+ */
+function alignment(rows, cur, extra, onLine, now) {
+  if (!rows || !cur || extra <= 0 || !onLine?.from) return null
+  const line = Number(cur.linePrice)
+  const open = [], short = []
+  const add = (list, m) => { const last = list[list.length - 1]; if (last && addMonths(last.to, 1) === m) last.to = m; else list.push({ from: m, to: m }) }
+  let m = onLine.from > now ? onLine.from : now
+  const end = onLine.to && onLine.to >= m ? onLine.to : m
+  for (let i = 0; i < 60 && m <= end; i++, m = addMonths(m, 1)) {
+    const s = rows.find((x) => x.status === 'ACTIVE' && x.fromMonth <= m && x.toMonth >= m)
+    if (!s) add(open, m)
+    else if (Number(s.shares.find((sh) => sh.ownLine)?.amount ?? 0) > line + 0.01) add(short, m)
+  }
+  return { open, short }
+}
+const runText = (r) => months({ fromMonth: r.from, toMonth: r.to })
 
 function state(s, today) {
   if (s.status === 'CANCELLED') return ['Cancelled', 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300']
@@ -33,16 +54,55 @@ export function CostSplitSection({ emp }) {
 
   useEffect(() => { api.get(`/api/employees/${emp.id}/cost-splits`).then(setRows).catch(() => setRows([])) }, [emp.id, version])
 
+  // a special unit price above the PO line price: the part above it has to be billed on another PO line
+  const cur = emp.currentAssignment
+  const extra = cur && cur.linePrice != null ? round2(Number(cur.monthlyRate) - Number(cur.linePrice)) : 0
+  const [onLine, setOnLine] = useState(null) // the months they are on the line: { from, to }
+  useEffect(() => {
+    if (extra <= 0) { setOnLine(null); return }
+    api.get(`/api/employees/${emp.id}/cost-splits/options`).then((o) => {
+      const own = o.lines.find((l) => l.ownLine)
+      setOnLine({ from: ymOf(o.from), to: ymOf(o.to || own?.poEnd) })
+    }).catch(() => setOnLine(null))
+  }, [emp.id, version, extra])
+  const align = useMemo(() => alignment(rows, cur, extra, onLine, ymOf(date)), [rows, cur, extra, onLine, date])
+  const [alignOpen, setAlignOpen] = useState(false)
+  const [preset, setPreset] = useState(null)
+  // ask once per visit (and again when the price changes)
+  const askKey = `align-${emp.id}-${cur?.id}-${cur?.monthlyRate}`
+  useEffect(() => {
+    if (align?.open.length || align?.short.length) { if (!sessionStorage.getItem(askKey)) setAlignOpen(true) }
+    else setAlignOpen(false)
+  }, [align, askKey])
+  const later = () => { sessionStorage.setItem(askKey, '1'); setAlignOpen(false) }
+  const startAlign = () => {
+    const run = align.open[0]
+    setPreset({ from: run.from, to: run.to, amount: extra,
+      note: `Special unit price ${round2(Number(cur.monthlyRate))}: ${extra} above the PO line price (${round2(Number(cur.linePrice))})` })
+    sessionStorage.setItem(askKey, '1'); setAlignOpen(false); setAdding(true)
+  }
+
   const canSplit = can.costSplit && !!emp.currentAssignment
-  if (!can.costSplit && rows && rows.length === 0) return null
-  const done = () => { setAdding(false); setEnding(null); setCancelling(null); refresh() }
+  const needsAlign = !!(align?.open.length || align?.short.length)
+  if (!can.costSplit && rows && rows.length === 0 && !needsAlign) return null
+  const done = () => { setAdding(false); setPreset(null); setEnding(null); setCancelling(null); refresh() }
 
   return (
     <section className="card p-5">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="flex flex-1 items-center gap-2 font-semibold"><Split className="h-4 w-4 text-violet-500" />Cost split across POs</h2>
-        {canSplit && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setAdding(true)} title="Bill this person's unit price across several PO lines"><Plus className="h-3.5 w-3.5" />Split cost</button>}
+        {canSplit && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => { setPreset(null); setAdding(true) }} title="Bill this person's unit price across several PO lines"><Plus className="h-3.5 w-3.5" />Split cost</button>}
       </div>
+      {needsAlign && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <p className="min-w-0 flex-1">
+            <b>{money(extra, cur.currency)} / mo</b> above the PO line price is not aligned on another PO line
+            {' '}for {[...align.open, ...align.short].map(runText).join(', ')}.
+          </p>
+          <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setAlignOpen(true)}>Review</button>
+        </div>
+      )}
       {!rows ? <div className="flex justify-center p-4"><Spinner /></div> : rows.length === 0 ? (
         <p className="text-sm text-slate-500">
           Not split. {canSplit ? 'Use “Split cost” to bill part of the unit price on other POs or line items for a month or a period; the total stays the unit price.' : ''}
@@ -90,7 +150,36 @@ export function CostSplitSection({ emp }) {
           })}
         </ul>
       )}
-      {adding && <CostSplitModal emp={emp} onClose={() => setAdding(false)} onDone={done} />}
+      {alignOpen && align && (
+        <Modal open onClose={later} title="Align the remaining amount on another PO line"
+          footer={<>
+            <button className="btn-secondary" onClick={later}>Later</button>
+            {canSplit && align.open.length > 0 && <button className="btn-primary" onClick={startAlign}><Split className="h-4 w-4" />Split the remaining amount</button>}
+          </>}>
+          <div className="space-y-3 text-sm">
+            <p>
+              {emp.fullName} has a <b>special unit price of {money(cur.monthlyRate, cur.currency)}</b> / month, which is
+              {' '}<b>{money(extra, cur.currency)}</b> above the price of <b>{cur.poNumber}</b> line {cur.lineNumber} ({money(cur.linePrice, cur.currency)}).
+              {' '}The remaining <b>{money(extra, cur.currency)}</b> / month needs to be aligned on a different PO line.
+            </p>
+            {align.open.length > 0 && (
+              <p className="rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <b>Not aligned:</b> {align.open.map(runText).join(', ')}.
+                {canSplit && align.open.length > 0 && <> “Split the remaining amount” opens the split for {runText(align.open[0])} with {money(extra, cur.currency)} ready for the other line; pick the PO line.</>}
+              </p>
+            )}
+            {align.short.length > 0 && (
+              <p className="rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                <b>Split, but not enough moved:</b> {align.short.map(runText).join(', ')}: the own line still carries more than {money(cur.linePrice, cur.currency)}.
+                {' '}End or cancel that split below and split again.
+              </p>
+            )}
+            {!canSplit && <p className="text-xs text-slate-500">Someone with the “Split cost across PO lines” permission can align it.</p>}
+            <p className="text-xs text-slate-500">Until it is split, this line bills only its own price and the rest is left out of the monthly invoice.</p>
+          </div>
+        </Modal>
+      )}
+      {adding && <CostSplitModal emp={emp} preset={preset} onClose={() => { setAdding(false); setPreset(null) }} onDone={done} />}
       {ending && <EndSplitModal emp={emp} split={ending} onClose={() => setEnding(null)} onDone={done} />}
       {cancelling && <CancelSplitModal emp={emp} split={cancelling} onClose={() => setCancelling(null)} onDone={done} />}
     </section>
@@ -98,16 +187,17 @@ export function CostSplitSection({ emp }) {
 }
 
 /** New split: one month or a period; other lines get an amount (or %), the person's own line keeps the rest. */
-function CostSplitModal({ emp, onClose, onDone }) {
+function CostSplitModal({ emp, preset, onClose, onDone }) {
   const toast = useToast()
   const { date: sys } = useSystem()
   const date = sys?.systemDate || new Date().toISOString().slice(0, 10)
   const [opt, setOpt] = useState(null)
-  const [period, setPeriod] = useState(false)
-  const [from, setFrom] = useState(ymOf(date))
-  const [to, setTo] = useState(ymOf(date))
-  const [shares, setShares] = useState([{ lineItemId: '', amount: '' }])
-  const [note, setNote] = useState('')
+  // preset: opened from "Align the remaining amount" (months and the amount above the PO line price filled in)
+  const [period, setPeriod] = useState(!!preset && preset.from !== preset.to)
+  const [from, setFrom] = useState(preset?.from || ymOf(date))
+  const [to, setTo] = useState(preset?.to || ymOf(date))
+  const [shares, setShares] = useState([{ lineItemId: '', amount: preset ? String(preset.amount) : '' }])
+  const [note, setNote] = useState(preset?.note || '')
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
 
@@ -116,7 +206,7 @@ function CostSplitModal({ emp, onClose, onDone }) {
       setOpt(o)
       // start at the later of this month and their first month on the line
       const first = ymOf(o.from)
-      if (first > ymOf(date)) { setFrom(first); setTo(first) }
+      if (!preset && first > ymOf(date)) { setFrom(first); setTo(first) }
     }).catch((e) => { toast.error('Could not load PO lines', errorText(e)); onClose() })
   }, [emp.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

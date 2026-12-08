@@ -46,8 +46,22 @@ public class CostSplitService {
     // ------------------------------------------------------------------ charges (used by billing and dashboards)
 
     /** Part of a person's time charged to one line: the monthly rate billed there between from and to (inclusive). */
-    public record Charge(PoLineItem line, BigDecimal rate, LocalDate from, LocalDate to, CostSplit split, BigDecimal fraction) {
+    /**
+     * rate = what the line bills per month: the person's price (or their share of it), but never more than the line
+     * item's own unit price. requested = that before the cap; the difference is not billed until it is split onto
+     * another line (see {@link #missing()}).
+     */
+    public record Charge(PoLineItem line, BigDecimal rate, LocalDate from, LocalDate to, CostSplit split, BigDecimal fraction, BigDecimal requested) {
+        Charge(PoLineItem line, BigDecimal price, LocalDate from, LocalDate to, CostSplit split, BigDecimal fraction) {
+            this(line, capped(line, price), from, to, split, fraction, price);
+        }
         public boolean isSplit() { return split != null; }
+        /** Per month: what is above the line item's price and so not billed (0 when nothing). */
+        public BigDecimal missing() { return requested == null ? BigDecimal.ZERO : requested.subtract(rate).max(BigDecimal.ZERO); }
+        private static BigDecimal capped(PoLineItem line, BigDecimal price) {
+            BigDecimal limit = line.getMonthlyRate();
+            return price == null || limit == null || price.compareTo(limit) <= 0 ? price : limit;
+        }
     }
 
     /** The cost splits in force, ready to answer "where is this assignment's cost charged between two dates?". */

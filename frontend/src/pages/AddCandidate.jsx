@@ -34,6 +34,7 @@ export default function AddCandidate() {
     setForm((f) => (f.contractEndDate === end ? f : { ...f, contractEndDate: end }))
   }, [form.hireDate, date?.systemDate])
   const [autoId, setAutoId] = useState(true)
+  const [unitPrice, setUnitPrice] = useState('')   // optional special unit price (blank = the line's / vacancy's)
   const [conflicts, setConflicts] = useState({})
   const [serverErrors, setServerErrors] = useState({})
   const [checking, setChecking] = useState(false)
@@ -141,6 +142,7 @@ export default function AddCandidate() {
   // one we filled in is replaced when they pick another line.
   const autoBudget = useRef(null)      // the value we last filled in automatically
   const selectedKey = selected ? `${selected.type}:${selected.vacancyId ?? selected.lineItemId}` : ''
+  useEffect(() => { setUnitPrice('') }, [selectedKey])   // a special price belongs to the line it was typed for
   useEffect(() => {
     const next = selected?.positionBudget != null ? String(selected.positionBudget) : ''
     setForm((f) => {
@@ -230,6 +232,7 @@ export default function AddCandidate() {
         lineItemId: allocMode === 'line' ? Number(lineItemId) : null,
         vacancyId: allocMode === 'vacancy' ? Number(vacancyId) : null,
         poStartDate: poStartDate || null,
+        unitPrice: unitPrice === '' || !selected?.poNumber ? null : Number(unitPrice),
         replacesEmployeeId: leaver ? leaver.employeePk : null,
         replacedLastWorkingDay: leaver?.status === 'HIRED' ? leaverLwd || null : null,
         additionalHeadcount: occupied && replaces === 'extra' ? true : null,
@@ -441,6 +444,15 @@ export default function AddCandidate() {
                   {' '}· fills vacancy #{selected.vacancyId}
                 </>}
               </p>
+            )}
+            {selected && selected.poNumber && can.pos && (
+              <Field label={`Special unit price (${selected.currency} / month)`} className="mt-3 sm:w-72" error={serverErrors.unitPrice}
+                hint={unitPrice !== '' && Number(unitPrice) !== Number(selected.monthlyRate)
+                  ? `The line still bills at most ${money(selected.monthlyRate, selected.currency)}; split the rest onto another PO line from the profile.`
+                  : 'Optional. Leave empty to bill the PO line price.'}>
+                <input type="number" min="0" step="0.01" className="input" value={unitPrice} placeholder={String(selected.monthlyRate ?? '')}
+                  onChange={(e) => setUnitPrice(e.target.value)} />
+              </Field>
             )}
             {allocMode === 'line' && lineItemId && can.emp.fill && (
               <ReplacingPicker candidates={candidates} replaces={replaces} leaver={leaver} hireDate={form.hireDate}

@@ -53,9 +53,10 @@ public class InvoiceSheetService {
 
     private final SettingsService settings;
     private final EmployeeRepository employees;
+    private final com.poms.repository.PurchaseOrderRepository purchaseOrders;
 
-    public InvoiceSheetService(SettingsService settings, EmployeeRepository employees) {
-        this.settings = settings; this.employees = employees;
+    public InvoiceSheetService(SettingsService settings, EmployeeRepository employees, com.poms.repository.PurchaseOrderRepository purchaseOrders) {
+        this.settings = settings; this.employees = employees; this.purchaseOrders = purchaseOrders;
     }
 
     @Transactional(readOnly = true)
@@ -70,6 +71,7 @@ public class InvoiceSheetService {
         if (byPo.isEmpty()) byPo.put("", List.of());
 
         Map<String, Optional<Employee>> people = new HashMap<>();
+        Map<String, Map<String, BigDecimal>> rates = new HashMap<>(); // PO number -> line number -> monthly price
 
         try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Styles st = new Styles(wb);
@@ -134,7 +136,9 @@ public class InvoiceSheetService {
                     if (!reward) wd.setCellValue(l.activeDays());
                     wd.setCellStyle(st.right);
                     Cell mp = x.createCell(8);
-                    if (!reward && l.monthlyRate() != null) mp.setCellValue(l.monthlyRate().doubleValue());
+                    // a reward is paid from a PO line item: show that line's own monthly price here, the reward under "for the period"
+                    BigDecimal monthly = reward ? lineRate(rates, l.poNumber(), l.lineNumber()) : l.monthlyRate();
+                    if (monthly != null) mp.setCellValue(monthly.doubleValue());
                     mp.setCellStyle(money);
                     Cell np = x.createCell(9);
                     np.setCellValue(l.amount() == null ? 0 : l.amount().doubleValue());
@@ -187,6 +191,17 @@ public class InvoiceSheetService {
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
+    }
+
+    /** The monthly price of a PO line item (looked up once per PO); null when the PO or line no longer exists. */
+    private BigDecimal lineRate(Map<String, Map<String, BigDecimal>> cache, String poNumber, String lineNumber) {
+        if (poNumber == null || lineNumber == null) return null;
+        return cache.computeIfAbsent(poNumber, po -> purchaseOrders.findByPoNumberIgnoreCase(po)
+                .map(o -> {
+                    Map<String, BigDecimal> m = new HashMap<>();
+                    o.getLineItems().forEach(li -> m.put(li.getLineNumber(), li.getMonthlyRate()));
+                    return m;
+                }).orElse(Map.of())).get(lineNumber);
     }
 
     /** The stored short name, else "Last, First" from the full name. */

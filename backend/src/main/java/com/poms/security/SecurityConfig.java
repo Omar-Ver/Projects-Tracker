@@ -99,6 +99,11 @@ public class SecurityConfig {
                     .requestMatchers("/api/reports", "/api/reports/**").hasAnyAuthority("PERM_SEE_REPORTS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
                     .requestMatchers("/api/audit/**").hasAuthority("PERM_AUDIT")
+                    // charges on a PO line without a candidate: their own permission (adding and removing)
+                    .requestMatchers(HttpMethod.POST, "/api/purchase-orders/*/line-items/*/charges").hasAnyAuthority("PERM_LINE_CHARGES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/*/line-charges/*").hasAnyAuthority("PERM_LINE_CHARGES", "PERM_ADMIN")
+                    // a person's rate on a line: current allocations need "POs & Vacancies", past ones their own permission (checked in the service)
+                    .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/assignments/*/rate").hasAnyAuthority("PERM_POS", "PERM_RATE_PAST", "PERM_ADMIN")
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))

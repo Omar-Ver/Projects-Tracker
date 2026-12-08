@@ -176,6 +176,29 @@ class WorkflowIntegrationTest {
         mvc.perform(get("/api/invoices/preview/export?format=xlsx&year=" + prev.getYear() + "&month=" + prev.getMonthValue()))
                 .andExpect(status().isOk());
 
+        // several POs at once, and by SPOC
+        String ym = "year=" + prev.getYear() + "&month=" + prev.getMonthValue();
+        JsonNode everything = fetch("/api/invoices/preview?" + ym);
+        java.util.List<String> poList = new java.util.ArrayList<>();
+        for (JsonNode l : everything.get("lines")) if (!poList.contains(l.get("poNumber").asText())) poList.add(l.get("poNumber").asText());
+        java.util.List<String> two = poList.subList(0, Math.min(2, poList.size()));
+        JsonNode some = fetch("/api/invoices/preview?" + ym + "&poNumbers=" + String.join("&poNumbers=", two));
+        assertThat(some.get("lines").size()).isPositive();
+        java.math.BigDecimal expected = java.math.BigDecimal.ZERO;
+        for (JsonNode l : everything.get("lines")) if (two.contains(l.get("poNumber").asText())) expected = expected.add(l.get("amount").decimalValue());
+        assertThat(some.get("total").decimalValue()).isEqualByComparingTo(expected);
+        for (JsonNode l : some.get("lines")) assertThat(two).contains(l.get("poNumber").asText());
+        assertThat(fetch("/api/invoices/preview?" + ym + "&spocs=Nobody%20Like%20This").get("lines").size()).isZero();
+        String spoc = null, spocPo = null;
+        for (JsonNode po : fetch("/api/purchase-orders"))
+            if (po.hasNonNull("spocName") && !po.get("spocName").asText().isBlank() && poList.contains(po.get("poNumber").asText())) { spoc = po.get("spocName").asText(); spocPo = po.get("poNumber").asText(); break; }
+        if (spoc != null) {
+            JsonNode bySpoc = fetch("/api/invoices/preview?" + ym + "&spocs=" + java.net.URLEncoder.encode(spoc.toLowerCase(), java.nio.charset.StandardCharsets.UTF_8));
+            java.util.Set<String> spocPos = new java.util.HashSet<>();
+            bySpoc.get("lines").forEach(l -> spocPos.add(l.get("poNumber").asText()));
+            assertThat(spocPos).contains(spocPo);
+        }
+
         // client billing sheet: one tab per PO, company + month on top, two-row header, total under the last column
         byte[] sheetBytes = mvc.perform(get("/api/invoices/preview/export?format=sheet&year=" + prev.getYear() + "&month=" + prev.getMonthValue()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();

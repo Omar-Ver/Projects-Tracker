@@ -140,7 +140,7 @@ public class ExcelExportService {
                 new Col<>("Short name", EmployeeSummary::shortName), new Col<>("Role", EmployeeSummary::role),
                 new Col<>("Team", EmployeeSummary::team), new Col<>("Status", s -> label(s.status())),
                 new Col<>("Project", s -> project(s.projectName())), new Col<>("PO", EmployeeSummary::currentPoNumber),
-                new Col<>("Line", EmployeeSummary::currentLineNumber), new Col<>("Unit price", EmployeeSummary::billingRate),
+                new Col<>("Line", EmployeeSummary::currentLineNumber), new Col<>("Unit price", EmployeeSummary::billingRate), new Col<>("PO line price", EmployeeSummary::linePrice),
                 new Col<>("Currency", EmployeeSummary::currency)));
         if (bud) c.add(new Col<>("Position budget", EmployeeSummary::positionBudget));
         if (sal) c.add(new Col<>("Current salary", EmployeeSummary::monthlySalary));
