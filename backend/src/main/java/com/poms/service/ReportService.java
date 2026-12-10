@@ -38,7 +38,17 @@ public class ReportService {
      * @param people which people a person-level custom report lists: "current", "period" or "all"
      */
     public record ReportRequest(String dataset, LocalDate from, LocalDate to, String groupBy, Long projectId,
-                                String status, String filter, List<String> columns, String layout, String people) {}
+                                String status, String filter, List<String> columns, String layout, String people,
+                                String sortBy, String sortDir, Boolean compact, List<String> pdfSections, ChartSpec chart) {
+        public ReportRequest(String dataset, LocalDate from, LocalDate to, String groupBy, Long projectId,
+                             String status, String filter, List<String> columns, String layout, String people) {
+            this(dataset, from, to, groupBy, projectId, status, filter, columns, layout, people, null, null, null, null, null);
+        }
+    }
+
+    /** The chart on screen, sent with a PDF export so the PDF can draw it: kind, axis labels and up to three series. */
+    public record ChartSpec(String kind, String title, String type, List<String> categories, List<ChartSeries> series) {}
+    public record ChartSeries(String label, List<BigDecimal> values) {}
 
     /**
      * type: text | int | num (decimal) | money | date | pct. total: summing this column across rows means something.
@@ -125,7 +135,7 @@ public class ReportService {
         if (from.isAfter(to)) throw ApiException.rule("The period starts after it ends.", Map.of("from", "Pick a start date before the end date."));
         if (ChronoUnit.MONTHS.between(YearMonth.from(from), YearMonth.from(to)) > 120)
             throw ApiException.rule("Period too long.", Map.of("from", "Use at most 10 years."));
-        return switch (ds) {
+        ReportResult r = switch (ds) {
             case "workforce" -> workforce(from, to, req);
             case "employees" -> employeeList(from, to, req);
             case "pos" -> poReport(from, to, req);
@@ -133,6 +143,7 @@ public class ReportService {
             case ProjectReportService.KEY -> projectReport.run(from, to, req);
             default -> throw ApiException.rule("Unknown report.", Map.of("dataset", "Choose one of the listed reports."));
         };
+        return ReportArranger.arrange(r, req);
     }
 
     // ================================================================== workforce

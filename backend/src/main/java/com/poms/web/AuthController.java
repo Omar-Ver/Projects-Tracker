@@ -108,7 +108,7 @@ public class AuthController {
     @Operation(summary = "The signed-in user and what they may do ({authenticated:false} when signed out)")
     public MeResponse me(Authentication auth) {
         if (auth == null || auth instanceof AnonymousAuthenticationToken || !auth.isAuthenticated())
-            return new MeResponse(false, null, null);
+            return new MeResponse(false, null, null, null);
         return users.me(auth);
     }
 

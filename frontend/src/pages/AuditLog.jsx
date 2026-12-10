@@ -80,24 +80,42 @@ export default function AuditLog() {
         subtitle="Every sign-in, edit, lifecycle transition, permission change and deletion. Entries can't be edited or removed."
         actions={<button className="btn-secondary" disabled={!filtered.length} onClick={exportCsv}><FileDown className="h-4 w-4" />Export CSV</button>} />
 
-      <div className="card mb-4 flex flex-wrap gap-3 p-4 [&>*]:min-w-[10rem] [&>*]:flex-1">
-        <div className="relative !min-w-[16rem] !flex-[2]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" placeholder="Search user, action, record, details…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {/* search on its own line; the filters below in an even grid, each with its name, so nothing wraps into odd gaps */}
+      <div className="card mb-4 space-y-3 p-4">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input className="input pl-9" placeholder="Search user, action, record, details…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search the audit log" />
+          </div>
+          {active && <button className="btn-secondary shrink-0" onClick={clear} title="Clear the search and all filters"><FilterX className="h-4 w-4" /><span className="hidden sm:inline">Clear</span></button>}
         </div>
-        <select className="input" value={user} onChange={(e) => setUser(e.target.value)} aria-label="User">
-          <option value="">All users</option>{users.map((u) => <option key={u}>{u}</option>)}
-        </select>
-        <select className="input" value={entity} onChange={(e) => setEntity(e.target.value)} aria-label="Record type">
-          <option value="">All record types</option>{entities.map((t) => <option key={t} value={t}>{ENTITY_LABEL[t] || t}</option>)}
-        </select>
-        <select className="input" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Action">
-          {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-        </select>
-        <div className="flex !min-w-[18rem] gap-2">
-          <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" title="From" />
-          <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" title="To" />
-          {active && <button className="btn-secondary shrink-0 px-2.5" onClick={clear} title="Clear filters"><FilterX className="h-4 w-4" /></button>}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-6 xl:grid-cols-5">
+          <label className="col-span-2 min-w-0 xl:col-span-1">
+            <span className="label">User</span>
+            <select className="input" value={user} onChange={(e) => setUser(e.target.value)}>
+              <option value="">All users</option>{users.map((u) => <option key={u}>{u}</option>)}
+            </select>
+          </label>
+          <label className="col-span-2 min-w-0 xl:col-span-1">
+            <span className="label">Record type</span>
+            <select className="input" value={entity} onChange={(e) => setEntity(e.target.value)}>
+              <option value="">All record types</option>{entities.map((t) => <option key={t} value={t}>{ENTITY_LABEL[t] || t}</option>)}
+            </select>
+          </label>
+          <label className="col-span-2 min-w-0 xl:col-span-1">
+            <span className="label">Action</span>
+            <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>
+              {CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+            </select>
+          </label>
+          <label className="min-w-0 md:col-span-3 xl:col-span-1">
+            <span className="label">From</span>
+            <input type="date" className="input" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="min-w-0 md:col-span-3 xl:col-span-1">
+            <span className="label">To</span>
+            <input type="date" className="input" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
+          </label>
         </div>
       </div>
 

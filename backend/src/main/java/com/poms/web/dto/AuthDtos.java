@@ -18,9 +18,11 @@ public final class AuthDtos {
     /** roleId: the role assigned (null = permissions picked by hand); roleLabel is that role's name. */
     public record UserDto(Long id, String username, String fullName, String role, String roleLabel,
                           List<String> permissions, boolean enabled, boolean mustChangePassword,
-                          Instant lastLoginAt, Instant createdAt, Long roleId) {}
+                          Instant lastLoginAt, Instant createdAt, Long roleId,
+                          /* set by an administrator, shown on the user's own profile */ String hrCode, String email) {}
 
-    public record MeResponse(boolean authenticated, UserDto user, List<String> permissions) {}
+    /** avatarId: the user's profile picture (null: none), for the top bar. */
+    public record MeResponse(boolean authenticated, UserDto user, List<String> permissions, Long avatarId) {}
 
     public record ChangePasswordRequest(
             @NotBlank(message = "Current password is required") String currentPassword,
@@ -37,14 +39,19 @@ public final class AuthDtos {
             /* optional: leave empty to generate a temporary password */
             @Size(min = 8, max = 100, message = "Use at least 8 characters") String password,
             /* the role to assign: its permissions are applied (and kept in step when the role changes) */
-            Long roleId) {}
+            Long roleId,
+            @Size(max = 30, message = "At most 30 characters") String hrCode,
+            @Email(message = "Enter a valid email address") @Size(max = 200) String email) {}
 
+    /** hrCode / email: null = keep the stored value (older clients don't send them); blank = clear. */
     public record UpdateUserRequest(
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
             String role,
             List<String> permissions,
             boolean enabled,
-            Long roleId) {}
+            Long roleId,
+            @Size(max = 30, message = "At most 30 characters") String hrCode,
+            @Email(message = "Enter a valid email address") @Size(max = 200) String email) {}
 
     /** Switch an account on or off without touching anything else. */
     public record UserStatusRequest(boolean enabled) {}

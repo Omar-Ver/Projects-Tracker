@@ -31,6 +31,17 @@ public class AppUser {
     @JoinColumn(name = "role_id")
     private AppRole appRole;
 
+    /** Set by an administrator; shown on the user's own profile. */
+    @Column(length = 30)
+    private String hrCode;
+    @Column(length = 200)
+    private String email;
+
+    public String getHrCode() { return hrCode; }
+    public void setHrCode(String hrCode) { this.hrCode = hrCode; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+
     public AppRole getAppRole() { return appRole; }
     public void setAppRole(AppRole appRole) { this.appRole = appRole; }
 

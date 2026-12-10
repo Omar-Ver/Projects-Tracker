@@ -147,6 +147,16 @@ class ResignWithoutLwdIntegrationTest {
 
         // still billed on the line while the date is missing
         assertThat(lines(now, "PO-RSG-1").stream().anyMatch(l -> l.get("employeeId").asText().equals(emp.get("employeeId").asText()))).isTrue();
+        // reports count them as resigning (not just working) even without the date
+        Map<String, Object> report = new HashMap<>(Map.of("dataset", "projects", "groupBy", "person", "layout", "table",
+                "from", prev.atDay(1).toString(), "to", java.time.LocalDate.now().toString()));
+        report.put("columns", java.util.List.of("employeeName", "personStatus", "resigning", "working"));
+        JsonNode row = null;
+        for (JsonNode r : send(post("/api/reports/run"), as("PERM_SEE_REPORTS"), report, 200).get("rows"))
+            if ("Leaving Soon".equals(r.path("employeeName").asText())) row = r;
+        assertThat(row).isNotNull();
+        assertThat(row.get("personStatus").asText()).isEqualTo("Resigning");
+        assertThat(row.get("resigning").asInt()).isEqualTo(1);
 
         // reminded: only people with the notification (and administrators)
         assertThat(listed(fetchAs(only("PERM_SEE_EMPLOYEES", "PERM_NOTIFY_MISSING_LWD"), "/api/actions"), pk)).isTrue();

@@ -172,15 +172,18 @@
   .streak, .login-halo, .intro-logo::before, .intro-sweep::after { animation: none !important; }
 }
 
-/* Report charts: validated categorical palette (first three slots), stepped separately for light and dark cards.
-   Text never uses the series colours; the data table under each chart carries every value. */
+/* Report charts: validated categorical palette (six slots, fixed order; the split bar uses all six, the other charts
+   the first three), stepped separately for light and dark cards. Slots 3-5 are under 3:1 on white, so every chart has
+   its legend / labels and the data table under it. Text never uses the series colours. */
 .viz-root {
-  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #f2a600; --series-5: #ee7fac; --series-6: #008a17;
+  --series-other: #9a9993;
   --viz-surface: #ffffff; --viz-grid: #e1e0d9; --viz-axis: #c3c2b7; --viz-muted: #6f6e69;
   --viz-ink: #0b0b0b; --viz-ink-2: #52514e;
 }
 .dark .viz-root {
-  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70;
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
+  --series-other: #6f6e69;
   --viz-surface: #0e1a2e; --viz-grid: rgba(255, 255, 255, 0.08); --viz-axis: rgba(255, 255, 255, 0.18); --viz-muted: #9a9993;
   --viz-ink: #f0efec; --viz-ink-2: #c3c2b7;
 }
@@ -196,3 +199,26 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* a sideways strip that scrolls on its own (chips, quick buttons) without a scrollbar eating its height */
 .scroll-strip { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .scroll-strip::-webkit-scrollbar { display: none; }
+
+/* Profile pictures: a see-through sticker shows on a checkerboard while it is being made. */
+.checkerboard { background: repeating-conic-gradient(#e7ebf2 0 25%, #ffffff 0 50%) 0 0 / 18px 18px; }
+
+/* The festive profile theme (components/Festive.jsx). Warm, slow, and still for people who ask for less motion. */
+.festive-bokeh { position: absolute; border-radius: 9999px; transform: translate(-50%, -50%); filter: blur(6px); }
+.festive-drift { animation: festive-drift 18s ease-in-out infinite alternate; }
+.festive-bulb { box-shadow: 0 0 6px 2px currentColor, 0 0 14px 4px color-mix(in srgb, currentColor 45%, transparent); animation: festive-twinkle 2.4s ease-in-out infinite; }
+.festive-swing { transform-origin: 50% 0; animation: festive-swing 4.5s ease-in-out infinite; }
+.festive-ornament { transform-origin: 50% 0; animation: festive-sway 5s ease-in-out infinite; }
+.festive-ornament:hover, .festive-ornament:focus-within { animation-play-state: paused; }
+.festive-glow { text-shadow: 0 0 18px rgba(255, 214, 140, .45), 0 2px 0 rgba(0, 0, 0, .35); }
+.festive-glass { background: rgba(12, 22, 48, .55); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 20px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .08);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #eef2fb; }
+.festive-depth-1 { transform: translateZ(24px); }
+.festive-depth-2 { transform: translateZ(48px); }
+@keyframes festive-drift { from { transform: translate(-50%, -50%) scale(1); opacity: .8; } to { transform: translate(-46%, -54%) scale(1.15); opacity: 1; } }
+@keyframes festive-twinkle { 0%, 100% { opacity: 1; filter: brightness(1.15); } 50% { opacity: .45; filter: brightness(.8); } }
+@keyframes festive-swing { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes festive-sway { 0%, 100% { transform: rotate(-3deg) rotateY(-10deg); } 50% { transform: rotate(3deg) rotateY(10deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .festive-drift, .festive-bulb, .festive-swing, .festive-ornament { animation: none !important; }
+}

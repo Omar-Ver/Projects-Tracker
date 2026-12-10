@@ -43,8 +43,11 @@ public class UserService implements UserDetailsService {
     private final PasswordEncoder encoder;
     private final AuditService audit;
 
-    public UserService(AppUserRepository users, AppRoleRepository roles, PasswordEncoder encoder, AuditService audit) {
-        this.users = users; this.roles = roles; this.encoder = encoder; this.audit = audit;
+    private final com.poms.repository.ProfileImageRepository images;
+
+    public UserService(AppUserRepository users, AppRoleRepository roles, PasswordEncoder encoder, AuditService audit,
+                       com.poms.repository.ProfileImageRepository images) {
+        this.users = users; this.roles = roles; this.encoder = encoder; this.audit = audit; this.images = images;
     }
 
     // ------------------------------------------------------------------ Spring Security lookup
@@ -70,9 +73,10 @@ public class UserService implements UserDetailsService {
     @Transactional(readOnly = true)
     public MeResponse me(Authentication auth) {
         AppUser u = users.findByUsername(auth.getName()).orElse(null);
-        if (u == null || !u.isEnabled()) return new MeResponse(false, null, List.of());
+        if (u == null || !u.isEnabled()) return new MeResponse(false, null, List.of(), null);
         UserDto dto = dto(u);
-        return new MeResponse(true, dto, dto.permissions());
+        Long avatarId = images.idsOf(u.getId(), com.poms.domain.ProfileImage.Kind.AVATAR).stream().findFirst().orElse(null);
+        return new MeResponse(true, dto, dto.permissions(), avatarId);
     }
 
     @Transactional
@@ -132,6 +136,8 @@ public class UserService implements UserDetailsService {
         AppUser u = new AppUser(username, req.fullName().trim(), encoder.encode(password), role);
         u.setPermissionSet(perms);
         u.setAppRole(res.appRole());
+        u.setHrCode(blankToNull(req.hrCode()));
+        u.setEmail(blankToNull(req.email()));
         users.save(u);
         audit.record("USER_CREATED", "User", u.getId(), username, dto(u).roleLabel() + "; permissions: " + names(perms));
         return new UserWithPassword(dto(u), password);
@@ -165,6 +171,14 @@ public class UserService implements UserDetailsService {
         if (!removed.isEmpty()) changes.add("revoked " + labels(removed));
         if (u.isEnabled() != req.enabled()) changes.add(req.enabled() ? "enabled" : "disabled");
         if (!u.getFullName().equals(req.fullName().trim())) changes.add("name → " + req.fullName().trim());
+        if (req.hrCode() != null && !Objects.equals(u.getHrCode(), blankToNull(req.hrCode()))) {
+            changes.add("HR code → " + Objects.requireNonNullElse(blankToNull(req.hrCode()), "(none)"));
+            u.setHrCode(blankToNull(req.hrCode()));
+        }
+        if (req.email() != null && !Objects.equals(u.getEmail(), blankToNull(req.email()))) {
+            changes.add("email → " + Objects.requireNonNullElse(blankToNull(req.email()), "(none)"));
+            u.setEmail(blankToNull(req.email()));
+        }
 
         u.setFullName(req.fullName().trim());
         u.setRole(role);
@@ -309,7 +323,8 @@ public class UserService implements UserDetailsService {
         return new UserDto(u.getId(), u.getUsername(), u.getFullName(), u.getRole().name(),
                 r != null ? r.getName() : u.getRole().label(),
                 u.getPermissionSet().stream().map(Enum::name).toList(), u.isEnabled(),
-                u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt(), r == null ? null : r.getId());
+                u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt(), r == null ? null : r.getId(),
+                u.getHrCode(), u.getEmail());
     }
 
     // ------------------------------------------------------------------ roles

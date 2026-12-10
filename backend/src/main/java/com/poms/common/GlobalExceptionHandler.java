@@ -72,6 +72,12 @@ public class GlobalExceptionHandler {
         log.debug("Client disconnected before the response was sent: {}", ex.getMessage());
     }
 
+    /** A file that isn't there (e.g. the sticker model before it was downloaded): 404, not a server error. */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNoResource(Exception ex) {
+        return build(HttpStatus.NOT_FOUND, "Not found.", Map.of());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleOther(Exception ex) {
         log.error("Unhandled error", ex);

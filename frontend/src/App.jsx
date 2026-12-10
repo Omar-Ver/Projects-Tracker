@@ -1,7 +1,7 @@
 import { Suspense, lazy as reactLazy, useEffect, useRef, useState } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
-  LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown,
+  LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown, UserRound,
   Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, History, UserCog, BarChart3,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
@@ -34,6 +34,7 @@ const AuditLog = lazy(() => import('./pages/AuditLog'))
 const Admin = lazy(() => import('./pages/Settings'))
 const Administration = lazy(() => import('./pages/Administration'))
 const Reports = lazy(() => import('./pages/Reports'))
+const Profile = lazy(() => import('./pages/Profile'))
 
 // `needs`: a key of `can` ('admin', 'audit') or of `can.see` ('see.projects') - the item shows only when it's true.
 export const NAV_GROUPS = [
@@ -225,6 +226,8 @@ function Shell() {
           <Route path="/spocs" element={only(can.see.spoc, <Spocs />)} />
           <Route path="/spocs/:name" element={only(can.see.spoc, <SpocProfile />)} />
           <Route path="/reports" element={only(can.see.reports, <Reports />)} />
+          {/* everyone signed in: their own profile only */}
+          <Route path="/profile" element={<Profile />} />
           <Route path="/audit" element={only(can.audit, <AuditLog />)} />
           <Route path="/administration" element={only(can.admin, <Administration />)} />
           <Route path="/admin" element={only(can.admin, <Admin />)} />
@@ -256,7 +259,9 @@ function UserMenu() {
   return (
     <div className="relative" ref={ref}>
       <button className="ml-1 flex items-center gap-2 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-white/[.05]" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
-        <span className="grid h-10 w-10 place-items-center rounded-full border border-cyan-300/15 bg-gradient-to-br from-[#183c60] to-[#10233c] text-sm font-bold text-cyan-50">{initials}</span>
+        {user.avatarId
+          ? <img src={`/api/me/images/${user.avatarId}`} alt="" className="h-10 w-10 rounded-full border border-cyan-300/15 object-cover" />
+          : <span className="grid h-10 w-10 place-items-center rounded-full border border-cyan-300/15 bg-gradient-to-br from-[#183c60] to-[#10233c] text-sm font-bold text-cyan-50">{initials}</span>}
         <span className="hidden text-left xl:block">
           <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{user.fullName}</span>
           <span className="block text-xs text-slate-500 dark:text-slate-400">{user.roleLabel}</span>
@@ -270,6 +275,7 @@ function UserMenu() {
             <p className="text-xs text-slate-500">{user.roleLabel}</p>
           </div>
           <p className="px-3 py-1.5 text-xs text-slate-500">Signed in as <span className="font-mono">{user.username}</span></p>
+          <Link className="btn-ghost w-full justify-start" role="menuitem" to="/profile" onClick={() => setOpen(false)}><UserRound className="h-4 w-4" />My profile</Link>
           <button className="btn-ghost w-full justify-start" role="menuitem" onClick={() => { setOpen(false); setPwOpen(true) }}><KeyRound className="h-4 w-4" />Change password</button>
           <button className="btn-ghost w-full justify-start text-rose-600 dark:text-rose-400" role="menuitem" onClick={logout}><LogOut className="h-4 w-4" />Sign out</button>
         </div>

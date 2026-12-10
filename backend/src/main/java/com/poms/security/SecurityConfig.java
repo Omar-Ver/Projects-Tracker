@@ -80,6 +80,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/auth/**").authenticated()
                     // personal saved filters: any signed-in user, own records only (checked in the controller)
                     .requestMatchers("/api/saved-filters", "/api/saved-filters/**").authenticated()
+                    // your own profile and pictures: any signed-in user, only their own (there is no "someone else's")
+                    .requestMatchers("/api/me/**").authenticated()
                     // marking your own "position filled" notifications as read
                     .requestMatchers(HttpMethod.POST, "/api/actions/filled/read", "/api/actions/read").authenticated()
                     // the "last working day missing" pop-up: each user's own reminders (who gets them is checked in the service)
@@ -99,7 +101,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/spocs", "/api/spocs/**").hasAnyAuthority("PERM_SEE_SPOC", "PERM_ADMIN")
                     // reports only read data (running one is a POST so the definition can be long)
                     .requestMatchers("/api/reports", "/api/reports/**").hasAnyAuthority("PERM_SEE_REPORTS", "PERM_ADMIN")
-                    .requestMatchers(HttpMethod.PUT, "/api/settings").hasAuthority("PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/settings", "/api/settings/season").hasAuthority("PERM_ADMIN")
                     .requestMatchers("/api/audit/**").hasAuthority("PERM_AUDIT")
                     // charges on a PO line without a candidate: their own permission (adding and removing)
                     .requestMatchers(HttpMethod.POST, "/api/purchase-orders/*/line-items/*/charges").hasAnyAuthority("PERM_LINE_CHARGES", "PERM_ADMIN")

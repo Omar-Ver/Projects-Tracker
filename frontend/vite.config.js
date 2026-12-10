@@ -10,6 +10,8 @@ export default defineConfig({
     port: 5173,
     proxy: { '/api': process.env.API_TARGET || 'http://localhost:8080' },
   },
+  // the sticker cut-out runs in a module worker (src/lib/cutout.worker.js)
+  worker: { format: 'es' },
   build: {
     outDir: '../backend/src/main/resources/static',
     emptyOutDir: true,

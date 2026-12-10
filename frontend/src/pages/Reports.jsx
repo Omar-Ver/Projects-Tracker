@@ -1,11 +1,12 @@
 // Reports: pick a report, a period, a grouping and filters; see the table, chart it, export it, save the setup.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, ChevronDown, ChevronRight, Download, FileText, Save, Trash2, Table2, LineChart, AlignLeft, Columns3, LayoutList, EyeOff } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { BarChart3, ChevronDown, ChevronRight, Download, FileText, Save, Trash2, Table2, LineChart, AlignLeft, Columns3, LayoutList, EyeOff,
+  Maximize2, Minimize2, GripVertical, ArrowUp, ArrowDown, ArrowUpNarrowWide, ArrowDownWideNarrow, ChartBar, ChartColumnStacked, ChartArea, SquareSplitHorizontal } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useToast } from '../context'
 import { fmtDate, plainAmount } from '../format'
 import { Field, PageHeader, Spinner, useDebounced } from '../components/ui'
-import ReportChart from '../components/ReportChart'
+import ReportChart, { CHART_KINDS } from '../components/ReportChart'
 
 const ym = (d) => d.toISOString().slice(0, 10)
 function presetRange(key, todayIso) {
@@ -75,6 +76,16 @@ function usePhone() {
   return phone
 }
 
+/** Remembered per browser; storage can be off (private window): then nothing is remembered and nothing breaks. */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch { return d } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* not remembered */ } },
+}
+const SECTIONS = [['report', 'Report & period'], ['rows', 'Rows & layout'], ['filters', 'Filters'], ['columns', 'Columns'],
+  ['arrange', 'Order & sorting'], ['pdf', 'PDF contents'], ['saved', 'Saved reports']]
+const PDF_PARTS = { highlights: 'Headline figures', chart: 'Chart (as shown on screen)', table: 'Table', notes: 'Notes' }
+const ARRANGE = { sortBy: '', sortDir: 'asc', compact: true, pdf: Object.keys(PDF_PARTS).map((k) => [k, true]) }
+
 export default function Reports() {
   const toast = useToast()
   const [opts, setOpts] = useState(null)
@@ -86,12 +97,21 @@ export default function Reports() {
   const [saved, setSaved] = useState([])
   const [showBuilder, setShowBuilder] = useState(false)
   const [saveName, setSaveName] = useState('')
+  const [folded, setFolded] = useState(() => new Set(store.get('reports.folded', [])))
+  const [maxi, setMaxi] = useState(false)
   const resultRef = useRef(null)
+  const chartRef = useRef(null)               // the chart on screen, for the PDF
   /** phones and tablets: fold the settings away and go to the report they just shaped */
   const seeReport = () => {
-    setShowBuilder(false)
+    setShowBuilder(false); setMaxi(false)
     requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
+  const toggleFold = (k) => setFolded((s) => {
+    const n = new Set(s)
+    if (n.has(k)) n.delete(k); else n.add(k)
+    store.set('reports.folded', [...n])
+    return n
+  })
 
   const loadSaved = () => api.get('/api/saved-filters?scope=reports').then(setSaved).catch(() => {})
   useEffect(() => {
@@ -100,7 +120,7 @@ export default function Reports() {
       const [from, to] = presetRange('12m', o.today)
       const first = o.datasets[0]
       setDef({ dataset: first.key, groupBy: first.key === 'projects' ? 'line' : first.groupBys[0]?.key || '', filter: first.filters[0]?.key || '',
-        projectId: '', status: '', from, to, columns: first.defaultColumns, layout: 'outline', people: 'current' })
+        projectId: '', status: '', from, to, columns: first.defaultColumns, layout: 'outline', people: 'current', ...ARRANGE })
     }).catch((e) => setError(errorText(e)))
     loadSaved()
   }, []) // eslint-disable-line
@@ -110,19 +130,23 @@ export default function Reports() {
   const pickDataset = (key) => {
     const d = opts.datasets.find((x) => x.key === key)
     set({ dataset: key, groupBy: key === 'projects' ? 'line' : d.groupBys[0]?.key || '', filter: d.filters[0]?.key || '', status: '',
-      columns: d.defaultColumns, layout: 'outline', people: 'current' })
+      columns: d.defaultColumns, layout: 'outline', people: 'current', sortBy: '' })
   }
   const pickPreset = (key) => {
     setPreset(key)
     const r = presetRange(key, opts.today)
     if (r) set({ from: r[0], to: r[1] })
   }
+  /** click a column heading: sort by it, again to reverse, a third time back to the report's own order */
+  const sortBy = (key) => set(def.sortBy !== key ? { sortBy: key, sortDir: 'asc' } : def.sortDir === 'asc' ? { sortDir: 'desc' } : { sortBy: '', sortDir: 'asc' })
 
-  // run whenever the definition settles
+  // run whenever the definition settles (what goes in the PDF doesn't change the report: no re-run for that)
   const custom = def?.dataset === 'projects'
-  const body = useMemo(() => def && ({ ...def, projectId: def.projectId ? Number(def.projectId) : null, groupBy: def.groupBy || null,
-    filter: def.filter || null, status: def.status || null, columns: def.columns?.length ? def.columns : null,
-    layout: def.dataset === 'projects' ? def.layout || 'outline' : null, people: def.dataset === 'projects' ? def.people || 'current' : null }), [def])
+  const runKey = def ? JSON.stringify({ ...def, pdf: null }) : ''
+  const body = useMemo(() => def && ({ dataset: def.dataset, from: def.from, to: def.to, projectId: def.projectId ? Number(def.projectId) : null,
+    groupBy: def.groupBy || null, filter: def.filter || null, status: def.status || null, columns: def.columns?.length ? def.columns : null,
+    layout: def.dataset === 'projects' ? def.layout || 'outline' : null, people: def.dataset === 'projects' ? def.people || 'current' : null,
+    sortBy: def.sortBy || null, sortDir: def.sortDir || 'asc', compact: def.compact !== false }), [runKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const debounced = useDebounced(body, 300)
   useEffect(() => {
     if (!debounced) return
@@ -132,11 +156,17 @@ export default function Reports() {
       .catch((e) => !cancel && setError(errorText(e))).finally(() => !cancel && setLoading(false))
     return () => { cancel = true }
   }, [debounced])
+  // the sort column left the report (unticked, or not at this level): back to the report's own order, said in the picker too
+  useEffect(() => {
+    if (result && def?.sortBy && !result.columns.some((c) => c.key === def.sortBy)) set({ sortBy: '', sortDir: 'asc' })
+  }, [result]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [exporting, setExporting] = useState('')
   const exportAs = async (format) => {
     setExporting(format)
-    try { await api.download(`/api/reports/export?format=${format}`, body) } catch (e) { toast.error('Could not export', errorText(e)) } finally { setExporting('') }
+    const pdfSections = (def.pdf || ARRANGE.pdf).filter(([, on]) => on).map(([k]) => k)
+    const payload = format === 'pdf' ? { ...body, pdfSections, chart: pdfSections.includes('chart') ? chartRef.current : null } : body
+    try { await api.download(`/api/reports/export?format=${format}`, payload) } catch (e) { toast.error('Could not export', errorText(e)) } finally { setExporting('') }
   }
   const saveSetup = async () => {
     if (!saveName.trim()) { toast.error('Name the report setup first'); return }
@@ -153,7 +183,7 @@ export default function Reports() {
       const d = JSON.parse(s.filters)
       const p = d.preset && d.preset !== 'custom' ? presetRange(d.preset, opts.today) : null   // "last 3 months" stays relative to today
       setPreset(d.preset || 'custom')
-      setDef({ ...d, ...(p ? { from: p[0], to: p[1] } : {}) })
+      setDef({ ...ARRANGE, ...d, ...(p ? { from: p[0], to: p[1] } : {}) })   // setups saved before sorting existed get the defaults
     } catch { toast.error('That saved report could not be read') }
   }
   const removeSetup = async (id) => {
@@ -163,22 +193,12 @@ export default function Reports() {
   if (error && !opts) return <div className="card p-6 text-sm text-rose-600">{error}</div>
   if (!opts || !def) return <div className="flex justify-center p-16"><Spinner /></div>
 
-  return (
-    <div>
-      <PageHeader eyebrow="Analysis" title="Reports" subtitle="Build a report, chart it and export it to Excel or PDF. Save the setups you use often." />
-      {/* grid-cols-1 = minmax(0, 1fr): nothing inside (a long saved-report name, a wide table) can make the page wider than a phone */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[22rem_minmax(0,1fr)]">
-        {/* ---------------- builder */}
-        <aside className="card h-fit min-w-0 p-4">
-          {/* phones and tablets: the settings fold away so the report is what you see first */}
-          <button className="flex w-full items-center justify-between gap-2 text-left xl:hidden" onClick={() => setShowBuilder((s) => !s)} aria-expanded={showBuilder}>
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold">Report settings</span>
-              <span className="block truncate text-xs text-slate-500">{ds?.label} · {PRESETS.find(([k]) => k === preset)?.[1]}{custom ? ` · ${ds?.groupBys.find((g) => g.key === def.groupBy)?.label}` : ''}</span>
-            </span>
-            <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-cyan-300">{showBuilder ? 'Close' : 'Change'}<ChevronDown className={`h-4 w-4 transition ${showBuilder ? 'rotate-180' : ''}`} /></span>
-          </button>
-          <div className={`space-y-4 ${showBuilder ? 'mt-4 border-t border-slate-100 pt-4 dark:border-slate-800' : 'hidden'} xl:mt-0 xl:block xl:border-0 xl:pt-0`}>
+  const outlineNow = custom && def.layout !== 'table'
+  /** Each settings section's fields; null when the section has nothing for this report. */
+  const section = (key) => {
+    switch (key) {
+      case 'report': return (
+        <div className="space-y-4">
           <Field label="Report">
             <select className="input" value={def.dataset} onChange={(e) => pickDataset(e.target.value)}>
               {opts.datasets.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
@@ -194,6 +214,10 @@ export default function Reports() {
             <Field label="From"><input type="date" className="input" value={def.from} onChange={(e) => { setPreset('custom'); set({ from: e.target.value }) }} /></Field>
             <Field label="To"><input type="date" className="input" value={def.to} onChange={(e) => { setPreset('custom'); set({ to: e.target.value }) }} /></Field>
           </div>
+        </div>
+      )
+      case 'rows': return !(ds?.groupBys.length > 0 || custom) ? null : (
+        <div className="space-y-4">
           {ds?.groupBys.length > 0 && (
             <Field label={custom ? 'Show down to' : 'Group by'}>
               <select className="input" value={def.groupBy} onChange={(e) => set({ groupBy: e.target.value })}>
@@ -202,25 +226,27 @@ export default function Reports() {
             </Field>
           )}
           {custom && (
-            <>
-              <div>
-                <p className="label">Layout</p>
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
-                  {[['outline', 'Organized', 'Each project, then its POs, lines and people, with sub-totals'], ['table', 'Flat table', 'One row each, details repeated: best for filtering in Excel']].map(([k, l, tip]) => (
-                    <button key={k} title={tip} onClick={() => set({ layout: k })}
-                      className={`rounded-md px-2 py-1.5 font-semibold ${def.layout === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}>{l}</button>
-                  ))}
-                </div>
+            <div>
+              <p className="label">Layout</p>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800">
+                {[['outline', 'Organized', 'Each project, then its POs, lines and people, with sub-totals'], ['table', 'Flat table', 'One row each, details repeated: best for filtering in Excel']].map(([k, l, tip]) => (
+                  <button key={k} title={tip} onClick={() => set({ layout: k })}
+                    className={`rounded-md px-2 py-1.5 font-semibold ${def.layout === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}>{l}</button>
+                ))}
               </div>
-              {def.groupBy === 'person' && (
-                <Field label="People to list">
-                  <select className="input" value={def.people} onChange={(e) => set({ people: e.target.value })}>
-                    {PEOPLE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                  </select>
-                </Field>
-              )}
-            </>
+            </div>
           )}
+          {custom && def.groupBy === 'person' && (
+            <Field label="People to list">
+              <select className="input" value={def.people} onChange={(e) => set({ people: e.target.value })}>
+                {PEOPLE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </Field>
+          )}
+        </div>
+      )
+      case 'filters': return (
+        <div className="space-y-4">
           {ds?.filters.length > 0 && (
             <Field label={custom ? 'Which POs' : 'Who / which'}>
               <select className="input" value={def.filter} onChange={(e) => set({ filter: e.target.value })}>
@@ -241,55 +267,243 @@ export default function Reports() {
               </select>
             </Field>
           )}
-          {def.dataset === 'employees' && (
-            <div>
-              <p className="label">Columns</p>
-              <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
-                {ds.columns.map((c) => (
-                  <label key={c.key} className="flex cursor-pointer items-center gap-2 text-sm">
-                    <input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={def.columns.includes(c.key)}
-                      onChange={() => set({ columns: def.columns.includes(c.key) ? def.columns.filter((k) => k !== c.key) : [...def.columns, c.key] })} />
-                    {c.label}
-                  </label>
+        </div>
+      )
+      case 'columns':
+        if (def.dataset === 'employees') return (
+          <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+            {ds.columns.map((c) => (
+              <label key={c.key} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={def.columns.includes(c.key)}
+                  onChange={() => set({ columns: def.columns.includes(c.key) ? def.columns.filter((k) => k !== c.key) : [...def.columns, c.key] })} />
+                {c.label}
+              </label>
+            ))}
+          </div>
+        )
+        if (custom) return <CustomColumns ds={ds} def={def} set={set} />
+        return null
+      case 'arrange': return (
+        <div className="space-y-4">
+          {(def.dataset === 'employees' || custom) && <ColumnOrder ds={ds} def={def} set={set} outline={outlineNow} />}
+          <div>
+            <p className="label">Sort rows by</p>
+            <div className="flex gap-2">
+              <select className="input min-w-0 flex-1" value={def.sortBy} onChange={(e) => set({ sortBy: e.target.value })}>
+                <option value="">The report's own order</option>
+                {(result?.columns || []).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                {def.sortBy && !(result?.columns || []).some((c) => c.key === def.sortBy) && <option value={def.sortBy}>{def.sortBy}</option>}
+              </select>
+              <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-xs dark:bg-slate-800" role="group" aria-label="Sort direction">
+                {[['asc', 'Low → high', ArrowUpNarrowWide], ['desc', 'High → low', ArrowDownWideNarrow]].map(([k, l, Icon]) => (
+                  <button key={k} title={l} aria-label={l} aria-pressed={def.sortDir === k} disabled={!def.sortBy} onClick={() => set({ sortDir: k })}
+                    className={`rounded-md px-2 py-1.5 font-semibold disabled:opacity-40 ${def.sortDir === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}><Icon className="h-4 w-4" /></button>
                 ))}
               </div>
             </div>
-          )}
-          {custom && <CustomColumns ds={ds} def={def} set={set} />}
-          <div className="space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
-            <p className="label">Saved reports</p>
-            {saved.length > 0 ? (
-              <ul className="space-y-1">
-                {saved.map((s) => (
-                  <li key={s.id} className="flex items-center gap-1">
-                    <button className="flex-1 truncate rounded-md px-2 py-1 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-white/5" onClick={() => loadSetup(String(s.id))}>{s.name}</button>
-                    <button className="rounded-md p-1 text-slate-400 hover:text-rose-600" onClick={() => removeSetup(s.id)} aria-label={`Delete saved report ${s.name}`}><Trash2 className="h-3.5 w-3.5" /></button>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="text-xs text-slate-500">None yet. Name this setup to reuse it; "Last 3 months" style periods stay relative to the day you open it.</p>}
-            <div className="flex gap-2">
-              <input className="input min-w-0" maxLength={80} placeholder="Name this report…" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
-              <button className="btn-secondary shrink-0" onClick={saveSetup}><Save className="h-4 w-4" />Save</button>
-            </div>
+            <p className="mt-1 text-xs text-slate-500">{outlineNow ? 'Organized layout: each project’s POs, each PO’s lines and people are sorted among themselves.' : 'Or click a column heading in the table.'}</p>
           </div>
-          {/* phones and tablets: always within reach while scrolling the settings */}
-          <div className="sticky bottom-0 z-10 -mx-4 -mb-4 rounded-b-2xl border-t border-slate-100 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-[#0f1b30]/95 xl:hidden">
-            <button className="btn-primary w-full" onClick={seeReport}>
-              {loading ? <Spinner className="h-4 w-4" /> : <BarChart3 className="h-4 w-4" />}
-              See the report{result && !loading ? ` · ${result.rows.length} row${result.rows.length === 1 ? '' : 's'}` : ''}
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600" checked={def.compact !== false} onChange={(e) => set({ compact: e.target.checked })} />
+            <span>Say repeated details once
+              <span className="block text-xs text-slate-500">A detail that is the same on every row (e.g. PO status "Active") is named once under the title{custom ? '; in the organized layout one shared by all of a project’s POs (e.g. their SPOC) shows on the project row only' : ''}.</span>
+            </span>
+          </label>
+        </div>
+      )
+      case 'pdf': return <PdfParts value={def.pdf || ARRANGE.pdf} onChange={(pdf) => set({ pdf })} />
+      case 'saved': return (
+        <div className="space-y-2">
+          {saved.length > 0 ? (
+            <ul className="space-y-1">
+              {saved.map((s) => (
+                <li key={s.id} className="flex items-center gap-1">
+                  <button className="flex-1 truncate rounded-md px-2 py-1 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-white/5" onClick={() => loadSetup(String(s.id))}>{s.name}</button>
+                  <button className="rounded-md p-1 text-slate-400 hover:text-rose-600" onClick={() => removeSetup(s.id)} aria-label={`Delete saved report ${s.name}`}><Trash2 className="h-3.5 w-3.5" /></button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-xs text-slate-500">None yet. Name this setup to reuse it; "Last 3 months" style periods stay relative to the day you open it.</p>}
+          <div className="flex gap-2">
+            <input className="input min-w-0" maxLength={80} placeholder="Name this report…" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
+            <button className="btn-secondary shrink-0" onClick={saveSetup}><Save className="h-4 w-4" />Save</button>
+          </div>
+        </div>
+      )
+      default: return null
+    }
+  }
+  const sections = SECTIONS.map(([k, title]) => [k, title, section(k)]).filter(([, , body]) => body)
+  const summary = `${ds?.label} · ${PRESETS.find(([k]) => k === preset)?.[1]}${custom ? ` · ${ds?.groupBys.find((g) => g.key === def.groupBy)?.label}` : ''}`
+  const rowsText = result && !loading ? ` · ${result.rows.length} row${result.rows.length === 1 ? '' : 's'}` : ''
+
+  return (
+    <div>
+      <PageHeader eyebrow="Analysis" title="Reports" subtitle="Build a report, chart it and export it to Excel or PDF. Save the setups you use often." />
+      {/* grid-cols-1 = minmax(0, 1fr): nothing inside (a long saved-report name, a wide table) can make the page wider than a phone */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[22rem_minmax(0,1fr)]">
+        {/* ---------------- builder */}
+        <aside className="card h-fit min-w-0 p-4 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
+          {/* phones and tablets: the settings fold away so the report is what you see first */}
+          <div className="flex items-center gap-2">
+            <button className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left xl:pointer-events-none" onClick={() => setShowBuilder((s) => !s)} aria-expanded={showBuilder}>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">Report settings</span>
+                <span className="block truncate text-xs text-slate-500">{summary}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-cyan-300 xl:hidden">{showBuilder ? 'Close' : 'Change'}<ChevronDown className={`h-4 w-4 transition ${showBuilder ? 'rotate-180' : ''}`} /></span>
+            </button>
+            <button className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-white/5 sm:flex"
+              onClick={() => setMaxi(true)} title="Open the settings full screen" aria-label="Expand the report settings">
+              <Maximize2 className="h-4 w-4" />Expand
             </button>
           </div>
+          <div className={`${showBuilder ? 'mt-3 border-t border-slate-100 pt-1 dark:border-slate-800' : 'hidden'} xl:mt-3 xl:block xl:border-t xl:pt-1`}>
+            {sections.map(([k, title, content]) => (
+              <SettingsSection key={k} title={title} folded={folded.has(k)} onToggle={() => toggleFold(k)}>{content}</SettingsSection>
+            ))}
+            {/* phones and tablets: always within reach while scrolling the settings */}
+            <div className="sticky bottom-0 z-10 -mx-4 -mb-4 rounded-b-2xl border-t border-slate-100 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-[#0f1b30]/95 xl:hidden">
+              <button className="btn-primary w-full" onClick={seeReport}>
+                {loading ? <Spinner className="h-4 w-4" /> : <BarChart3 className="h-4 w-4" />}
+                See the report{rowsText}
+              </button>
+            </div>
           </div>
         </aside>
 
         {/* ---------------- result */}
         <section ref={resultRef} className="min-w-0 scroll-mt-20 space-y-5">
           {error && <div className="card p-4 text-sm text-rose-600">{error}</div>}
-          {result && <Result result={result} loading={loading} onExport={exportAs} exporting={exporting} dataset={def.dataset} groupBy={def.groupBy} />}
+          {result && <Result result={result} loading={loading} onExport={exportAs} exporting={exporting} dataset={def.dataset} groupBy={def.groupBy}
+            sort={{ by: def.sortBy, dir: def.sortDir }} onSort={sortBy} chartRef={chartRef} />}
           {!result && !error && <div className="flex justify-center p-16"><Spinner /></div>}
         </section>
       </div>
+      {maxi && <SettingsOverlay sections={sections} summary={summary + rowsText} loading={loading} onClose={() => setMaxi(false)} onSee={seeReport} />}
+    </div>
+  )
+}
+
+/** One part of the settings, folded open and shut by its heading (remembered). */
+function SettingsSection({ title, folded, onToggle, children }) {
+  return (
+    <section className="border-b border-slate-100 py-3 last:border-0 dark:border-slate-800">
+      <button className="flex w-full items-center justify-between gap-2 text-left" onClick={onToggle} aria-expanded={!folded}>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{title}</span>
+        <ChevronDown className={`h-4 w-4 text-slate-400 transition ${folded ? '-rotate-90' : ''}`} />
+      </button>
+      {!folded && <div className="mt-3">{children}</div>}
+    </section>
+  )
+}
+
+/** The settings full screen: every section open, side by side, with a list to jump between them. */
+function SettingsOverlay({ sections, summary, loading, onClose, onSee }) {
+  const bodyRef = useRef(null)
+  useEffect(() => {
+    const key = (e) => { if (e.key === 'Escape') onClose() }
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', key)
+    return () => { window.removeEventListener('keydown', key); document.body.style.overflow = before }
+  }, [onClose])
+  const jump = (k) => bodyRef.current?.querySelector(`#rs-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  return (
+    <div className="fixed inset-0 z-50 flex bg-slate-950/50 p-0 backdrop-blur-sm sm:p-4 lg:p-8" role="dialog" aria-modal="true" aria-label="Report settings" onClick={onClose}>
+      <div className="mx-auto flex h-full w-full max-w-7xl flex-col overflow-hidden bg-white shadow-2xl dark:bg-[#0f1b30] sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-6">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-semibold">Report settings</h2>
+            <p className="truncate text-xs text-slate-500">{summary}{loading && <Spinner className="ml-2 inline h-3 w-3" />}</p>
+          </div>
+          <button className="btn-primary" onClick={onSee}><BarChart3 className="h-4 w-4" />See the report</button>
+          <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5" onClick={onClose} aria-label="Back to the normal view" title="Back to the normal view (Esc)"><Minimize2 className="h-5 w-5" /></button>
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <nav className="hidden w-52 shrink-0 space-y-0.5 overflow-y-auto border-r border-slate-200 p-3 dark:border-slate-800 md:block" aria-label="Settings sections">
+            {sections.map(([k, title]) => (
+              <button key={k} onClick={() => jump(k)} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5">{title}</button>
+            ))}
+          </nav>
+          <div ref={bodyRef} className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+            <div className="columns-1 gap-4 lg:columns-2 2xl:columns-3">
+              {sections.map(([k, title, content]) => (
+                <section key={k} id={`rs-${k}`} className="mb-4 scroll-mt-4 break-inside-avoid rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                  <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{title}</h3>
+                  {content}
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** The chosen columns in the order they print: drag them, or use the arrows. */
+function ColumnOrder({ ds, def, set, outline }) {
+  const level = LEVEL[def.groupBy] ?? 1
+  const byKey = new Map(ds.columns.map((c) => [c.key, c]))
+  const custom = def.dataset === 'projects'
+  const visible = def.columns.filter((k) => byKey.has(k) && (!custom || (columnFits(byKey.get(k), level, outline) && !(outline && IDENTITY.includes(k)))))
+  const [drag, setDrag] = useState(null)
+  const move = (from, to) => {
+    if (to < 0 || to >= visible.length || from === to) return
+    const next = [...visible]
+    const [k] = next.splice(from, 1)
+    next.splice(to, 0, k)
+    // columns not listed here (they don't show at this level) keep their places
+    const slots = def.columns.map((c, i) => (visible.includes(c) ? i : -1)).filter((i) => i >= 0)
+    const columns = [...def.columns]
+    slots.forEach((slot, j) => { columns[slot] = next[j] })
+    set({ columns })
+  }
+  if (!visible.length) return null
+  return (
+    <div>
+      <p className="label">Column order{outline ? ' (after the name column)' : ''}</p>
+      <ol className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-1.5 dark:border-slate-700">
+        {visible.map((k, i) => (
+          <li key={k} draggable onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)}
+            onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (drag !== null) move(drag, i); setDrag(null) }}
+            className={`flex items-center gap-1.5 rounded-md bg-slate-50 py-1 pl-1.5 pr-1 text-sm dark:bg-slate-800/60 ${drag === i ? 'opacity-50' : ''}`}>
+            <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-slate-400" aria-hidden="true" />
+            <span className="w-5 shrink-0 text-right text-xs tabular-nums text-slate-400">{i + 1}</span>
+            <span className="min-w-0 flex-1 truncate">{byKey.get(k).label}</span>
+            <button className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${byKey.get(k).label} up`}><ArrowUp className="h-3.5 w-3.5" /></button>
+            <button className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700" disabled={i === visible.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${byKey.get(k).label} down`}><ArrowDown className="h-3.5 w-3.5" /></button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+/** What the PDF holds and in which order. */
+function PdfParts({ value, onChange }) {
+  const move = (i, to) => {
+    if (to < 0 || to >= value.length) return
+    const next = [...value]
+    const [x] = next.splice(i, 1)
+    next.splice(to, 0, x)
+    onChange(next)
+  }
+  return (
+    <div>
+      <ol className="space-y-1">
+        {value.map(([k, on], i) => (
+          <li key={k} className="flex items-center gap-2 rounded-md bg-slate-50 py-1 pl-2 pr-1 text-sm dark:bg-slate-800/60">
+            <input type="checkbox" className="h-4 w-4 shrink-0 accent-indigo-600" checked={on} aria-label={`Include ${PDF_PARTS[k]}`}
+              onChange={() => onChange(value.map(([kk, o]) => [kk, kk === k ? !o : o]))} />
+            <span className={`min-w-0 flex-1 truncate ${on ? '' : 'text-slate-400 line-through'}`}>{PDF_PARTS[k]}</span>
+            <button className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700" disabled={i === 0} onClick={() => move(i, i - 1)} aria-label={`Move ${PDF_PARTS[k]} up`}><ArrowUp className="h-3.5 w-3.5" /></button>
+            <button className="rounded p-1 text-slate-400 hover:bg-white hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700" disabled={i === value.length - 1} onClick={() => move(i, i + 1)} aria-label={`Move ${PDF_PARTS[k]} down`}><ArrowDown className="h-3.5 w-3.5" /></button>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-1.5 text-xs text-slate-500">Very wide tables print in column sets, each repeating the first column. The chart prints as it is on screen (hide it there to leave it out).</p>
     </div>
   )
 }
@@ -309,13 +523,12 @@ function CustomColumns({ ds, def, set }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <p className="label">Columns</p>
-        <button className="text-xs font-medium text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => set({ columns: ds.defaultColumns })}>Reset</button>
+        <p className="text-xs text-slate-500">
+          {outline ? 'The first column names each project, PO, line and person; parent rows add up what is under them.' : 'Each row repeats its project and PO details, ready for filtering in Excel.'}
+        </p>
+        <button className="shrink-0 text-xs font-medium text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => set({ columns: ds.defaultColumns })}>Reset</button>
       </div>
-      <p className="mb-1.5 text-xs text-slate-500">
-        {outline ? 'The first column names each project, PO, line and person; parent rows add up what is under them.' : 'Each row repeats its project and PO details, ready for filtering in Excel.'}
-      </p>
-      <div className="max-h-[26rem] space-y-3 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+      <div className="mt-1.5 max-h-[26rem] space-y-3 overflow-y-auto rounded-lg border border-slate-200 p-2 dark:border-slate-700">
         {groups.map((g) => {
           const cs = fits.filter((c) => c.group === g)
           const all = cs.every((c) => chosen.has(c.key))
@@ -346,7 +559,9 @@ const LEVEL_ROW = [
   'text-slate-600 dark:text-slate-400',
 ]
 
-function Result({ result, loading, onExport, exporting, dataset, groupBy }) {
+const KIND_ICON = { columns: Columns3, bars: ChartBar, stacked: ChartColumnStacked, lines: LineChart, area: ChartArea, share: AlignLeft, split: SquareSplitHorizontal }
+
+function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, onSort, chartRef }) {
   const numeric = result.columns.filter((c) => NUMERIC.includes(c.type))
   const textCols = result.columns.filter((c) => c.type === 'text')
   const outline = result.layout === 'outline'
@@ -438,10 +653,36 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy }) {
   const levels = outline ? [...new Set(result.rows.map((r) => r._level))] : []
   const toggleRow = (i) => setCollapsed((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })
 
-  const kinds = [['columns', 'Columns', Columns3], ...(timeSeries ? [['lines', 'Lines', LineChart]] : []), ['share', 'Share of total', AlignLeft]]
+  // lines and area only over time; stacked once two measures are shown
+  const kinds = CHART_KINDS.filter((k) => !k.needs || (k.needs === 'time' ? timeSeries : (chart?.series.length || 0) > 1))
+  const shownKind = kinds.some((k) => k.key === kind) ? kind : 'columns'
+  const oneMeasure = ['share', 'split', 'area'].includes(shownKind)
   const fmt = (v) => fmtValue(v, chart?.type || 'int')
+  // the chart as it is on screen goes into the PDF; hidden here, it stays out of the PDF too
+  useEffect(() => {
+    if (!chartRef) return
+    chartRef.current = showChart && chart && chart.categories.length ? {
+      kind: shownKind, type: chart.type || 'int',
+      title: (oneMeasure ? chart.series.slice(0, 1) : chart.series.slice(0, 3)).map((s) => s.label).join(', '),
+      categories: chart.categories.map((c) => String(c ?? '')),
+      series: (oneMeasure ? chart.series.slice(0, 1) : chart.series.slice(0, 3)).map((s) => ({ label: s.label, values: s.values.map((v) => Number(v) || 0) })),
+    } : null
+  }, [chart, shownKind, showChart, oneMeasure, chartRef])
   const wide = (c) => ['names', 'description', 'item'].includes(c.key)
   const wideClass = 'min-w-[11rem] max-w-[28rem] whitespace-normal break-words sm:min-w-[14rem]'
+  // the first column of the organized layout: wide enough that names rarely wrap, and when they do, under the text, not the arrow
+  const itemClass = 'min-w-[14rem] max-w-[40rem] whitespace-normal sm:min-w-[28rem]'
+
+  // the table full screen: Esc or the button brings it back
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    if (!full) return
+    const key = (e) => e.key === 'Escape' && setFull(false)
+    window.addEventListener('keydown', key)
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', key); document.body.style.overflow = overflow }
+  }, [full])
 
   return (
     <>
@@ -475,10 +716,13 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy }) {
         {showChart && chart && (
           <>
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-              <div className="flex rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800">
-                {kinds.map(([k, l, Icon]) => (
-                  <button key={k} onClick={() => setKind(k)} className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${kind === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}><Icon className="h-3.5 w-3.5" />{l}</button>
-                ))}
+              <div className="scroll-strip -mx-4 w-[calc(100%+2rem)] px-4 sm:mx-0 sm:w-auto sm:px-0">
+                <div className="flex w-max rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800" role="group" aria-label="Chart type">
+                  {kinds.map(({ key: k, label: l }) => {
+                    const Icon = KIND_ICON[k]
+                    return <button key={k} onClick={() => setKind(k)} aria-pressed={shownKind === k} className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${shownKind === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}><Icon className="h-3.5 w-3.5" />{l}</button>
+                  })}
+                </div>
               </div>
               {dataset === 'employees' ? (
                 <>
@@ -504,15 +748,26 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy }) {
                 </div>
               )}
             </div>
-            <ReportChart kind={kind === 'share' ? 'share' : kind} title={result.title} categories={chart.categories}
-              series={kind === 'share' ? chart.series.slice(0, 1) : chart.series} format={fmt} shortFormat={short} />
-            {kind === 'share' && chart.series.length > 1 && <p className="mt-2 text-xs text-slate-500">Share of total shows the first measure only ({chart.series[0].label}).</p>}
+            <ReportChart kind={shownKind} title={result.title} categories={chart.categories}
+              series={oneMeasure ? chart.series.slice(0, 1) : chart.series} format={fmt} shortFormat={short} />
+            {oneMeasure && chart.series.length > 1 && <p className="mt-2 text-xs text-slate-500">{CHART_KINDS.find((k) => k.key === shownKind)?.label} shows the first measure only ({chart.series[0].label}).</p>}
           </>
         )}
       </div>
 
-      <div className="card overflow-hidden">
-        {(phone || (outline && levels.length > 1)) && (
+      <div className={full ? 'fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#0f1b30]' : 'card overflow-hidden'}
+        role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? `${result.title}: table` : undefined}>
+        {full && (
+          <div className="flex items-start gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-6">
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold">{result.title}{loading && <Spinner className="ml-2 inline h-3.5 w-3.5" />}</h2>
+              <p className="text-xs text-slate-500">{result.subtitle} · {result.rows.length} row{result.rows.length === 1 ? '' : 's'}</p>
+            </div>
+            <button className="btn-secondary" onClick={() => onExport('pdf')} disabled={!!exporting}>{exporting === 'pdf' ? <Spinner className="h-4 w-4" /> : <FileText className="h-4 w-4" />}PDF</button>
+            <button className="btn-primary" onClick={() => onExport('xlsx')} disabled={!!exporting}>{exporting === 'xlsx' ? <Spinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}Excel</button>
+          </div>
+        )}
+        {(
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-3 py-2 text-xs dark:border-slate-800 sm:px-4">
             {phone && (
               <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800" role="group" aria-label="How to show the rows">
@@ -534,15 +789,34 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy }) {
                 <span className="hidden shrink-0 text-slate-400 sm:inline">· click a project or PO to fold it</span>
               </div>
             )}
+            <button className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+              onClick={() => setFull((f) => !f)} title={full ? 'Back to the normal view (Esc)' : 'Show the table full screen'}>
+              {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}{full ? 'Exit full screen' : 'Full screen'}
+            </button>
           </div>
         )}
         {cards ? (
-          <ResultCards result={result} visible={visible} outline={outline} collapsed={collapsed} toggleRow={toggleRow} dataset={dataset} groupBy={groupBy} />
+          <div className={full ? 'min-h-0 flex-1 overflow-auto' : ''}>
+            <ResultCards result={result} visible={visible} outline={outline} collapsed={collapsed} toggleRow={toggleRow} dataset={dataset} groupBy={groupBy} />
+          </div>
         ) : (
-        <div className="max-h-[36rem] overflow-auto">
+        <div className={full ? 'min-h-0 flex-1 overflow-auto' : 'max-h-[36rem] overflow-auto'}>
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-white dark:bg-[#0f1b30]">
-              <tr>{result.columns.map((c) => <th key={c.key} className={`th whitespace-nowrap ${NUMERIC.includes(c.type) ? 'text-right' : ''}`}>{c.label}</th>)}</tr>
+              <tr>{result.columns.map((c) => {
+                const on = sort?.by === c.key
+                return (
+                  <th key={c.key} className={`th whitespace-nowrap ${NUMERIC.includes(c.type) ? 'text-right' : ''}`}
+                    aria-sort={on ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined}>
+                    {onSort ? (
+                      <button className={`inline-flex items-center gap-1 hover:text-indigo-700 dark:hover:text-cyan-300 ${on ? 'text-indigo-700 dark:text-cyan-300' : ''}`}
+                        onClick={() => onSort(c.key)} title={on ? (sort.dir === 'asc' ? 'Sorted low to high: click for high to low' : 'Sorted high to low: click for the report’s own order') : `Sort by ${c.label}`}>
+                        {c.label}{on && (sort.dir === 'desc' ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />)}
+                      </button>
+                    ) : c.label}
+                  </th>
+                )
+              })}</tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {visible.map(([r, i, hasKids]) => {
@@ -553,11 +827,15 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy }) {
                     onClick={hasKids ? () => toggleRow(i) : undefined} title={hasKids ? (folded ? 'Show the rows under it' : 'Fold the rows under it') : undefined}>
                     {result.columns.map((c, ci) => (
                       <td key={c.key} style={outline && ci === 0 ? { paddingLeft: 12 + lv * 18 } : undefined}
-                        className={`px-4 py-2 align-top ${NUMERIC.includes(c.type) ? 'whitespace-nowrap text-right tabular-nums' : wide(c) ? wideClass : 'whitespace-nowrap'}`}>
-                        {outline && ci === 0 && (hasKids
-                          ? (folded ? <ChevronRight className="mr-1 inline h-3.5 w-3.5 text-slate-400" /> : <ChevronDown className="mr-1 inline h-3.5 w-3.5 text-slate-400" />)
-                          : <span className="mr-1 inline-block w-3.5" />)}
-                        {outline && ci === 0 ? r.item : fmtValue(r[c.key], c.type)}
+                        className={`px-4 py-2 align-top ${NUMERIC.includes(c.type) ? 'whitespace-nowrap text-right tabular-nums' : outline && ci === 0 ? itemClass : wide(c) ? wideClass : 'whitespace-nowrap'}`}>
+                        {outline && ci === 0 ? (
+                          <span className="flex items-start gap-1">
+                            {hasKids
+                              ? (folded ? <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" /> : <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />)
+                              : <span className="w-3.5 shrink-0" />}
+                            <ItemLabel text={r.item} />
+                          </span>
+                        ) : fmtValue(r[c.key], c.type)}
                       </td>
                     ))}
                   </tr>
@@ -640,6 +918,12 @@ function CardFields({ items, dark }) {
       })}
     </dl>
   )
+}
+
+/** A row's name. Long codes without spaces (ITAI&AUTOMATION…, BI/DWH…) may break after & / . - rather than mid-word. */
+function ItemLabel({ text }) {
+  const parts = String(text ?? '').split(/(?<=[&/.\-_,:;)+|·])/)
+  return <span className="min-w-0 break-words">{parts.map((p, i) => <Fragment key={i}>{p}{i < parts.length - 1 && <wbr />}</Fragment>)}</span>
 }
 
 function ResultCards({ result, visible, outline, collapsed, toggleRow, dataset, groupBy }) {

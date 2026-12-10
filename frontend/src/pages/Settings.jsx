@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Building2, Globe2, ShieldCheck, Upload, Trash2, Save, Info } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Building2, Globe2, ShieldCheck, Upload, Trash2, Save, Info, Snowflake, ExternalLink } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { PALETTES, applyBrand, swatch } from '../brand'
@@ -11,6 +12,7 @@ const TABS = [
   { key: 'company', label: 'Company & branding', icon: Building2 },
   { key: 'regional', label: 'Regional & numbering', icon: Globe2 },
   { key: 'access', label: 'System', icon: ShieldCheck },
+  { key: 'season', label: 'Festive theme', icon: Snowflake },
   { key: 'import', label: 'Data import', icon: Upload },
 ]
 
@@ -34,6 +36,7 @@ export default function Admin() {
         <Tabs active={tab} onChange={setTab} tabs={TABS.map((t) => ({ key: t.key, label: t.label }))} />
       </div>
       {['company', 'regional', 'access'].includes(tab) && <PreferencesForm tab={tab} />}
+      {tab === 'season' && <SeasonTab />}
       {tab === 'import' && <ImportPanel />}
     </div>
   )
@@ -235,3 +238,66 @@ function AccessTab({ f, set, errors }) {
   )
 }
 
+
+// ====================================================================== festive theme
+
+const SEASON_MODES = [
+  ['OFF', 'Off', 'Profile pages look as usual all year.'],
+  ['DECEMBER', 'Every December', 'On from 1 to 31 December each year, by itself.'],
+  ['SCHEDULED', 'Scheduled', 'On between two days you pick (both included), e.g. 20 December to 7 January.'],
+]
+
+/** The festive look of users' own profile pages: off, every December, or between two dates. Saved on its own. */
+function SeasonTab() {
+  const toast = useToast()
+  const [s, setS] = useState(null)
+  const [f, setF] = useState(null)
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    api.get('/api/settings/season').then((r) => {
+      setS(r)
+      const year = Number((r.today || '').slice(0, 4)) || new Date().getFullYear()
+      setF({ mode: r.mode, from: r.from || `${year}-12-01`, to: r.to || `${year}-12-31` })
+    }).catch((e) => toast.error('Could not load the festive theme', errorText(e)))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!f) return <div className="flex justify-center p-16"><Spinner /></div>
+  const dirty = f.mode !== s.mode || (f.mode === 'SCHEDULED' && (f.from !== s.from || f.to !== s.to))
+  const save = async () => {
+    setSaving(true)
+    try {
+      const r = await api.put('/api/settings/season', f.mode === 'SCHEDULED' ? f : { mode: f.mode })
+      setS(r); setErrors({})
+      toast.success('Festive theme saved', r.activeNow ? 'Profile pages wear it from now on.' : 'Profile pages will wear it when its time comes.')
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save', errorText(e)) } finally { setSaving(false) }
+  }
+  return (
+    <div className="space-y-5">
+      <Section title="Festive profile theme" description="A cosy, cinematic winter look (snow, warm lights, ornaments) for users' own profile pages only. Nothing else in the app changes.">
+        <div className="space-y-2" role="radiogroup" aria-label="When">
+          {SEASON_MODES.map(([k, label, hint]) => (
+            <label key={k} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${f.mode === k ? 'border-indigo-300 bg-indigo-50/60 dark:border-indigo-400/40 dark:bg-indigo-500/10' : 'border-slate-200 dark:border-slate-700'}`}>
+              <input type="radio" name="season-mode" className="mt-1 h-4 w-4 accent-indigo-600" checked={f.mode === k} onChange={() => setF({ ...f, mode: k })} />
+              <span><span className="block text-sm font-semibold">{label}</span><span className="block text-xs text-slate-500">{hint}</span></span>
+            </label>
+          ))}
+        </div>
+        {f.mode === 'SCHEDULED' && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="First day" error={errors.from}><input type="date" className="input" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
+            <Field label="Last day" error={errors.to}><input type="date" className="input" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
+          </div>
+        )}
+        <p className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Right now it is <b>{s.activeNow ? 'on' : 'off'}</b> (the app's date is {s.today}). People who ask their device for less motion see it without falling snow or movement.{' '}
+            <Link to="/profile?preview=festive" className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline dark:text-cyan-300">Preview on my profile<ExternalLink className="h-3 w-3" /></Link></span>
+        </p>
+      </Section>
+      <div className="sticky bottom-4 z-10 flex justify-end gap-2">
+        {dirty && <span className="mr-auto self-center rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Unsaved changes</span>}
+        <button className="btn-primary shadow-lg" disabled={!dirty || saving} onClick={save}>{saving ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />}Save</button>
+      </div>
+    </div>
+  )
+}

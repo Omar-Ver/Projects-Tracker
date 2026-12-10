@@ -49,6 +49,10 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/assets/**")
                 .addResourceLocations("classpath:/static/assets/")
                 .setCacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable());
+        // the sticker cut-out model: its file name carries its version, so browsers may keep it (it is large)
+        registry.addResourceHandler("/cutout/**")
+                .addResourceLocations("classpath:/static/cutout/")
+                .setCacheControl(CacheControl.maxAge(365, TimeUnit.DAYS).cachePublic().immutable());
         // icons rarely change: a day is enough
         registry.addResourceHandler("/favicon.ico", "/favicon-*.png", "/apple-touch-icon.png")
                 .addResourceLocations("classpath:/static/")
@@ -61,7 +65,8 @@ public class WebConfig implements WebMvcConfigurer {
                     protected Resource getResource(String resourcePath, Resource location) throws IOException {
                         Resource requested = location.createRelative(resourcePath);
                         if (requested.exists() && requested.isReadable()) return requested;
-                        if (resourcePath.startsWith("api/")) return null;
+                        // a missing API address or model file is a 404, never the app's page
+                        if (resourcePath.startsWith("api/") || resourcePath.startsWith("cutout/")) return null;
                         Resource index = new ClassPathResource("/static/index.html");
                         return index.exists() ? index : null;
                     }

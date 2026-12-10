@@ -310,7 +310,11 @@ public class ProjectReportService {
         }
         boolean resigning(Stint s) {
             Employee e = s.employee();
-            return working(s) && e.getLastWorkingDay() != null
+            if (!working(s)) return false;
+            // marked as resigned without a last working day yet: resigning from the day it was recorded
+            if (e.getStatus() == EmployeeStatus.RESIGNING && e.getLastWorkingDay() == null)
+                return e.getResignationRecordedOn() == null || !e.getResignationRecordedOn().isAfter(asOf);
+            return e.getLastWorkingDay() != null
                     && (e.getStatus() == EmployeeStatus.RESIGNING || e.getStatus() == EmployeeStatus.RESIGNED)
                     && (e.getResignedOn() == null || !e.getResignedOn().isAfter(asOf));
         }

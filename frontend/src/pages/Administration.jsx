@@ -105,7 +105,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
     if (show === 'active' && !u.enabled) return false
     if (show === 'inactive' && u.enabled) return false
     const n = q.trim().toLowerCase()
-    return !n || [u.fullName, u.username, u.roleLabel].some((s) => s?.toLowerCase().includes(n))
+    return !n || [u.fullName, u.username, u.roleLabel, u.hrCode, u.email].some((s) => s?.toLowerCase().includes(n))
   }), [rows, q, show])
 
   const setEnabled = async (u, enabled) => {
@@ -163,6 +163,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
                   <td className="td">
                     <p className="font-semibold">{u.fullName}{self && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}</p>
                     <p className="font-mono text-xs text-slate-500">{u.username}</p>
+                    {(u.hrCode || u.email) && <p className="text-[11px] text-slate-500">{[u.hrCode, u.email].filter(Boolean).join(' · ')}</p>}
                     <p className="text-[11px] text-slate-400">Last sign-in: {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'never'}</p>
                   </td>
                   <td className="td text-sm font-medium">{u.roleLabel}</td>
@@ -222,8 +223,8 @@ function UserModal({ user, catalog, onClose, onSaved }) {
     if (!open) return
     const fallback = catalog.appRoles.find((r) => r.name === 'Viewer (read-only)') || catalog.appRoles[0]
     setF(editing
-      ? { fullName: user.fullName, roleId: user.roleId ?? '', permissions: user.permissions, enabled: user.enabled }
-      : { username: '', fullName: '', roleId: fallback?.id ?? '', permissions: [], password: '' })
+      ? { fullName: user.fullName, roleId: user.roleId ?? '', permissions: user.permissions, enabled: user.enabled, hrCode: user.hrCode || '', email: user.email || '' }
+      : { username: '', fullName: '', roleId: fallback?.id ?? '', permissions: [], password: '', hrCode: '', email: '' })
     setErrors({})
   }, [open]) // eslint-disable-line
   if (!open || !f.permissions) return null
@@ -234,8 +235,8 @@ function UserModal({ user, catalog, onClose, onSaved }) {
     try {
       const roleFields = custom ? { roleId: null, role: 'CUSTOM', permissions: f.permissions } : { roleId: Number(f.roleId) }
       const r = editing
-        ? await api.put(`/api/users/${user.id}`, { fullName: f.fullName, enabled: f.enabled, ...roleFields })
-        : await api.post('/api/users', { username: f.username, fullName: f.fullName, password: f.password || null, ...roleFields })
+        ? await api.put(`/api/users/${user.id}`, { fullName: f.fullName, enabled: f.enabled, hrCode: f.hrCode, email: f.email, ...roleFields })
+        : await api.post('/api/users', { username: f.username, fullName: f.fullName, password: f.password || null, hrCode: f.hrCode, email: f.email, ...roleFields })
       toast.success(editing ? 'User updated' : 'User created', editing ? user.username : f.username.toLowerCase())
       onSaved(r, !editing)
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save user', errorText(e)) } finally { setBusy(false) }
@@ -251,6 +252,12 @@ function UserModal({ user, catalog, onClose, onSaved }) {
             </Field>
           )}
           <Field label="Full name" required error={errors.fullName}><input className="input" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
+          <Field label="HR code" error={errors.hrCode} hint="Shown on their profile">
+            <input className={`input ${errors.hrCode ? 'input-error' : ''}`} maxLength={30} value={f.hrCode} onChange={(e) => setF({ ...f, hrCode: e.target.value })} />
+          </Field>
+          <Field label="Work email" error={errors.email} hint="Shown on their profile">
+            <input type="email" className={`input ${errors.email ? 'input-error' : ''}`} maxLength={200} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          </Field>
           <Field label="Role" required error={errors.roleId || errors.role}>
             <select className="input" value={f.roleId} onChange={(e) => setF({ ...f, roleId: e.target.value === '' ? '' : Number(e.target.value), permissions: e.target.value === '' ? (role?.permissions || f.permissions) : f.permissions })}>
               {catalog.appRoles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}

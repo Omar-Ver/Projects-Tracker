@@ -41,6 +41,6 @@ public class ReportController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + "-" + LocalDate.now() + (isPdf ? ".pdf" : ".xlsx") + "\"")
                 .header(HttpHeaders.CONTENT_TYPE, isPdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                .body(isPdf ? pdf.render(r) : reports.excel(r));
+                .body(isPdf ? pdf.render(r, new ReportPdfService.PdfOptions(req.pdfSections(), req.chart())) : reports.excel(r));
     }
 }

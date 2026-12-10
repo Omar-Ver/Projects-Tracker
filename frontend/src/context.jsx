@@ -84,7 +84,7 @@ export function AuthProvider({ children }) {
   const [expired, setExpired] = useState(false)
 
   const apply = useCallback((me) => {
-    setState(me?.authenticated ? { loading: false, user: me.user, permissions: me.permissions || [] } : SIGNED_OUT)
+    setState(me?.authenticated ? { loading: false, user: { ...me.user, avatarId: me.avatarId ?? null }, permissions: me.permissions || [] } : SIGNED_OUT)
   }, [])
   const refresh = useCallback(() => api.get('/api/auth/me').then(apply).catch(() => setState(SIGNED_OUT)), [apply])
 

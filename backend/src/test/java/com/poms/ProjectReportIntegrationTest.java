@@ -65,6 +65,17 @@ class ProjectReportIntegrationTest {
         return m;
     }
 
+    /** An outline project row and the rows under it. */
+    private static List<JsonNode> projectBlock(JsonNode rows, String project) {
+        List<JsonNode> out = new java.util.ArrayList<>();
+        boolean in = false;
+        for (JsonNode row : rows) {
+            if (row.get("_level").asInt() == 0) in = project.equals(row.get("item").asText());
+            if (in) out.add(row);
+        }
+        return out;
+    }
+
     private void hire(String name, String email, String phone, LocalDate hireDate, long lineId) throws Exception {
         send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", name, "email", email, "phone", phone, "role", "Dev",
                 "hireDate", hireDate.toString(), "lineItemId", lineId, "additionalHeadcount", true), 201);
@@ -136,6 +147,78 @@ class ProjectReportIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         assertThat(new String(otherPdf, 0, 5)).isEqualTo("%PDF-");
         send(post("/api/reports/run"), Map.of("dataset", "projects", "groupBy", "team"), 422);
+    }
+
+    @Test
+    void reportsSayRepeatedDetailsOnceSortAndKeepTheColumnOrder() throws Exception {
+        LocalDate t = clock.today();
+        long projectId = send(post("/api/projects"), Map.of("name", "Arrange Project"), 201).get("id").asLong();
+        for (String[] p : new String[][]{{"PO-ARR-1", "2"}, {"PO-ARR-2", "6"}, {"PO-ARR-3", "4"}}) {
+            Map<String, Object> body = new HashMap<>(Map.of("poNumber", p[0], "projectId", projectId, "currency", "EGP",
+                    "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(Integer.parseInt(p[1])).toString(),
+                    "lineItems", List.of(line("1", "Dev", 1000, 1))));
+            body.put("spocName", "Nour Spoc");
+            send(post("/api/purchase-orders"), body, 201);
+        }
+        // a second project with another SPOC, so the SPOC is not the same on every row of the report
+        long other = send(post("/api/projects"), Map.of("name", "Arrange Other Project"), 201).get("id").asLong();
+        Map<String, Object> otherPo = new HashMap<>(Map.of("poNumber", "PO-ARR-9", "projectId", other, "currency", "EGP",
+                "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(3).toString(), "lineItems", List.of(line("1", "Dev", 1000, 1))));
+        otherPo.put("spocName", "Omar Other");
+        send(post("/api/purchase-orders"), otherPo, 201);
+        Map<String, Object> req = new HashMap<>(Map.of("dataset", "projects", "groupBy", "po", "layout", "outline",
+                "status", "ACTIVE", "columns", List.of("endDate", "poStatus", "spoc", "startDate", "headcount")));
+
+        // only active POs: their status is said once, under the title, not on every row
+        JsonNode r = send(post("/api/reports/run"), req, 200);
+        List<String> keys = new java.util.ArrayList<>();
+        r.get("columns").forEach(c -> keys.add(c.get("key").asText()));
+        assertThat(keys).doesNotContain("poStatus");
+        assertThat(r.get("subtitle").asText()).contains("PO status: Active");
+        // one SPOC for all the project's POs: named on the project row only
+        List<JsonNode> block = projectBlock(r.get("rows"), "Arrange Project");
+        assertThat(block).hasSize(4);
+        assertThat(block.get(0).get("spoc").asText()).isEqualTo("Nour Spoc");
+        for (int i = 1; i < block.size(); i++) assertThat(block.get(i).get("spoc").isNull()).isTrue();
+        // the columns in the order asked for, after the name column
+        assertThat(keys).containsSubsequence("item", "endDate", "spoc", "startDate", "headcount");
+
+        // sorted: the POs by end date, latest first, still under their project
+        req.put("sortBy", "endDate"); req.put("sortDir", "desc");
+        block = projectBlock(send(post("/api/reports/run"), req, 200).get("rows"), "Arrange Project");
+        assertThat(List.of(block.get(1).get("item").asText(), block.get(2).get("item").asText(), block.get(3).get("item").asText()))
+                .containsExactly("PO PO-ARR-2", "PO PO-ARR-3", "PO PO-ARR-1");
+        // sorted by a column that then left the report (unticked): the report still runs, in its own order
+        req.remove("sortBy");
+        String ownOrder = send(post("/api/reports/run"), req, 200).get("rows").toString();
+        req.put("sortBy", "salaryOfTheMoon");
+        assertThat(send(post("/api/reports/run"), req, 200).get("rows").toString()).isEqualTo(ownOrder);
+        List<String> shown = List.of("endDate", "poStatus", "spoc", "startDate", "headcount");
+        req.put("columns", List.of("poStatus", "spoc", "startDate", "headcount")); req.put("sortBy", "endDate");
+        JsonNode unticked = send(post("/api/reports/run"), req, 200);
+        assertThat(unticked.get("columns").toString()).doesNotContain("\"endDate\"");
+        req.put("columns", shown);
+        req.remove("sortBy");
+
+        // turned off: every row says it again; the flat table never moves values to a parent
+        req.put("compact", false);
+        JsonNode full = send(post("/api/reports/run"), req, 200);
+        assertThat(full.get("columns").toString()).contains("\"poStatus\"");
+        assertThat(projectBlock(full.get("rows"), "Arrange Project").get(1).get("spoc").asText()).isEqualTo("Nour Spoc");
+        req.put("compact", true); req.put("layout", "table");
+        JsonNode flat = send(post("/api/reports/run"), req, 200);
+        assertThat(flat.get("columns").toString()).contains("\"spoc\"");
+        flat.get("rows").forEach(row -> { if (row.get("poNumber").asText().startsWith("PO-ARR-") && !row.get("poNumber").asText().equals("PO-ARR-9"))
+            assertThat(row.get("spoc").asText()).isEqualTo("Nour Spoc"); });
+
+        // the PDF with the chart from the screen, in the order asked for
+        req.put("layout", "outline");
+        req.put("pdfSections", List.of("chart", "table"));
+        req.put("chart", Map.of("kind", "split", "type", "int", "title", "Headcount", "categories", List.of("PO-ARR-1", "PO-ARR-2", "PO-ARR-3"),
+                "series", List.of(Map.of("label", "Headcount", "values", List.of(1, 1, 1)))));
+        byte[] pdf = mvc.perform(post("/api/reports/export?format=pdf").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(req)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        assertThat(new String(pdf, 0, 5)).isEqualTo("%PDF-");
     }
 
     @Test

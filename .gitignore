@@ -27,3 +27,6 @@ backups/
 
 # jar copied here by docker-run.ps1
 docker-local/
+
+# sticker cut-out model, downloaded at build time (frontend/scripts/fetch-cutout-model.mjs)
+frontend/public/cutout/
