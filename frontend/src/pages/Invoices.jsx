@@ -38,6 +38,7 @@ function Generator({ onIssued }) {
   const [loading, setLoading] = useState(false)
   const [issuing, setIssuing] = useState(false)
   const [askIssue, setAskIssue] = useState(false)   // amounts left out: confirm before issuing
+  const [fileName, setFileName] = useState('')   // empty = the default name
 
   useEffect(() => { if (date && !period) setPeriod(date.systemDate.slice(0, 7)) }, [date]) // eslint-disable-line
   useEffect(() => {
@@ -56,6 +57,7 @@ function Generator({ onIssued }) {
       .catch((e) => toast.error('Could not generate invoice', e.message))
       .finally(() => setLoading(false))
   }, [period, filterKey, version]) // eslint-disable-line
+  useEffect(() => { setFileName('') }, [period, filterKey])
 
   // POs with billable time this month that aren't (fully) invoiced yet: a banner whose Review button opens the list
   const [billing, setBilling] = useState(null)
@@ -83,7 +85,8 @@ function Generator({ onIssued }) {
   const spocOptions = [...new Map([...pos, ...projects].map((x) => (x.spocName || '').trim()).filter(Boolean)
     .map((s) => [s.toLowerCase(), s])).values()].sort((a, b) => a.localeCompare(b)).map((s) => ({ value: s, label: s }))
 
-  const exportAs = (format) => api.download('/api/invoices/preview/export' + qs({ ...params, format })).catch((e) => toast.error('Export failed', e.message))
+  const defaultName = defaultInvoiceName(preview, pos)
+  const exportAs = (format) => downloadAs('/api/invoices/preview/export' + qs({ ...params, format }), format, fileName, defaultName).catch((e) => toast.error('Export failed', e.message))
 
   const issue = async () => {
     setIssuing(true)
@@ -116,6 +119,7 @@ function Generator({ onIssued }) {
           <MultiSelect icon={UserRound} ariaLabel="SPOC" allLabel="All SPOCs" noun="SPOCs" value={spocs} onChange={setSpocs} options={spocOptions} />
         </div>
         <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-4">
+          <FileNameField value={fileName} onChange={setFileName} fallback={defaultName} />
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('sheet')} title={SHEET_TIP}><Sheet className="h-4 w-4" />Billing sheet</button>
@@ -245,6 +249,10 @@ function Issued({ viewing, setViewing }) {
   const [rows, setRows] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [issuedName, setIssuedName] = useState('')   // empty = the default name
+  const [pos, setPos] = useState([])
+  useEffect(() => { api.get('/api/purchase-orders').then(setPos).catch(() => {}) }, [version])
+  useEffect(() => { setIssuedName('') }, [viewing])
   const load = () => api.get('/api/invoices').then(setRows).catch(() => setRows([]))
   useEffect(() => { load() }, [version, viewing]) // eslint-disable-line
 
@@ -268,12 +276,14 @@ function Issued({ viewing, setViewing }) {
 
   if (viewing) {
     const s = viewing.summary
-    const exportAs = (format) => api.download(`/api/invoices/${s.id}/export?format=${format}`).catch((e) => toast.error('Export failed', e.message))
+    const issuedDefault = defaultInvoiceName(viewing.content, pos)
+    const exportAs = (format) => downloadAs(`/api/invoices/${s.id}/export?format=${format}`, format, issuedName, issuedDefault).catch((e) => toast.error('Export failed', e.message))
     return (
       <>
         <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
           <button className="btn-ghost" onClick={() => setViewing(null)}><ArrowLeft className="h-4 w-4" />All invoices</button>
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap items-end gap-2">
+            <div className="w-64"><FileNameField value={issuedName} onChange={setIssuedName} fallback={issuedDefault} /></div>
             <button className="btn-secondary" onClick={() => exportAs('csv')}><FileDown className="h-4 w-4" />CSV</button>
             <button className="btn-secondary" onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
             <button className="btn-secondary" onClick={() => exportAs('sheet')} title={SHEET_TIP}><Sheet className="h-4 w-4" />Billing sheet</button>
@@ -440,3 +450,44 @@ function InvoiceDocument({ p, title, issuedAt }) {
     </div>
   )
 }
+
+// ------------------------------------------------------------------ file names for invoice downloads
+
+const EXT = { pdf: '.pdf', sheet: '.xlsx', xlsx: '.xlsx', csv: '.csv' }
+const englishMonth = (m) => new Date(2000, m - 1, 1).toLocaleString('en-US', { month: 'long' })
+/** Characters Windows doesn't allow in file names are dropped. */
+const safeName = (s) => String(s || '').replace(/[\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
+
+/**
+ * Default name of an invoice file:
+ * one PO -> "Project - November - PO-123" (the PO's own project); one project -> "Project - November";
+ * anything wider -> "Invoice - November".
+ */
+function defaultInvoiceName(p, pos) {
+  if (!p) return ''
+  const month = englishMonth(p.month)
+  const byNo = new Map((pos || []).map((o) => [String(o.poNumber).toUpperCase(), o]))
+  if (p.poNumber) {
+    const project = byNo.get(String(p.poNumber).toUpperCase())?.projectName || p.projectName
+    return safeName(project ? `${project} - ${month} - ${p.poNumber}` : `Invoice - ${month} - ${p.poNumber}`)
+  }
+  // the POs on the invoice all belong to one project (or one project was chosen): the whole project
+  const projects = new Set((p.lines || []).map((l) => byNo.get(String(l.poNumber).toUpperCase())?.projectName).filter(Boolean))
+  const project = projects.size === 1 ? [...projects][0] : p.projectName
+  return safeName(project ? `${project} - ${month}` : `Invoice - ${month}`)
+}
+
+/** The file name box next to the download buttons: empty = the default (shown greyed). */
+function FileNameField({ value, onChange, fallback }) {
+  return (
+    <div className="min-w-[16rem] flex-1">
+      <label className="label">File name</label>
+      <input className="input" value={value} placeholder={fallback} maxLength={150} onChange={(e) => onChange(e.target.value)}
+        title="Name of the downloaded billing sheet, PDF, Excel or CSV. Leave empty for the default." />
+    </div>
+  )
+}
+
+/** Downloads one format with the chosen (or default) name. */
+const downloadAs = (url, format, chosen, fallback) =>
+  api.download(url, undefined, (safeName(chosen) || fallback || 'Invoice') + EXT[format])

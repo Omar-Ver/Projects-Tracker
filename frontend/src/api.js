@@ -62,7 +62,8 @@ function safeJson(t) {
 }
 
 /** Downloads a file: GET `path`, or POST `body` as JSON when one is given (e.g. a report definition). */
-async function download(path, body) {
+/** Downloads a file; name (optional) overrides the server's file name (any language works this way). */
+async function download(path, body, name) {
   const opts = { credentials: 'same-origin' }
   if (body !== undefined) {
     opts.method = 'POST'
@@ -83,7 +84,7 @@ async function download(path, body) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = match ? match[1] : 'export'
+  a.download = name || (match ? match[1] : 'export')
   document.body.appendChild(a)
   a.click()
   a.remove()
