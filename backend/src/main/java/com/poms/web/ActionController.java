@@ -27,10 +27,22 @@ public class ActionController {
 
     private final ActionService actions;
     private final SavedFilterRepository saved;
+    private final com.poms.service.LwdReminderService lwdReminders;
 
-    public ActionController(ActionService actions, SavedFilterRepository saved) {
-        this.actions = actions; this.saved = saved;
+    public ActionController(ActionService actions, SavedFilterRepository saved, com.poms.service.LwdReminderService lwdReminders) {
+        this.actions = actions; this.saved = saved; this.lwdReminders = lwdReminders;
     }
+
+    /** People resigned without a last working day that the signed-in user is due to be reminded about (the pop-up). */
+    @GetMapping("/actions/lwd-reminders")
+    public List<com.poms.service.LwdReminderService.DueReminder> lwdReminders() { return lwdReminders.due(); }
+
+    public record SnoozeRequest(@jakarta.validation.constraints.NotEmpty @Size(max = 500) List<Long> employeeIds, java.time.LocalDate remindOn) {}
+
+    /** Remind me again on a date, or in a week when no date is given. */
+    @PostMapping("/actions/lwd-reminders/snooze")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void snooze(@Valid @RequestBody SnoozeRequest req) { lwdReminders.snooze(req.employeeIds(), req.remindOn()); }
 
     /** People and vacancies on closed / expired / soon-ending POs; poId narrows it to one PO. */
     @GetMapping("/actions")

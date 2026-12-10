@@ -142,13 +142,13 @@ class WorkflowIntegrationTest {
     }
 
     @Test @Order(5)
-    void removingLwdRevertsToHiredAndCancelsVacancy() throws Exception {
+    void removingLwdRevertsToHiredAndRemovesVacancy() throws Exception {
         long id = employeePk("EMP-1002");
         mvc.perform(put("/api/employees/" + id + "/last-working-day").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"lastWorkingDay\":null}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.employee.status").value("HIRED"))
-                .andExpect(jsonPath("$.employee.vacanciesCreated[0].status").value("CANCELLED"));
+                .andExpect(jsonPath("$.employee.vacanciesCreated.length()").value(0));   // the unfilled replacement vacancy is removed
     }
 
     @Test @Order(6)

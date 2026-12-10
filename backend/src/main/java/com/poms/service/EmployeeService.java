@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 public class EmployeeService {
 
     private final EmployeeRepository employees;
+    private final LwdReminderRepository lwdReminders;
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final PurchaseOrderService poService;
@@ -31,7 +32,8 @@ public class EmployeeService {
                            VacantPositionRepository vacancies, PurchaseOrderService poService,
                            ClockService clock, InvoiceRepository invoices, SettingsService settings, AuditService audit,
                            ProjectRepository projects, EmployeeRewardRepository rewards,
-                           SalaryChangeRepository salaryChanges) {
+                           SalaryChangeRepository salaryChanges, LwdReminderRepository lwdReminders) {
+        this.lwdReminders = lwdReminders;
         this.projects = projects; this.rewards = rewards; this.salaryChanges = salaryChanges;
         this.employees = employees; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
@@ -41,7 +43,13 @@ public class EmployeeService {
     // ================================================================== queries
 
     @Transactional(readOnly = true)
-    public List<EmployeeSummary> list(String q, String status) {
+    public List<EmployeeSummary> list(String q, String status) { return list(q, status, null); }
+
+    /** field: search only one column (hrCode, name, email, phone, role, po, project, team); empty = all of them. */
+    @Transactional(readOnly = true)
+    public List<EmployeeSummary> list(String q, String status, String field) {
+        if (field != null && !field.isBlank() && !SEARCH_FIELDS.contains(field))
+            throw new ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Unknown search field: " + field, null);
         Map<Long, PoAssignment> current = assignments.findAllWithDetails().stream()
                 .filter(PoAssignment::isActive)
                 .collect(Collectors.toMap(a -> a.getEmployee().getId(), a -> a, (a, b) -> a));
@@ -61,7 +69,7 @@ public class EmployeeService {
         return employees.findAll().stream()
                 .filter(e -> status == null || status.isBlank() || e.displayStatus(today).equalsIgnoreCase(status))
                 .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId())), today, projectWithoutPo.get(e.getId())))
-                .filter(s -> needles.isEmpty() || needles.stream().anyMatch(n -> matches(s, n)))
+                .filter(s -> needles.isEmpty() || needles.stream().anyMatch(n -> matches(s, n, field)))
                 .sorted(Comparator.comparing(EmployeeSummary::employeeId))
                 .toList();
     }
@@ -72,8 +80,21 @@ public class EmployeeService {
         return Arrays.stream(q.split("[,;|\\t\\r\\n]+")).map(s -> s.trim().toLowerCase(Locale.ROOT)).filter(s -> !s.isEmpty()).distinct().toList();
     }
 
-    private static boolean matches(EmployeeSummary s, String needle) {
+    public static final Set<String> SEARCH_FIELDS = Set.of("hrCode", "name", "email", "phone", "role", "po", "project", "team");
+
+    private static boolean matches(EmployeeSummary s, String needle, String field) {
         String phoneNeedle = Normalizer.phone(needle);
+        if (field != null && !field.isBlank()) return switch (field) {
+            case "hrCode" -> contains(s.employeeId(), needle);
+            case "name" -> contains(s.fullName(), needle) || contains(s.shortName(), needle);
+            case "email" -> contains(s.email(), needle);
+            case "phone" -> phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle);
+            case "role" -> contains(s.role(), needle);
+            case "po" -> contains(s.currentPoNumber(), needle);
+            case "project" -> contains(s.projectName(), needle);
+            case "team" -> contains(s.team(), needle);
+            default -> false;
+        };
         return contains(s.employeeId(), needle) || contains(s.fullName(), needle)
                 || contains(s.email(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
                 || contains(s.projectName(), needle)
@@ -259,7 +280,7 @@ public class EmployeeService {
                             + " (" + contractEnd + ")."));
 
         Employee e = new Employee(code);
-        e.setSystemEmployeeId(Normalizer.isBlank(req.employeeId()) && req.autoGenerateId());   // auto-generated: real HR code needed later
+        e.setSystemEmployeeId(req.autoGenerateId());   // auto-generated: real HR code needed later
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(),
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
@@ -300,7 +321,7 @@ public class EmployeeService {
      */
     private EmployeeDetail onboardWithoutPo(CreateEmployeeRequest req, String code, VacantPosition vacancy) {
         Employee e = new Employee(code);
-        e.setSystemEmployeeId(Normalizer.isBlank(req.employeeId()) && req.autoGenerateId());
+        e.setSystemEmployeeId(req.autoGenerateId());
         apply(e, req.fullName(), req.email(), req.phone(), req.role(), req.hireDate(), req.monthlySalary(), req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
         if (!com.poms.security.Access.seesBudget()) e.setPositionBudget(null);
@@ -541,9 +562,17 @@ public class EmployeeService {
                 e.setStatus(EmployeeStatus.HIRED);
                 messages.add("Last working day removed - " + e.getEmployeeId() + " is back to HIRED.");
             }
+            // not leaving after all: the replacement vacancy opened for them (never filled) goes away, as do the reminders
+            e.setResignationRecordedOn(null);
+            lwdReminders.deleteByEmployeeId(e.getId());
             for (VacantPosition v : openFromThisEmployee) {
-                v.cancel("Last working day removed", currentUser(), today);
-                messages.add("Replacement vacancy #" + v.getId() + " cancelled.");
+                messages.add("Replacement vacancy #" + v.getId() + " removed.");
+                if (v.hasPo()) {
+                    PurchaseOrder po = v.getLineItem().getPurchaseOrder();
+                    audit.record("VACANCY_REMOVED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + v.getLineItem().getLineNumber(),
+                            "vacancy #" + v.getId() + " removed: " + e.getEmployeeId() + "'s resignation was undone");
+                }
+                vacancies.delete(v);
             }
             audit.record("LWD_REMOVED", "Employee", id, e.getEmployeeId(), String.join(" ", messages));
             return new LifecycleChange(detail(e), null, messages);
@@ -554,10 +583,13 @@ public class EmployeeService {
 
         PoAssignment active = assignments.findFirstByEmployeeIdAndActiveTrue(e.getId()).orElse(null);
         EmployeeStatus before = e.getStatus();
+        boolean wasMissing = before == EmployeeStatus.RESIGNING && e.getLastWorkingDay() == null;
         e.setLastWorkingDay(lwd);
         e.setStatus(EmployeeStatus.RESIGNING);
         if (before != EmployeeStatus.RESIGNING)
             messages.add("Status changed " + before + " -> RESIGNING (last working day " + lwd + ").");
+        else if (wasMissing)
+            messages.add("Last working day set to " + lwd + ".");
         else
             messages.add("Last working day updated to " + lwd + ".");
         // someone who resigns: the contract ends on the last working day
@@ -620,6 +652,53 @@ public class EmployeeService {
             PurchaseOrder po = created.getLineItem().getPurchaseOrder();
             audit.record("VACANCY_CREATED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + created.getLineItem().getLineNumber(),
                     "vacancy #" + created.getId() + " to replace " + e.getEmployeeId() + ", available from " + created.getAvailableFrom());
+        }
+        return new LifecycleChange(detail(e), DtoMapper.vacancy(created, clock.today()), messages);
+    }
+
+    /**
+     * Resigned, but the last working day isn't known yet: Resigning with no LWD. They stay on their PO line (billed
+     * as usual) and the profile and the "missing LWD" notification remind people to set the date. Removing the
+     * resignation (an empty LWD) takes them back to Hired.
+     */
+    @Transactional
+    public LifecycleChange resign(Long id, ResignRequest req) {
+        Employee e = find(id);
+        if (e.getStatus() == EmployeeStatus.RESIGNED)
+            throw ApiException.rule("Employee has already resigned.", Map.of("status", e.getEmployeeId() + " has already left."));
+        if (e.getStatus() == EmployeeStatus.RESIGNING)
+            throw ApiException.rule("Already resigning.", Map.of("status", e.getEmployeeId() + " is already marked as resigning"
+                    + (e.getLastWorkingDay() == null ? "; set the last working day." : " (last working day " + e.getLastWorkingDay() + ").")));
+        List<String> messages = new ArrayList<>();
+        VacantPosition created = null;
+        boolean replace = Boolean.TRUE.equals(req.requireReplacement());
+        if (replace) {
+            // the replacement starts the day after the last working day: unknown yet, so no date until it is set
+            PoAssignment active = assignments.findFirstByEmployeeIdAndActiveTrue(e.getId()).orElse(null);
+            if (active == null)
+                throw ApiException.rule("No active PO allocation to back-fill.", Map.of("requireReplacement",
+                        e.getEmployeeId() + " has no active PO line item, so no vacancy can be opened. Choose No, or assign them to a PO first."));
+            if (vacancies.findLiveByVacatedById(e.getId()).isEmpty()) {
+                checkDuplicateVacancy(active.getLineItem(), req.allowDuplicateVacancy());
+                created = vacancies.save(new VacantPosition(active.getLineItem(), active.getMonthlyRate(), e.getRole(), e, null));
+                created.setProject(active.getProject());
+                messages.add("Vacant position opened on " + active.getLineItem().getPurchaseOrder().getPoNumber() + " / line "
+                        + active.getLineItem().getLineNumber() + ": available from the day after the last working day, once it is set.");
+            }
+        }
+        e.setStatus(EmployeeStatus.RESIGNING);
+        e.setReplacementRequested(replace);
+        e.setResignationRecordedOn(clock.today());
+        String reason = blankToNull(req.reason());
+        if (reason != null) e.setResignationReason(reason);
+        messages.add(0, e.getEmployeeId() + " marked as resigned. Set the last working day as soon as it is known.");
+        if (!replace) messages.add("No replacement: the PO slot is released after the last working day.");
+        audit.record("RESIGNATION_RECORDED", "Employee", id, e.getEmployeeId(), e.getFullName() + " resigned; last working day not set yet"
+                + (reason != null ? " (reason: " + reason + ")" : "") + "; replacement " + (replace ? "requested" : "not needed"));
+        if (created != null) {
+            PurchaseOrder po = created.getLineItem().getPurchaseOrder();
+            audit.record("VACANCY_CREATED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + created.getLineItem().getLineNumber(),
+                    "vacancy #" + created.getId() + " to replace " + e.getEmployeeId() + ", from the day after their last working day (not set yet)");
         }
         return new LifecycleChange(detail(e), DtoMapper.vacancy(created, clock.today()), messages);
     }

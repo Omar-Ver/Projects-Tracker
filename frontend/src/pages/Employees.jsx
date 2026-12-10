@@ -47,11 +47,39 @@ export default function Employees() {
   )
 }
 
+// The search box can look in one column only; the keys match the backend's EmployeeService.SEARCH_FIELDS
+const SEARCH_FIELDS = [
+  { key: '', label: 'All fields' },
+  { key: 'hrCode', label: 'HR code' },
+  { key: 'name', label: 'Name' },
+  { key: 'email', label: 'Email' },
+  { key: 'phone', label: 'Phone' },
+  { key: 'role', label: 'Role' },
+  { key: 'po', label: 'PO number' },
+  { key: 'project', label: 'Project' },
+  { key: 'team', label: 'Team' },
+]
+const digits = (s) => (s || '').replace(/\D/g, '')
+function searchValues(e, field) {
+  switch (field) {
+    case 'hrCode': return [e.employeeId]
+    case 'name': return [e.fullName, e.shortName]
+    case 'email': return [e.email]
+    case 'phone': return [e.phone, digits(e.phone)]
+    case 'role': return [e.role]
+    case 'po': return [e.currentPoNumber]
+    case 'project': return [e.projectName]
+    case 'team': return [e.team]
+    default: return [e.employeeId, e.fullName, e.email, e.role, e.currentPoNumber, e.projectName, e.shortName, e.team, e.phone, digits(e.phone)]
+  }
+}
+
 function EmployeeTable() {
   const { version, refresh, date } = useSystem()
   const { can } = useAuth()
   const navigate = useNavigate()
   const [q, setQ] = useState('')
+  const [field, setField] = useState('')
   const [status, setStatus] = useState('')
   const [project, setProject] = useState('')
   const [move, setMove] = useState(null)
@@ -59,8 +87,8 @@ function EmployeeTable() {
   const [rows, setRows] = useState(null)
 
   useEffect(() => {
-    api.get('/api/employees' + qs({ q: dq, status })).then(setRows).catch(() => setRows([]))
-  }, [dq, status, version])
+    api.get('/api/employees' + qs({ q: dq, status, field })).then(setRows).catch(() => setRows([]))
+  }, [dq, status, field, version])
 
   const [team, setTeam] = useState('')
   const teams = useTeams()
@@ -71,8 +99,8 @@ function EmployeeTable() {
   // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
   const terms = useMemo(() => dq.split(/[,;|\t\r\n]+/).map((t) => t.trim()).filter(Boolean), [dq])
   const notFound = useMemo(() => (terms.length < 2 || !rows ? [] : terms.filter((t) => !rows.some((e) =>
-    [e.employeeId, e.fullName, e.email, e.role, e.currentPoNumber, e.projectName, e.shortName, e.team, e.phone]
-      .some((v) => v && v.toLowerCase().includes(t.toLowerCase()))))), [terms, rows])
+    searchValues(e, field).some((v) => v && v.toLowerCase().includes(t.toLowerCase()))))), [terms, rows, field])
+  const fieldLabel = SEARCH_FIELDS.find((f) => f.key === field)?.label
   // a pasted column (new lines / tabs) becomes a comma-separated list in the one-line search box
   const onPaste = (ev) => {
     const text = ev.clipboardData.getData('text')
@@ -104,10 +132,16 @@ function EmployeeTable() {
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" placeholder="Search by HR code, name, email, phone, role, PO or project… (several: separate with commas or paste a list)"
-            value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Separate several HR codes or PO numbers with commas, or paste a column from Excel" />
+        <div className="flex flex-1 gap-2">
+          <select className="input w-36 shrink-0" value={field} onChange={(e) => setField(e.target.value)} aria-label="Search in">
+            {SEARCH_FIELDS.map((f) => <option key={f.key} value={f.key}>{f.key ? f.label : 'All fields'}</option>)}
+          </select>
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input className="input pl-9" aria-label="Search employees"
+              placeholder={field ? `Search by ${fieldLabel}… (several: separate with commas or paste a list)` : 'Search by HR code, name, email, phone, role, PO or project… (several: separate with commas or paste a list)'}
+              value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Separate several values with commas, or paste a column from Excel" />
+          </div>
         </div>
         <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
@@ -180,7 +214,7 @@ function EmployeeTable() {
                 <p className="whitespace-nowrap">{fmtDate(e.hireDate)}</p>
                 {e.status === 'WAITING_TO_JOIN'
                   ? <p className="text-xs font-semibold text-sky-600">joins {fmtDate(e.hireDate)}</p>
-                  : <p className="whitespace-nowrap text-xs text-slate-500">{e.lastWorkingDay ? `LWD ${fmtDate(e.lastWorkingDay)}` : '—'}</p>}
+                  : <p className="whitespace-nowrap text-xs text-slate-500">{e.lastWorkingDay ? `LWD ${fmtDate(e.lastWorkingDay)}` : e.status === 'RESIGNING' ? <span className="font-semibold text-amber-600 dark:text-amber-400">LWD missing</span> : '—'}</p>}
               </td>
               <td className="px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">

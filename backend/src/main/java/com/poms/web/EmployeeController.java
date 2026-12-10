@@ -33,8 +33,9 @@ public class EmployeeController {
 
     @GetMapping("/employees")
     @Operation(summary = "Employee directory (search by ID, name, email, phone, role, PO, project)")
-    public List<EmployeeSummary> list(@RequestParam(required = false) String q, @RequestParam(required = false) String status) {
-        return service.list(q, status);
+    public List<EmployeeSummary> list(@RequestParam(required = false) String q, @RequestParam(required = false) String status,
+                                      @RequestParam(required = false) String field) {
+        return service.list(q, status, field);
     }
 
     @GetMapping("/employees/{id}")
@@ -94,6 +95,10 @@ public class EmployeeController {
     public LifecycleChange setLastWorkingDay(@PathVariable Long id, @RequestBody LastWorkingDayRequest req) {
         return service.setLastWorkingDay(id, req);
     }
+
+    @PutMapping("/employees/{id}/resign")
+    @Operation(summary = "Mark as resigned before the last working day is known (Resigning; reminded until the LWD is set)")
+    public LifecycleChange resign(@PathVariable Long id, @Valid @RequestBody ResignRequest req) { return service.resign(id, req); }
 
     @PutMapping("/employees/{id}/confirm-employee-id")
     @Operation(summary = "Keep the current (system-made) Employee ID as the real one")

@@ -7,6 +7,7 @@ import {
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
 import { NotificationBell } from './components/ActionCenter'
+import LwdReminders from './components/LwdReminders'
 import BrandMark from './components/BrandMark'
 import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
 import { Spinner } from './components/ui'
@@ -199,6 +200,7 @@ function Shell() {
           </button>
           <button className={`${iconBtn} xl:hidden`} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search"><Search size={18} /></button>
           <NotificationBell />
+          <LwdReminders />
           <button onClick={toggle} className={`${iconBtn} hidden sm:inline-flex`} title={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Toggle theme">
             {dark ? <Sun size={18} /> : <Moon size={18} />}
           </button>

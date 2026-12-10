@@ -132,6 +132,8 @@ export function AuthProvider({ children }) {
       costSplit: has('ADMIN') || has('COST_SPLIT'),
       // rates of people who resigned / left a line, and charges on a PO line without a candidate (granted in Administration)
       ratePast: has('ADMIN') || has('RATE_PAST'), lineCharges: has('ADMIN') || has('LINE_CHARGES'),
+      // the Resign button on a profile (marks resigned before the last working day is known)
+      markResigned: has('ADMIN') || has('MARK_RESIGNED'),
       // teams on people and positions, a project's SPOC, onboarding before the PO arrives (granted in Administration)
       teams: has('ADMIN') || has('TEAMS'), projectSpoc: has('ADMIN') || has('PROJECT_SPOC'), hireWithoutPo: has('ADMIN') || has('HIRE_WITHOUT_PO'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields

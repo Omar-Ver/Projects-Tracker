@@ -125,6 +125,7 @@ public class PoConsumptionService {
         // open vacancies: planned from when they're available (never before tomorrow)
         for (VacantPosition v : vacancies.findAllWithDetails()) {
             if (v.getStatus() != VacancyStatus.OPEN || !v.hasPo() || !lineIds.contains(v.getLineItem().getId()) || v.getMonthlyRate() == null) continue;
+            if (v.waitsForLeaverDate()) continue;   // the leaver is still billed until their last working day is set
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), start), today.plusDays(1));
             for (YearMonth y = YearMonth.from(from); !from.isAfter(end) && !y.isAfter(last); y = y.plusMonths(1)) {
                 LocalDate ms = ProRata.max(y.atDay(1), from), me = ProRata.minOpen(y.atEndOfMonth(), end);

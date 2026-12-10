@@ -76,7 +76,7 @@ class JoiningIntegrationTest {
         long projectId = fetch("/api/projects").get(0).get("id").asLong();
         JsonNode po = send(post("/api/purchase-orders"), Map.of("poNumber", "PO-JOIN-1", "projectId", projectId,
                 "startDate", today.minusMonths(2).toString(), "endDate", today.plusMonths(10).toString(),
-                "lineItems", List.of(Map.of("lineNumber", "1", "description", "Dev", "monthlyRate", 30000, "headcount", 3))), 201);
+                "lineItems", List.of(Map.of("lineNumber", "1", "description", "Dev", "monthlyRate", 30000, "headcount", 4))), 201);
         long line = po.get("lineItems").get(0).get("id").asLong();
 
         // joins in 10 days, ID made by the system -> Waiting to join, no reminder yet
@@ -90,6 +90,14 @@ class JoiningIntegrationTest {
         assertThat(listed).isTrue();
         for (JsonNode e : fetch("/api/employees?status=HIRED")) assertThat(e.get("id").asLong()).isNotEqualTo(futureId);
         assertThat(inNewIds(futureId)).isFalse();
+
+        // the Add candidate form sends the generated ID it showed (auto-generate ticked): still a temporary ID
+        String shown = fetch("/api/employees/next-id").get("employeeId").asText();
+        JsonNode fromForm = send(post("/api/employees"), Map.of("autoGenerateId", true, "employeeId", shown, "fullName", "Form Joiner",
+                "email", "form.joiner@example.test", "phone", "+201000000404", "role", "Dev", "hireDate", today.plusDays(10).toString(),
+                "lineItemId", line, "additionalHeadcount", true), 201);
+        assertThat(fromForm.get("employeeId").asText()).isEqualTo(shown);
+        assertThat(fromForm.get("systemEmployeeId").asBoolean()).isTrue();
 
         // joined yesterday with a system ID -> Hired, and the reminder lists them
         JsonNode joined = send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Fresh Joiner", "email", "fresh.joiner@example.test",

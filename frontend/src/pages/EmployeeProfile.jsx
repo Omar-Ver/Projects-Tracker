@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Mail, Phone, CalendarDays, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2,
-  Users, StickyNote, Clock, IdCard, Plus,
+  Users, StickyNote, Clock, IdCard, Plus, CalendarX2,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
@@ -32,6 +32,7 @@ export default function EmployeeProfile() {
   const [askReplacement, setAskReplacement] = useState(false)
   const [dupVacancy, setDupVacancy] = useState(null) // { message } : the PO line already has an open vacancy
   const [pastOpen, setPastOpen] = useState(false)
+  const [resignOpen, setResignOpen] = useState(false)   // the Resign button's dialog
   const removePast = async (a) => {
     if (!window.confirm(`Remove ${a.poNumber} line ${a.lineNumber} (${a.startDate} to ${a.endDate}) from the history?`)) return
     try { await api.del(`/api/employees/${id}/past-assignments/${a.id}`); toast.success('Removed from the PO history'); refresh() }
@@ -60,6 +61,16 @@ export default function EmployeeProfile() {
   if (!emp) return <div className="flex justify-center p-16"><Spinner /></div>
 
   const resigned = emp.status === 'RESIGNED'
+  const missingLwd = emp.status === 'RESIGNING' && !emp.lastWorkingDay   // marked resigned, date still to set
+  const canMarkResigned = can.markResigned
+  // Resign: marks them resigned; with a date (for those who may set it) the usual replacement question follows
+  const onResigned = (messages, withDate) => {
+    setResignOpen(false)
+    if (withDate) toast.success('Marked as resigned', messages[0] || emp.fullName)
+    else toast.warning('Last working day needed', `${emp.fullName} is marked as resigned. Set the last working day as soon as it is known.`)
+    messages.slice(1).forEach((m) => toast.info('Workflow', m))
+    refresh()
+  }
   const cur = emp.currentAssignment
   const today = date?.systemDate
   const joinsLater = emp.status === 'WAITING_TO_JOIN'
@@ -164,6 +175,15 @@ export default function EmployeeProfile() {
         </div>
       )}
 
+      {missingLwd && (
+        <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+          <CalendarX2 className="h-5 w-5 shrink-0" />
+          <p className="min-w-0 flex-1"><b>{emp.fullName} has resigned, but the last working day isn't set.</b> Set it in the Resignation panel: until then they
+            stay on their PO line and are billed as usual{emp.resignationReason ? <> · reason: {emp.resignationReason}</> : null}.</p>
+          {can.emp.resign && <button className="btn-primary" onClick={() => document.getElementById('lwd-input')?.focus()}>Set last working day</button>}
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           {/* Current PO */}
@@ -235,7 +255,7 @@ export default function EmployeeProfile() {
               <ul className="space-y-2 text-sm">
                 {emp.vacanciesCreated.map((v) => (
                   <li key={v.id} className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={v.status} /> Vacancy #{v.id} on {v.poNumber} line {v.lineNumber} · available from {fmtDate(v.availableFrom)}
+                    <StatusBadge status={v.status} /> Vacancy #{v.id} on {v.poNumber} line {v.lineNumber} · available from {v.availableFrom ? fmtDate(v.availableFrom) : 'the day after the last working day (not set yet)'}
                     {v.filledByEmployeeId && <span className="text-slate-500">— filled by {v.filledByEmployeeId} ({v.filledByName})</span>}
                     {v.status === 'CANCELLED' && v.cancelReason && <span className="text-slate-500">— cancelled: {v.cancelReason}</span>}
                     {v.status === 'OPEN' && <Link className="font-semibold text-indigo-600 hover:underline" to={`/add?vacancy=${v.id}`}>Onboard replacement →</Link>}
@@ -291,18 +311,25 @@ export default function EmployeeProfile() {
             )}
           </section>
 
-          {!resigned && can.emp.resign && (
+          {!resigned && (can.emp.resign || canMarkResigned) && (
             <section className="card p-5">
               <h2 className="mb-1 flex items-center gap-2 font-semibold"><LogOut className="h-4 w-4 text-amber-500" />Resignation</h2>
               <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
                 Setting a Last Working Day moves the employee to <b>Resigning</b>. The day after it (system date {date ? fmtDate(date.systemDate) : ''}), the daily job marks them <b>Resigned</b>.
+                {canMarkResigned && <> Use <b>Resign</b> when they have resigned but the date isn't known yet: you'll be reminded to set it.</>}
               </p>
-              <Field label="Last working day">
-                <input type="date" className="input" min={emp.hireDate} value={lwd} onChange={(e) => setLwd(e.target.value)} />
-              </Field>
-              <div className="mt-3 flex gap-2">
-                <button className="btn-primary flex-1" disabled={saving || (lwd || '') === (emp.lastWorkingDay || '')} onClick={onSaveLwd}>Save LWD</button>
-                {emp.lastWorkingDay && <button className="btn-secondary" disabled={saving} onClick={() => { setLwd(''); submitLwd(null) }}>Remove</button>}
+              {can.emp.resign && <Field label={missingLwd ? 'Last working day (missing)' : 'Last working day'}>
+                <input id="lwd-input" type="date" className={`input ${missingLwd ? 'border-amber-400 ring-1 ring-amber-300 dark:border-amber-500/60' : ''}`}
+                  min={emp.hireDate} value={lwd} onChange={(e) => setLwd(e.target.value)} />
+              </Field>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {can.emp.resign && <button className="btn-primary flex-1" disabled={saving || (lwd || '') === (emp.lastWorkingDay || '')} onClick={onSaveLwd}>Save LWD</button>}
+                {canMarkResigned && emp.status !== 'RESIGNING' &&
+                  <button className="btn-secondary text-amber-700 dark:text-amber-300" disabled={saving} onClick={() => setResignOpen(true)}
+                    title="Mark as resigned; set the last working day now or later"><LogOut className="h-4 w-4" />Resign</button>}
+                {can.emp.resign && (emp.lastWorkingDay || missingLwd) &&
+                  <button className="btn-secondary" disabled={saving} onClick={() => { setLwd(''); submitLwd(null) }}
+                    title={missingLwd ? 'They are not leaving after all: back to Hired' : undefined}>{missingLwd ? 'Undo resignation' : 'Remove'}</button>}
               </div>
               {emp.replacementRequested != null && emp.lastWorkingDay && (
                 <p className="mt-3 text-xs text-slate-500">Replacement requested: <b>{emp.replacementRequested ? 'Yes' : 'No'}</b>.
@@ -344,10 +371,93 @@ export default function EmployeeProfile() {
         <p>If they filled a vacancy, that vacancy is re-opened.</p>
         <p className="text-xs">For someone who is leaving, set a <b>last working day</b> instead. Employees who appear on an issued invoice can’t be deleted.</p>
       </ConfirmDialog>
+      {resignOpen && <ResignModal emp={emp} canSetDate={can.emp.resign} onClose={() => setResignOpen(false)} onDone={onResigned} />}
       {pastOpen && <PastWorkModal employee={emp} onClose={() => setPastOpen(false)} onSaved={() => { setPastOpen(false); refresh() }} />}
       <EditModal open={editOpen} onClose={() => { setEditOpen(false); setFocusId(false) }} emp={emp} onSaved={refresh} focusId={focusId} />
       <ReallocateModal open={transferOpen} onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />
     </div>
+  )
+}
+
+/** The Resign button: marks someone as resigned, with or without their last working day. */
+function ResignModal({ emp, canSetDate, onClose, onDone }) {
+  const toast = useToast()
+  const cur = emp.currentAssignment
+  const [reason, setReason] = useState(emp.resignationReason || '')
+  const [day, setDay] = useState('')
+  const [replace, setReplace] = useState(null)   // must be answered: open a vacancy to replace them?
+  const [dup, setDup] = useState(null)           // the line already has an open vacancy: confirm another
+  const [busy, setBusy] = useState(false)
+  const save = async (allowDuplicateVacancy = false) => {
+    setBusy(true)
+    try {
+      const res = await api.put(`/api/employees/${emp.id}/resign`, { reason: reason.trim() || null, requireReplacement: replace, allowDuplicateVacancy })
+      let messages = res.messages || []
+      if (day) {   // the date is known: set it now (the replacement decision above is kept)
+        try {
+          const set = await api.put(`/api/employees/${emp.id}/last-working-day`, { lastWorkingDay: day, requireReplacement: null })
+          messages = [...messages.slice(0, 1), ...(set.messages || [])]
+        } catch (e) {
+          toast.error('Marked as resigned, but the last working day was not saved', Object.values(e.fieldErrors || {})[0] || e.message)
+        }
+      }
+      onDone(messages, !!day)
+    } catch (e) {
+      if (e.fieldErrors?.duplicateVacancy) { setDup(e.fieldErrors.duplicateVacancy); return }
+      toast.error('Could not mark as resigned', Object.values(e.fieldErrors || {})[0] || e.message)
+    } finally { setBusy(false) }
+  }
+  const choice = (value, label, hint) => (
+    <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 ${replace === value ? 'border-indigo-400 bg-indigo-50 dark:border-indigo-500/60 dark:bg-indigo-500/10' : 'border-slate-200 dark:border-slate-700'}`}>
+      <input type="radio" name="replace" className="mt-0.5" checked={replace === value} onChange={() => setReplace(value)} />
+      <span><b>{label}</b><span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span></span>
+    </label>
+  )
+  return (
+    <>
+      <Modal open={!dup} onClose={onClose} title={`Mark ${emp.fullName} as resigned`}
+        footer={<>
+          <button className="btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn-primary" disabled={busy || replace === null} onClick={() => save()}
+            title={replace === null ? 'Answer whether a replacement is needed' : undefined}><LogOut className="h-4 w-4" />Resign</button>
+        </>}>
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-600 dark:text-slate-400">
+            They move to <b>Resigning</b> and stay on their PO line, billed as usual, until their last working day.
+          </p>
+          <Field label="Reason (optional)">
+            <textarea className="input" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          {canSetDate && (
+            <Field label="Last working day (if known)">
+              <input type="date" className="input" min={emp.hireDate} value={day} onChange={(e) => setDay(e.target.value)} />
+            </Field>
+          )}
+          <div>
+            <p className="label">Create a vacant position to replace them?</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {choice(true, 'Yes, open a vacancy', cur
+                ? `On ${cur.poNumber}, line ${cur.lineNumber} at ${money(cur.monthlyRate, cur.currency)}/mo, available from the day after the last working day${day ? ` (${fmtDate(day)})` : ' once it is set'}.`
+                : 'They have no active PO line, so no vacancy can be opened.')}
+              {choice(false, 'No replacement', 'The PO slot is released after the last working day.')}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">If the resignation is undone, a vacancy opened here is removed.</p>
+          </div>
+          {!day && (
+            <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+              <CalendarX2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>No last working day yet: the profile will show it as missing, and people who get the
+                “Resigned without a last working day” notification will be reminded until it is set.</span>
+            </p>
+          )}
+        </div>
+      </Modal>
+      <ConfirmDialog open={!!dup} onClose={() => setDup(null)} onConfirm={() => { setDup(null); save(true) }} busy={busy} danger={false}
+        title="This line already has an open vacancy" confirmLabel="Open another vacancy">
+        <p>{dup}</p>
+        <p className="text-xs">If the existing vacancy is already meant to replace {emp.fullName}, cancel this and choose <b>No replacement</b>.</p>
+      </ConfirmDialog>
+    </>
   )
 }
 

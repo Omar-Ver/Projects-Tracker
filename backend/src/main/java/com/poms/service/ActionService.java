@@ -48,6 +48,10 @@ public class ActionService {
     public record NewIdItem(Long employeePk, String employeeId, String name, String role, LocalDate hireDate,
                             String projectName, String poNumber) {}
 
+    /** Marked as resigned but the last working day isn't set yet. */
+    public record MissingLwdItem(Long employeePk, String employeeId, String name, String role, String reason,
+                                 String projectName, String poNumber) {}
+
     /** An open position opened before its PO arrived: needs a PO line before anyone can be hired and billed on it. */
     public record NoPoItem(Long vacancyId, String role, Long projectId, String projectName, LocalDate availableFrom,
                            LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, String notes,
@@ -80,7 +84,8 @@ public class ActionService {
 
     public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
                                 int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds,
-                                List<NoPoItem> noPo, List<FilledItem> filled, List<ChangeItem> changes) {}
+                                List<NoPoItem> noPo, List<FilledItem> filled, List<ChangeItem> changes,
+                                List<MissingLwdItem> missingLwd) {}
 
     private final com.poms.repository.AuditRepository auditLog;
     private final PoAssignmentRepository assignments;
@@ -98,6 +103,20 @@ public class ActionService {
         this.reads = reads; this.auditLog = auditLog;
         this.costSplits = costSplits;
         this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders; this.employees = employees;
+    }
+
+    /** People marked as resigned (Resigning) whose last working day still has to be set. */
+    private List<MissingLwdItem> missingLwd() {
+        java.util.Map<Long, PoAssignment> current = new java.util.HashMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) if (a.isActive()) current.putIfAbsent(a.getEmployee().getId(), a);
+        return employees.findAll().stream()
+                .filter(e -> e.getStatus() == EmployeeStatus.RESIGNING && e.getLastWorkingDay() == null)
+                .sorted(Comparator.comparing(Employee::getFullName))
+                .map(e -> {
+                    PoAssignment a = current.get(e.getId());
+                    return new MissingLwdItem(e.getId(), e.getEmployeeId(), e.getFullName(), e.getRole(), e.getResignationReason(),
+                            a == null ? null : a.effectiveProject().getName(), a == null ? null : a.getLineItem().getPurchaseOrder().getPoNumber());
+                }).toList();
     }
 
     /** Joined people (hire date reached, still working) whose Employee ID was made up by the system. */
@@ -219,7 +238,8 @@ public class ActionService {
                 bell && Access.notified(Permission.NOTIFY_TEMP_IDS) ? newIds(today) : List.of(),
                 bell && Access.notified(Permission.NOTIFY_NO_PO) ? noPo(today) : List.of(),
                 bell && Access.notified(Permission.NOTIFY_VACANCY_FILLED) ? filled(currentUser()) : List.of(),
-                bell ? changes(currentUser()) : List.of());
+                bell ? changes(currentUser()) : List.of(),
+                bell && Access.notified(Permission.NOTIFY_MISSING_LWD) ? missingLwd() : List.of());
     }
 
     /**

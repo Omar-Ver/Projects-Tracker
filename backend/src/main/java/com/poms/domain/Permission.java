@@ -29,6 +29,7 @@ public enum Permission {
     PROJECT_SPOC(Kind.CHANGE, "Project SPOC", "Set or change the SPOC of a project, also before it has a PO"),
     RATE_PAST(Kind.CHANGE, "Rates of past allocations", "Change the monthly rate on a PO line for people who resigned, were moved or whose allocation ended (for the whole allocation or from a date)"),
     LINE_CHARGES(Kind.CHANGE, "PO line charges", "Add charges or adjustments on a PO line without a candidate (with a reason), billed like a person on that line for a month or set dates"),
+    MARK_RESIGNED(Kind.CHANGE, "Mark as resigned", "Use the Resign button on a candidate's profile to mark them as resigned before their last working day is known (they are reminded until it is set)"),
     INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
     DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
     AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),
@@ -59,7 +60,8 @@ public enum Permission {
     NOTIFY_NO_PO(Kind.NOTIFY, "Positions waiting for a PO", "Open positions without a PO yet, and people hired before their PO arrived"),
     NOTIFY_VACANCY_FILLED(Kind.NOTIFY, "Position filled", "A vacant position was filled by a candidate. For information only: it disappears once read"),
     NOTIFY_EMPLOYEE_CHANGES(Kind.NOTIFY, "Candidate changes", "Someone else changed a candidate's profile (details, dates, PO, resignation...). For information only: it disappears once read"),
-    NOTIFY_PROJECT_CHANGES(Kind.NOTIFY, "Project changes", "Someone else changed a project (details, SPOC, positions...). For information only: it disappears once read");
+    NOTIFY_PROJECT_CHANGES(Kind.NOTIFY, "Project changes", "Someone else changed a project (details, SPOC, positions...). For information only: it disappears once read"),
+    NOTIFY_MISSING_LWD(Kind.NOTIFY, "Resigned without a last working day", "Candidates marked as resigned whose last working day still has to be set");
 
     public enum Kind { CHANGE, SECTION, FIELD, NOTIFY }
 
@@ -69,6 +71,7 @@ public enum Permission {
             case NOTIFY_PO_ENDING -> EnumSet.of(SEE_POS, SEE_EMPLOYEES);
             case NOTIFY_PO_LINES -> EnumSet.of(SEE_POS);
             case NOTIFY_TEMP_IDS -> EnumSet.of(SEE_EMPLOYEES);
+            case NOTIFY_MISSING_LWD -> EnumSet.of(SEE_EMPLOYEES);
             case NOTIFY_NO_PO -> EnumSet.of(SEE_POS, SEE_PROJECTS);
             case NOTIFY_VACANCY_FILLED -> EnumSet.of(SEE_EMPLOYEES, SEE_POS, SEE_PROJECTS);
             case NOTIFY_EMPLOYEE_CHANGES -> EnumSet.of(SEE_EMPLOYEES);

@@ -148,6 +148,8 @@ public class VacantPosition {
     public void setMonthlyRate(BigDecimal monthlyRate) { this.monthlyRate = monthlyRate; }
     public void setRole(String role) { this.role = role; }
     public LocalDate getAvailableFrom() { return availableFrom; }
+    /** Replaces someone who resigned before their last working day was known: starts once that date is set. */
+    public boolean waitsForLeaverDate() { return availableFrom == null && vacatedBy != null && vacatedBy.getLastWorkingDay() == null; }
     public void setAvailableFrom(LocalDate availableFrom) { this.availableFrom = availableFrom; }
     public Employee getFilledBy() { return filledBy; }
     public LocalDate getFilledAt() { return filledAt; }

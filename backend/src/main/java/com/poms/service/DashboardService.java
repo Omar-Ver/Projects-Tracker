@@ -213,7 +213,8 @@ public class DashboardService {
         for (VacantPosition v : vs) {
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
             // on hold: the slot stays reserved but no hire is planned, so nothing is forecast for it
-            if (v.getStatus() == VacancyStatus.OPEN) forecast = forecast.add(ProRata.amountBetween(v.getMonthlyRate(), from, po.getEndDate()));
+            // replacing someone whose last working day isn't set yet: they are still billed, nothing to plan until it is
+            if (v.getStatus() == VacancyStatus.OPEN && !v.waitsForLeaverDate()) forecast = forecast.add(ProRata.amountBetween(v.getMonthlyRate(), from, po.getEndDate()));
             vacancyChips.add(new VacancyChip(v.getId(), v.getRole(), v.getAvailableFrom(),
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getMonthlyRate(), v.getStatus() == VacancyStatus.ON_HOLD));
         }

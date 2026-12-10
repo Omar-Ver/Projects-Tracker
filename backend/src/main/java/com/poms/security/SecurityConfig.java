@@ -82,6 +82,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/saved-filters", "/api/saved-filters/**").authenticated()
                     // marking your own "position filled" notifications as read
                     .requestMatchers(HttpMethod.POST, "/api/actions/filled/read", "/api/actions/read").authenticated()
+                    // the "last working day missing" pop-up: each user's own reminders (who gets them is checked in the service)
+                    .requestMatchers("/api/actions/lwd-reminders", "/api/actions/lwd-reminders/**").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
@@ -126,6 +128,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**", "/api/spocs", "/api/spocs/**").hasAuthority("PERM_POS")
                     // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
+                    .requestMatchers("/api/employees/*/resign").hasAnyAuthority("PERM_MARK_RESIGNED", "PERM_ADMIN")
                     .requestMatchers("/api/employees/*/last-working-day", "/api/employees/bulk/last-working-day", "/api/employees/renewals/**")
                         .hasAuthority("PERM_EMPLOYEES_RESIGN")
                     .requestMatchers("/api/employees/*/transfer").hasAuthority("PERM_EMPLOYEES_MOVE")

@@ -87,6 +87,11 @@ public final class EmployeeDtos {
      * date keeps it (cancel the vacancy itself to stop a replacement). allowDuplicateVacancy: the PO line already has
      * another open vacancy and the user confirmed a second one.
      */
+    /** Resigned: the reason (optional) and whether to replace them - the last working day is set separately (reminded until it is). */
+    public record ResignRequest(@jakarta.validation.constraints.Size(max = 500) String reason,
+                                /* open a vacancy to replace them (from the day after the last working day, once set) */
+                                @jakarta.validation.constraints.NotNull Boolean requireReplacement, Boolean allowDuplicateVacancy) {}
+
     public record LastWorkingDayRequest(LocalDate lastWorkingDay, Boolean requireReplacement, Boolean allowDuplicateVacancy) {
         public LastWorkingDayRequest(LocalDate lastWorkingDay, Boolean requireReplacement) { this(lastWorkingDay, requireReplacement, null); }
     }

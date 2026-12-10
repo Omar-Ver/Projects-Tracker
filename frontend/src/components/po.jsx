@@ -238,7 +238,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       {li.vacancies.map((v) => (
                         <Link key={v.id} to={v.onHold ? `/employees?tab=vacancies` : `/add?vacancy=${v.id}`} className={`rounded-lg border border-dashed px-2 py-0.5 text-xs font-medium ${v.onHold ? "border-violet-400 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300" : "border-sky-400 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"}`}
                           title={v.onHold ? "On hold: the slot is kept; resume it on the Vacancies page to fill it" : "Open vacancy — click to onboard a replacement"}>
- #{v.id}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {fmtDate(v.availableFrom)}
+ #{v.id}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {v.availableFrom ? fmtDate(v.availableFrom) : (v.vacatedByEmployeeId ? "after the leaver's last day (not set yet)" : 'now')}
                         </Link>
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}

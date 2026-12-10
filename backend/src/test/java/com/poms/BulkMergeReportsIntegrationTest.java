@@ -124,6 +124,17 @@ class BulkMergeReportsIntegrationTest {
         List<String> codes = new ArrayList<>();
         found.forEach(e -> codes.add(e.get("employeeId").asText()));
         assertThat(codes).contains(a, b);
+        // ---- the same search limited to one field
+        JsonNode byCode = call(admin, get("/api/employees").param("q", a + ", " + b).param("field", "hrCode"), null, 200);
+        byCode.forEach(e -> assertThat(e.get("employeeId").asText().contains(a) || e.get("employeeId").asText().contains(b)).isTrue());
+        assertThat(byCode.size()).isGreaterThanOrEqualTo(2);
+        // a name searched in the HR code field finds nobody; in the name field it finds that person
+        String name = hired.get(0).get("fullName").asText();
+        assertThat(call(admin, get("/api/employees").param("q", name).param("field", "hrCode"), null, 200).size()).isZero();
+        JsonNode byName = call(admin, get("/api/employees").param("q", name).param("field", "name"), null, 200);
+        assertThat(byName.size()).isGreaterThanOrEqualTo(1);
+        byName.forEach(e -> assertThat(e.get("fullName").asText().toLowerCase()).contains(name.toLowerCase()));
+        call(admin, get("/api/employees").param("q", a).param("field", "salary"), null, 400);
 
         // ---- bulk edit and bulk last working day
         long p1 = hired.get(0).get("id").asLong(), p2 = hired.get(1).get("id").asLong();

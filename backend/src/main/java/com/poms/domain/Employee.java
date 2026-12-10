@@ -35,6 +35,9 @@ public class Employee {
     @Column(length = 500)
     private String resignationReason;
     private LocalDate resignedOn;
+    /** When the Resign button was used without a last working day (reminders start the month after). */
+    @Column(name = "resignation_recorded_on")
+    private LocalDate resignationRecordedOn;
     @Column(length = 2000)
     private String notes;
     @Column(name = "job_role", nullable = false)
@@ -81,6 +84,8 @@ public class Employee {
     public String getResignationReason() { return resignationReason; }
     public void setResignationReason(String v) { this.resignationReason = v; }
     public LocalDate getResignedOn() { return resignedOn; }
+    public LocalDate getResignationRecordedOn() { return resignationRecordedOn; }
+    public void setResignationRecordedOn(LocalDate v) { this.resignationRecordedOn = v; }
     public void setResignedOn(LocalDate v) { this.resignedOn = v; }
     public String getNotes() { return notes; }
     public void setNotes(String v) { this.notes = v; }
