@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Mail, Phone, CalendarDays, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2,
-  Users, StickyNote, Clock, IdCard, Plus, CalendarX2,
+  Users, StickyNote, Clock, IdCard, Plus, CalendarX2, X,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { contractEndFromHire, fmtDate, money } from '../format'
-import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge, employeeStatus } from '../components/ui'
 import { TeamInput } from '../components/Teams'
 import HistoryTimeline from '../components/History'
 import ReallocateModal from '../components/ReallocateModal'
@@ -17,6 +17,7 @@ import PastWorkModal from '../components/PastWork'
 import { ReplacementSection } from '../components/Replacements'
 import { HrCode, ProfileUpdates, UpdatedTag, byField } from '../components/FieldUpdates'
 import { SpecialPriceTag, UnitPriceInfo } from '../components/UnitPrice'
+import { EarlierEmployment, RehireButton } from '../components/Rehire'
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -61,6 +62,9 @@ export default function EmployeeProfile() {
   if (!emp) return <div className="flex justify-center p-16"><Spinner /></div>
 
   const resigned = emp.status === 'RESIGNED'
+  // a "+" next to an empty field fills just that field (same rights as the Edit button)
+  const quick = can.emp.edit && (!resigned || can.admin)
+  const quickSaved = (d) => { if (d) setEmp(d); refresh() }
   const missingLwd = emp.status === 'RESIGNING' && !emp.lastWorkingDay   // marked resigned, date still to set
   const canMarkResigned = can.markResigned
   // Resign: marks them resigned; with a date (for those who may set it) the usual replacement question follows
@@ -131,7 +135,7 @@ export default function EmployeeProfile() {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold">{emp.fullName}</h1>
-            <StatusBadge status={emp.status} />
+            <StatusBadge status={employeeStatus(emp)} />
             {joinsLater && <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300">Joins {fmtDate(emp.hireDate)}</span>}
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
@@ -144,6 +148,7 @@ export default function EmployeeProfile() {
             {can.emp.edit && (!resigned || can.admin) &&
               <button className="btn-secondary" onClick={() => setEditOpen(true)} title={resigned ? 'Administrators can correct a resigned profile' : undefined}>
                 <Pencil className="h-4 w-4" />{resigned ? 'Edit (admin)' : 'Edit'}</button>}
+            {can.emp.add && resigned && <RehireButton emp={emp} onDone={(d) => { setEmp(d); refresh() }} />}
             {can.emp.move && !resigned &&
               <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />{cur ? 'Re-allocate PO' : 'Assign to PO'}</button>}
             {can.del.employees && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setDeleteOpen(true)} title="Delete this record permanently"><Trash2 className="h-4 w-4" />Delete</button>}
@@ -229,7 +234,7 @@ export default function EmployeeProfile() {
                         <td className="td">{a.projectName}</td><td className="td">{fmtDate(a.startDate)}</td><td className="td">{fmtDate(a.endDate)}</td>
                         <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}<SpecialPriceTag price={a.monthlyRate} linePrice={a.linePrice} currency={a.currency} className="ml-1" /></td>
                         <td className="td">
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason || '—'}</span>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason === 'LEFT' ? 'Left' : a.endReason || '—'}</span>
                           {a.endReason === 'ADDED_LATER' && can.del.employees && (
                             <button className="ml-2 text-xs text-rose-600 hover:underline" onClick={() => removePast(a)} title="Remove this entry (added by mistake)">Remove</button>
                           )}
@@ -242,6 +247,7 @@ export default function EmployeeProfile() {
             ) : <p className="px-5 pb-5 text-sm text-slate-500">No previous PO assignments.</p>}
           </section>
 
+          <EarlierEmployment empId={emp.id} />
           <ReplacementSection emp={emp} canEdit={can.emp.fill} onChanged={refresh} />
 
           <section className="card p-5">
@@ -271,16 +277,23 @@ export default function EmployeeProfile() {
           <section className="card space-y-4 p-5">
             <h2 className="font-semibold">Personal & contact</h2>
             {can.see.contacts ? <>
-              <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} updated={upd.email} />
-              <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} updated={upd.phone} />
+              <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} updated={upd.email}
+                add={!emp.email && quick && <QuickAdd emp={emp} field="email" label="email" type="email" onSaved={quickSaved} />} />
+              <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} updated={upd.phone}
+                add={!emp.phone && quick && <QuickAdd emp={emp} field="phone" label="phone" type="tel" onSaved={quickSaved} />} />
             </> : <Info icon={Lock} label="Email & phone" value="Hidden by your role" />}
             <Info icon={CalendarDays} label="Hire date" value={fmtDate(emp.hireDate)} updated={upd.hireDate} />
-            <Info icon={CalendarDays} label="Contract end" value={emp.contractEndDate ? fmtDate(emp.contractEndDate) : 'Not set'} updated={upd.contractEndDate} />
+            <Info icon={CalendarDays} label="Contract end" value={emp.contractEndDate ? fmtDate(emp.contractEndDate) : 'Not set'} updated={upd.contractEndDate}
+              add={!emp.contractEndDate && quick && <QuickAdd emp={emp} field="contractEndDate" label="contract end" type="date" onSaved={quickSaved} />} />
             {emp.lastWorkingDay && <Info icon={CalendarDays} label="Last working day" value={fmtDate(emp.lastWorkingDay)} updated={upd.lastWorkingDay} />}
-            {emp.team && <Info icon={Users} label="Team" value={emp.team} updated={upd.team} />}
-            {emp.recruiter && <Info label="Recruiter" value={emp.recruiter} updated={upd.recruiter} />}
-            {emp.noticePeriod && <Info label="Notice period" value={/^\d+$/.test(emp.noticePeriod) ? `${emp.noticePeriod} days` : emp.noticePeriod} updated={upd.noticePeriod} />}
-            {emp.experienceYears != null && <Info label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears} />}
+            {(emp.team || (quick && can.teams)) && <Info icon={Users} label="Team" value={emp.team} updated={upd.team}
+              add={!emp.team && <QuickAdd emp={emp} field="team" label="team" onSaved={quickSaved} />} />}
+            {(emp.recruiter || quick) && <Info label="Recruiter" value={emp.recruiter} updated={upd.recruiter}
+              add={!emp.recruiter && <QuickAdd emp={emp} field="recruiter" label="recruiter" onSaved={quickSaved} />} />}
+            {(emp.noticePeriod || quick) && <Info label="Notice period" value={/^\d+$/.test(emp.noticePeriod || '') ? `${emp.noticePeriod} days` : emp.noticePeriod} updated={upd.noticePeriod}
+              add={!emp.noticePeriod && <QuickAdd emp={emp} field="noticePeriod" label="notice period" placeholder="e.g. 30 (days) or 1 month" onSaved={quickSaved} />} />}
+            {(emp.experienceYears != null || quick) && <Info label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears}
+              add={emp.experienceYears == null && <QuickAdd emp={emp} field="experienceYears" label="years of experience" type="number" placeholder="Years" onSaved={quickSaved} />} />}
             {(emp.resignedOn || emp.resignationReason) && <Info label="Resignation" value={[emp.resignedOn && `submitted ${fmtDate(emp.resignedOn)}`, emp.resignationReason].filter(Boolean).join(' · ')}
               updated={[upd.resignedOn, upd.resignationReason].filter(Boolean).sort((a, b) => b.at.localeCompare(a.at))[0]} />}
             {emp.notes && (
@@ -289,21 +302,25 @@ export default function EmployeeProfile() {
                 <p className="whitespace-pre-line text-sm text-slate-600 dark:text-slate-400">{emp.notes}</p>
               </div>
             )}
+            {!emp.notes && quick && <Info label="Notes" add={<QuickAdd emp={emp} field="notes" label="a note" onSaved={quickSaved} />} />}
             {emp.skills && (
               <div>
                 <p className="label flex items-center gap-1">Skills<UpdatedTag u={upd.skills} className="ml-auto" /></p>
                 <div className="flex flex-wrap gap-1.5">{emp.skills.split(',').map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{s.trim()}</span>)}</div>
               </div>
             )}
+            {!emp.skills && quick && <Info label="Skills" add={<QuickAdd emp={emp} field="skills" label="skills" placeholder="Comma-separated, e.g. Java, SQL" onSaved={quickSaved} />} />}
           </section>
 
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4 text-indigo-500" />Financials</h2>
             <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
             {/* each sensitive field follows its own permission; margins come from the server */}
-            {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} updated={upd.positionBudget} />}
+            {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} updated={upd.positionBudget}
+              add={emp.positionBudget == null && quick && <QuickAdd emp={emp} field="positionBudget" label="position budget" type="number" placeholder={cur?.currency ? `Amount in ${cur.currency}` : 'Amount'} onSaved={quickSaved} />} />}
             {can.see.margins && <Info label="Margin (unit price − budget)" value={pctMargin(emp.marginOnBudget)} />}
-            {can.see.salary && <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} updated={upd.monthlySalary} />}
+            {can.see.salary && <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} updated={upd.monthlySalary}
+              add={emp.monthlySalary == null && quick && <QuickAdd emp={emp} field="monthlySalary" label="current salary" type="number" placeholder={cur?.currency ? `Monthly, in ${cur.currency}` : 'Monthly amount'} onSaved={quickSaved} />} />}
             {can.see.margins && <Info label="Margin after net (unit price − salary)" value={pctMargin(emp.marginOnSalary)} />}
             {can.see.increases && <SalaryChanges empId={emp.id} currency={cur?.currency} />}
             {!(can.see.budget && can.see.salary && can.see.margins && can.see.increases) && (
@@ -461,11 +478,11 @@ function ResignModal({ emp, canSetDate, onClose, onDone }) {
   )
 }
 
-function Info({ label, value, icon: Icon, strong, updated }) {
+function Info({ label, value, icon: Icon, strong, updated, add }) {
   return (
     <div className="min-w-0">
       <p className="label flex items-center gap-2">{label}{updated && <UpdatedTag u={updated} className="ml-auto" />}</p>
-      <p className={`flex items-center gap-1.5 truncate text-sm ${strong ? 'font-semibold' : ''}`}>{Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />}{value}</p>
+      {add || <p className={`flex items-center gap-1.5 truncate text-sm ${strong ? 'font-semibold' : ''}`}>{Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />}{value}</p>}
     </div>
   )
 }
@@ -572,6 +589,70 @@ function SalaryChanges({ empId, currency }) {
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/** The update the Edit window sends, built from the profile as it is with only the given fields changed. */
+function updateBody(emp, changes) {
+  const v = (k) => (k in changes ? changes[k] : emp[k])
+  return {
+    employeeId: emp.employeeId, fullName: emp.fullName, email: v('email') || null, phone: v('phone') || null, role: emp.role,
+    hireDate: emp.hireDate, monthlySalary: v('monthlySalary') ?? null, skills: v('skills') ?? '', experienceYears: v('experienceYears') ?? null,
+    extra: {
+      shortName: emp.shortName ?? '', team: v('team') ?? '', recruiter: v('recruiter') ?? '', noticePeriod: v('noticePeriod') ?? '',
+      positionBudget: v('positionBudget') ?? null, resignationReason: emp.resignationReason ?? '', resignedOn: emp.resignedOn || null,
+      notes: v('notes') ?? '', contractEndDate: v('contractEndDate') || null,
+    },
+  }
+}
+
+const NUMERIC = ['monthlySalary', 'positionBudget', 'experienceYears']
+
+/**
+ * A "+" next to an empty profile field: opens a small box right there to fill just that field, saved like the Edit
+ * window (same checks, recorded in the profile's history). Enter saves, Esc cancels.
+ */
+function QuickAdd({ emp, field, label, type = 'text', placeholder, onSaved }) {
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [value, setValue] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+  const close = () => { setOpen(false); setValue(''); setError(null) }
+  const save = async () => {
+    const raw = value.trim()
+    if (!raw) { setError('Enter a value, or press Esc'); return }
+    const val = NUMERIC.includes(field) ? Number(raw) : raw
+    if (NUMERIC.includes(field) && (Number.isNaN(val) || val < 0)) { setError('Enter a positive number'); return }
+    setSaving(true)
+    try {
+      const d = await api.put(`/api/employees/${emp.id}`, updateBody(emp, { [field]: val }))
+      toast.success(`${label.charAt(0).toUpperCase()}${label.slice(1)} added`, emp.employeeId)
+      close(); onSaved(d)
+    } catch (e) {
+      setError((e.fieldErrors && (e.fieldErrors[field] || Object.values(e.fieldErrors)[0])) || errorText(e))
+    } finally { setSaving(false) }
+  }
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} title={`Add ${label}`} aria-label={`Add ${label}`}
+        className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-600 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300">
+        <Plus className="h-3.5 w-3.5" />Add
+      </button>
+    )
+  }
+  return (
+    <div className="mt-1">
+      <div className="flex items-center gap-1.5">
+        <input autoFocus type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined}
+          className={`input h-8 min-w-0 flex-1 px-2 py-1 text-sm ${error ? 'input-error' : ''}`} value={value} placeholder={placeholder} disabled={saving}
+          onChange={(e) => { setValue(e.target.value); setError(null) }} aria-label={label}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') { e.preventDefault(); close() } }} />
+        <button type="button" className="btn-primary h-8 shrink-0 px-2.5 py-0 text-xs" onClick={save} disabled={saving}>{saving ? '…' : 'Save'}</button>
+        <button type="button" className="btn-secondary h-8 shrink-0 px-2 py-0 text-xs" onClick={close} disabled={saving} aria-label="Cancel"><X className="h-3.5 w-3.5" /></button>
+      </div>
+      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
     </div>
   )
 }

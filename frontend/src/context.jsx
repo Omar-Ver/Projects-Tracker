@@ -141,6 +141,7 @@ export function AuthProvider({ children }) {
         ['dashboard', 'SEE_DASHBOARD'], ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
         ['invoices', 'SEE_INVOICES'], ['rewards', 'SEE_REWARDS'], ['reports', 'SEE_REPORTS'], ['contacts', 'SEE_CONTACTS'],
         ['salary', 'SEE_SALARY'], ['budget', 'SEE_POSITION_BUDGET'], ['margins', 'SEE_MARGINS'], ['increases', 'SEE_SALARY_INCREASES'],
+        ['netRevenue', 'SEE_NET_REVENUE'], ['netPeople', 'SEE_NET_REVENUE_PEOPLE'],
       ].map(([k, perm]) => [k, has('ADMIN') || has(perm)])),
       // deleting needs "Delete Records" plus the permission for that area
       del: {

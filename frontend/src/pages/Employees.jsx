@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp, Link2, Plus, Pause, Play } from 'lucide-react'
+import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp, Link2, Plus, Pause, Play, ArrowUpDown, ArrowUp, ArrowDown, ChevronDown, Check, AlertCircle } from 'lucide-react'
+import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced } from '../components/ui'
+import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced, employeeStatus } from '../components/ui'
 import ReallocateModal from '../components/ReallocateModal'
 import AnnualIncreaseModal from '../components/AnnualIncrease'
 import Renewals from '../components/Renewals'
@@ -74,6 +75,118 @@ function searchValues(e, field) {
   }
 }
 
+// ---- position filter and sorting, shared by the employee and vacancy tabs
+const byText = (a, b) => String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true })
+const sameText = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
+/** How each kind of value reads, first way then reversed (the picker offers both; a header click switches). */
+const DIRS = { text: ['A–Z', 'Z–A'], date: ['oldest first', 'newest first'], number: ['low to high', 'high to low'], order: ['in order', 'reversed'], count: ['fewest first', 'most first'] }
+/**
+ * sorts: [{ key, label, get(row), type }]. The sort is "key" or "key:desc".
+ * Empty values always go last; equal ones keep the list's own order.
+ */
+function sortRows(rows, sorts, sort) {
+  const [key, d] = (sort || '').split(':')
+  const o = sorts.find((x) => x.key === key)
+  if (!o) return rows
+  const desc = d === 'desc'
+  return [...rows].sort((a, b) => {
+    const x = o.get(a), y = o.get(b)
+    const ex = x == null || x === '', ey = y == null || y === ''
+    if (ex || ey) return ex === ey ? 0 : ex ? 1 : -1
+    const r = typeof x === 'number' && typeof y === 'number' ? x - y : byText(x, y)
+    return desc ? -r : r
+  })
+}
+function SortPicker({ value, onChange, sorts }) {
+  return (
+    <div className="relative min-w-0">
+      <ArrowUpDown className={`pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 ${value ? 'text-indigo-500 dark:text-cyan-400' : 'text-slate-400'}`} />
+      <select className={`input cursor-pointer appearance-none truncate pl-9 pr-9 dark:[color-scheme:dark] ${value ? 'border-indigo-400 font-medium dark:border-cyan-400/50' : ''}`}
+        value={value} onChange={(e) => onChange(e.target.value)} aria-label="Sort by">
+        <option value="">Default order</option>
+        {sorts.map((s) => (
+          <optgroup key={s.key} label={s.label}>
+            <option value={s.key}>{s.label}: {DIRS[s.type][0]}</option>
+            <option value={`${s.key}:desc`}>{s.label}: {DIRS[s.type][1]}</option>
+          </optgroup>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    </div>
+  )
+}
+/** A column heading that sorts: click for A–Z (or oldest first), again to reverse, a third time for the default order. */
+function SortHeader({ k, sort, onSort, sorts, children, className = '' }) {
+  const s = sorts.find((x) => x.key === k)
+  const [key, d] = (sort || '').split(':')
+  const on = key === k
+  const next = !on ? k : d === 'desc' ? '' : `${k}:desc`
+  const right = className.includes('text-right')
+  return (
+    <th className={`th ${className}`} aria-sort={on ? (d === 'desc' ? 'descending' : 'ascending') : undefined}>
+      <button type="button" onClick={() => onSort(next)}
+        title={!on ? `Sort by ${s.label}: ${DIRS[s.type][0]}` : d === 'desc' ? 'Back to the default order' : `Sort by ${s.label}: ${DIRS[s.type][1]}`}
+        className={`group inline-flex items-center gap-1 uppercase hover:text-indigo-700 dark:hover:text-cyan-300 ${right ? 'flex-row-reverse' : ''} ${on ? 'text-indigo-700 dark:text-cyan-300' : ''}`}>
+        {children}
+        {on ? (d === 'desc' ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-30 group-hover:opacity-70" />}
+      </button>
+    </th>
+  )
+}
+/** Tick one or several positions (roles); nothing ticked = all. */
+function PositionFilter({ rows, value, onChange }) {
+  const options = useMemo(() => {
+    const seen = new Map()
+    ;(rows || []).forEach((r) => { const t = (r.role || '').trim(); if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t) })
+    return [...seen.values()].sort(byText).map((t) => ({ value: t, label: t }))
+  }, [rows])
+  return <MultiSelect options={options} value={value} onChange={onChange} allLabel="All positions" noun="positions" icon={Briefcase} ariaLabel="Position" />
+}
+const positionMatches = (role, picked) => !picked.length || picked.some((p) => sameText(p, role))
+
+const EMPLOYEE_STATUS_ORDER = { WAITING_TO_JOIN: 0, HIRED: 1, RESIGNING: 2, RESIGNED: 3 }
+const EMPLOYEE_SORTS = [
+  { key: 'name', label: 'Name', get: (e) => e.fullName, type: 'text' },
+  { key: 'role', label: 'Position', get: (e) => e.role?.trim(), type: 'text' },
+  { key: 'project', label: 'Project', get: (e) => e.projectName, type: 'text' },
+  { key: 'team', label: 'Team', get: (e) => e.team?.trim(), type: 'text' },
+  { key: 'price', label: 'Price', get: (e) => (e.billingRate == null ? null : Number(e.billingRate)), type: 'number' },
+  { key: 'hired', label: 'Hire date', get: (e) => e.hireDate, type: 'date' },
+  { key: 'lwd', label: 'Last working day', get: (e) => e.lastWorkingDay, type: 'date' },
+  { key: 'status', label: 'Status', get: (e) => EMPLOYEE_STATUS_ORDER[e.status], type: 'order' },
+]
+
+
+/** Profile details the server reports as still empty (only those the viewer may see), in this order. */
+const MISSING_FIELDS = [
+  ['EMPLOYEE_ID', 'Employee ID (temporary)'], ['SALARY', 'Current salary'], ['POSITION_BUDGET', 'Position budget'], ['EMAIL', 'Email'],
+  ['PHONE', 'Phone'], ['CONTRACT_END', 'Contract end'], ['TEAM', 'Team'],
+]
+const MISSING_LABEL = Object.fromEntries(MISSING_FIELDS)
+const MISSING_ORDER = Object.fromEntries(MISSING_FIELDS.map(([k], i) => [k, i]))
+/** picked: field keys, or ANY = anything missing; nothing picked = everyone */
+const missingMatches = (e, picked) => !picked.length || (picked.includes('ANY') ? (e.missing || []).length > 0 : (e.missing || []).some((m) => picked.includes(m)))
+/** How many of the picked fields (all of them when none / ANY) the person is missing: what "Missing info" sorts by. */
+const missingCount = (e, picked) => {
+  const fields = picked.filter((p) => p !== 'ANY')
+  return (e.missing || []).filter((m) => !fields.length || fields.includes(m)).length
+}
+
+/** The empty profile details of one person, as small chips (the ones filtered on stand out). */
+function MissingChips({ e, picked }) {
+  const list = [...(e.missing || [])].sort((a, b) => MISSING_ORDER[a] - MISSING_ORDER[b])
+  if (!list.length) return <p className="mt-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Profile complete</p>
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1" title={`Missing: ${list.map((m) => MISSING_LABEL[m]).join(', ')}`}>
+      <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Missing {list.length}:</span>
+      {list.map((m) => (
+        <span key={m} className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${picked.includes(m)
+          ? 'bg-amber-500 text-white dark:bg-amber-500/80'
+          : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30'}`}>{MISSING_LABEL[m] || m}</span>
+      ))}
+    </div>
+  )
+}
 function EmployeeTable() {
   const { version, refresh, date } = useSystem()
   const { can } = useAuth()
@@ -93,7 +206,21 @@ function EmployeeTable() {
   const [team, setTeam] = useState('')
   const teams = useTeams()
   const projects = useMemo(() => [...new Set((rows || []).map((e) => e.projectName).filter(Boolean))].sort(), [rows])
-  const shown = (rows || []).filter((e) => (!project || e.projectName === project) && teamMatches(e.team, team))
+  const [positions, setPositions] = useState([])
+  const [sort, setSort] = useState('')
+  const [missingPicked, setMissingPicked] = useState([])   // "Missing info" filter: field keys, or ANY
+  const [showMissing, setShowMissing] = useState(false)    // show what each person is missing
+  const chips = showMissing || missingPicked.length > 0
+  // Missing info sorts by how many of the picked fields (all, when none) each person is missing
+  const sorts = useMemo(() => [...EMPLOYEE_SORTS, { key: 'missing', label: 'Missing info', get: (e) => missingCount(e, missingPicked), type: 'count' }], [missingPicked])
+  const shown = useMemo(() => sortRows((rows || []).filter((e) => (!project || e.projectName === project) && teamMatches(e.team, team)
+    && positionMatches(e.role, positions) && missingMatches(e, missingPicked)), sorts, sort), [rows, project, team, positions, sort, missingPicked, sorts])
+  // the Missing info choices, each with how many people (in the list) miss it
+  const missingOptions = useMemo(() => {
+    const n = (k) => (rows || []).filter((e) => (e.missing || []).includes(k)).length
+    const any = (rows || []).filter((e) => (e.missing || []).length).length
+    return [{ value: 'ANY', label: `Anything missing (${any})` }, ...MISSING_FIELDS.filter(([k]) => n(k) > 0).map(([k, l]) => ({ value: k, label: `${l} (${n(k)})` }))]
+  }, [rows])
   const today = date?.systemDate || ''
 
   // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
@@ -131,8 +258,8 @@ function EmployeeTable() {
 
   return (
     <div className="card overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center">
-        <div className="flex flex-1 gap-2">
+      <div className="space-y-3 border-b border-slate-200 p-4 dark:border-slate-800">
+        <div className="flex gap-2">
           <select className="input w-36 shrink-0" value={field} onChange={(e) => setField(e.target.value)} aria-label="Search in">
             {SEARCH_FIELDS.map((f) => <option key={f.key} value={f.key}>{f.key ? f.label : 'All fields'}</option>)}
           </select>
@@ -143,10 +270,15 @@ function EmployeeTable() {
               value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Separate several values with commas, or paste a column from Excel" />
           </div>
         </div>
-        <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-          <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
-        </select>
-        <TeamFilter value={team} onChange={setTeam} teams={teams} />
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+          <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+            <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <TeamFilter value={team} onChange={setTeam} teams={teams} className="w-full" />
+          <PositionFilter rows={rows} value={positions} onChange={setPositions} />
+          <MultiSelect options={missingOptions} value={missingPicked} onChange={setMissingPicked} allLabel="Missing info: any or none" noun="missing fields" icon={AlertCircle} ariaLabel="Missing info" />
+          <SortPicker value={sort} onChange={setSort} sorts={sorts} />
+        </div>
         <div className="flex flex-wrap gap-1.5">
           {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
@@ -163,6 +295,10 @@ function EmployeeTable() {
             Select all {shown.length} shown
           </label>
           <span>{shown.length} of {rows.length} people{terms.length > 1 && ` · ${terms.length} search terms`}</span>
+          <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-600 dark:text-slate-300">
+            <input type="checkbox" className="h-4 w-4 accent-amber-500" checked={chips} disabled={missingPicked.length > 0} onChange={(ev) => setShowMissing(ev.target.checked)} />
+            Show what's missing{rows.some((e) => (e.missing || []).length) && ` (${rows.filter((e) => (e.missing || []).length).length} incomplete)`}
+          </label>
           {notFound.length > 0 && <span className="text-amber-700 dark:text-amber-300">Not found: {notFound.join(', ')}</span>}
         </div>
       )}
@@ -180,12 +316,12 @@ function EmployeeTable() {
         </colgroup>
         <thead><tr>
           <th className="th px-3"><span className="sr-only">Select</span></th>
-          <th className="th">Employee</th>
+          <SortHeader k="name" sort={sort} onSort={setSort} sorts={sorts}>Employee</SortHeader>
           <th className="th hidden xl:table-cell">Contact</th>
-          <th className="th">PO / project</th>
-          <th className="th whitespace-normal text-right">Price / budget</th>
-          <th className="th whitespace-normal">Hired / LWD</th>
-          <th className="th">Status</th>
+          <SortHeader k="project" sort={sort} onSort={setSort} sorts={sorts}>PO / project</SortHeader>
+          <SortHeader k="price" sort={sort} onSort={setSort} sorts={sorts} className="whitespace-normal text-right">Price / budget</SortHeader>
+          <SortHeader k="hired" sort={sort} onSort={setSort} sorts={sorts} className="whitespace-normal">Hired / LWD</SortHeader>
+          <SortHeader k="status" sort={sort} onSort={setSort} sorts={sorts}>Status</SortHeader>
         </tr></thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
           {shown.map((e) => (
@@ -196,6 +332,7 @@ function EmployeeTable() {
                 <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500">
                   <HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span>{e.role}{e.team ? ` · ${e.team}` : ''}</span>
                 </p>
+                {chips && <MissingChips e={e} picked={missingPicked} />}
               </td>
               <td className="hidden px-4 py-3 text-sm xl:table-cell">
                 {can.see.contacts ? <>
@@ -218,7 +355,7 @@ function EmployeeTable() {
               </td>
               <td className="px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge status={e.status} />
+                  <StatusBadge status={employeeStatus(e)} />
                   {can.emp.move && e.status !== 'RESIGNED' && (
                     <button className="btn-secondary px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}
                       title={e.currentPoNumber ? 'Re-allocate to another PO from a chosen date' : 'Assign to a PO'} aria-label={`${e.currentPoNumber ? 'Re-allocate' : 'Assign'} ${e.fullName}`}>
@@ -241,8 +378,9 @@ function EmployeeTable() {
               <div className="min-w-0 flex-1">
                 <p className="break-words font-semibold">{e.fullName}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500"><HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span>{e.role}</span></p>
+                {chips && <MissingChips e={e} picked={missingPicked} />}
               </div>
-              <StatusBadge status={e.status} />
+              <StatusBadge status={employeeStatus(e)} />
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
               <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : 'No PO'}</dd></div>
@@ -270,11 +408,25 @@ function EmployeeTable() {
 
 const days = (n) => `${n ?? 0} day${n === 1 ? '' : 's'}`
 
+const VACANCY_STATUSES = [['OPEN', 'Open', 'bg-sky-500'], ['ON_HOLD', 'On hold', 'bg-violet-500'], ['FILLED', 'Filled', 'bg-emerald-500'], ['CANCELLED', 'Cancelled', 'bg-slate-400']]
+const VACANCY_STATUS_ORDER = { OPEN: 0, ON_HOLD: 1, FILLED: 2, CANCELLED: 3 }
+const VACANCY_SORTS = [
+  { key: 'role', label: 'Position', get: (v) => v.role?.trim(), type: 'text' },
+  { key: 'project', label: 'Project', get: (v) => v.projectName, type: 'text' },
+  { key: 'team', label: 'Team', get: (v) => v.team?.trim(), type: 'text' },
+  { key: 'rate', label: 'Rate', get: (v) => (v.monthlyRate == null ? null : Number(v.monthlyRate)), type: 'number' },
+  { key: 'opened', label: 'Opened', get: (v) => v.openedOn, type: 'date' },
+  { key: 'status', label: 'Status', get: (v) => VACANCY_STATUS_ORDER[v.status], type: 'order' },
+]
+
 function VacancyTable() {
   const { version, refresh } = useSystem()
   const { can } = useAuth()
   const toast = useToast()
-  const [status, setStatus] = useState('OPEN')
+  // one status or several; nothing ticked = all four
+  const [statuses, setStatuses] = useState(['OPEN'])
+  const [positions, setPositions] = useState([])
+  const [sort, setSort] = useState('')
   const [q, setQ] = useState('')
   const [project, setProject] = useState('')
   const [team, setTeam] = useState('')
@@ -288,18 +440,25 @@ function VacancyTable() {
   const pick = (v) => setPicked((m) => { const n = new Map(m); n.has(v.id) ? n.delete(v.id) : n.set(v.id, v); return n })
 
   useEffect(() => {
-    api.get('/api/vacancies' + qs({ status })).then(setRows).catch(() => setRows([]))
-  }, [status, version])
+    // every status at once: the status chips filter here, so ticking more never waits for the server
+    api.get('/api/vacancies').then(setRows).catch(() => setRows([]))
+  }, [version])
 
   const projects = useMemo(() => [...new Set((rows || []).map((v) => v.projectName).filter(Boolean))].sort(), [rows])
   // Same idea as the employee search: role, recruiting notes, PO, line, project, who it replaces or who filled it, #id
-  const shown = useMemo(() => {
+  const matching = useMemo(() => {
     const needle = dq.trim().toLowerCase()
-    return (rows || []).filter((v) => (!project || v.projectName === project) && teamMatches(v.team, team) && (!needle || [
+    return (rows || []).filter((v) => (!project || v.projectName === project) && teamMatches(v.team, team) && positionMatches(v.role, positions) && (!needle || [
       v.role, v.team, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
       v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, `#${v.id}`, String(v.id),
     ].some((x) => x && String(x).toLowerCase().includes(needle))))
-  }, [rows, dq, project, team])
+  }, [rows, dq, project, team, positions])
+  // the chips count what the other filters leave, so the numbers always add up to what you'd see
+  const counts = useMemo(() => Object.fromEntries(VACANCY_STATUSES.map(([k]) => [k, matching.filter((v) => v.status === k).length])), [matching])
+  const shown = useMemo(() => sortRows(matching.filter((v) => !statuses.length || statuses.includes(v.status)), VACANCY_SORTS, sort),
+    [matching, statuses, sort])
+  const toggleStatus = (k) => setStatuses((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
+  const allStatuses = !statuses.length || statuses.length === VACANCY_STATUSES.length
 
   // the team of a position: set or changed in place
   const [teamEdit, setTeamEdit] = useState(null) // { id, value }
@@ -329,23 +488,40 @@ function VacancyTable() {
 
   return (
     <div className="card overflow-hidden">
-      <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input className="input pl-9" placeholder="Search by role, PO, line, project, notes, or who it replaces…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vacancies" />
+      <div className="space-y-3 border-b border-slate-200 p-4 dark:border-slate-800">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input className="input pl-9" placeholder="Search by role, PO, line, project, notes, or who it replaces…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vacancies" />
+          </div>
+          {can.pos && <button className="btn-secondary shrink-0" onClick={() => setOpening(true)}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Open position</span></button>}
         </div>
-        <select className="input md:w-48" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-          <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
-        </select>
-        <TeamFilter value={team} onChange={setTeam} teams={teams} />
-        {can.pos && <button className="btn-secondary shrink-0" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
-        <div className="flex gap-1.5">
-          {['OPEN', 'ON_HOLD', 'FILLED', 'CANCELLED', ''].map((s) => (
-            <button key={s || 'all'} onClick={() => setStatus(s)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
-              {s ? (s.charAt(0) + s.slice(1).toLowerCase()).replace('_', ' ') : 'All'}
-            </button>
-          ))}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+            <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+          </select>
+          <TeamFilter value={team} onChange={setTeam} teams={teams} className="w-full" />
+          <PositionFilter rows={rows} value={positions} onChange={setPositions} />
+          <SortPicker value={sort} onChange={setSort} sorts={VACANCY_SORTS} />
+        </div>
+        {/* status: tick one or several; "All" ticks every one */}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Status (tick one or several)">
+          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Status</span>
+          <button type="button" onClick={() => setStatuses([])} aria-pressed={allStatuses}
+            className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 transition ${allStatuses ? 'bg-indigo-600 text-white ring-indigo-600' : 'text-slate-600 ring-slate-200 hover:bg-slate-100 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}`}>
+            All <span className="tabular-nums opacity-80">{matching.length}</span>
+          </button>
+          {VACANCY_STATUSES.map(([k, l, dot]) => {
+            const on = statuses.includes(k)
+            return (
+              <button key={k} type="button" onClick={() => toggleStatus(k)} aria-pressed={on}
+                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 transition ${on ? 'bg-indigo-50 text-indigo-800 ring-indigo-300 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-400/40' : 'text-slate-600 ring-slate-200 hover:bg-slate-100 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}`}>
+                <span className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600'}`}>{on && <Check className="h-3 w-3" />}</span>
+                <span className={`h-2 w-2 rounded-full ${dot}`} />{l}<span className="tabular-nums text-slate-500 dark:text-slate-400">{counts[k]}</span>
+              </button>
+            )
+          })}
+          {statuses.length > 1 && !allStatuses && <span className="text-xs text-slate-500">· {statuses.length} statuses</span>}
         </div>
       </div>
       {rows && (
@@ -371,8 +547,11 @@ function VacancyTable() {
             <col className="w-[30%] md:w-[26%]" /><col className="w-[28%] md:w-[24%]" /><col className="w-[20%] md:w-[16%]" /><col className="hidden md:table-column md:w-[18%]" /><col className="w-[22%] md:w-[16%]" />
           </colgroup>
           <thead><tr>
-            <th className="th whitespace-normal">Role</th><th className="th whitespace-normal">PO / project</th><th className="th whitespace-normal text-right">Rate / budget</th>
-            <th className="th hidden whitespace-normal md:table-cell">Replacing / filled by</th><th className="th whitespace-normal">Status</th>
+            <SortHeader k="role" sort={sort} onSort={setSort} sorts={VACANCY_SORTS} className="whitespace-normal">Role</SortHeader>
+            <SortHeader k="project" sort={sort} onSort={setSort} sorts={VACANCY_SORTS} className="whitespace-normal">PO / project</SortHeader>
+            <SortHeader k="rate" sort={sort} onSort={setSort} sorts={VACANCY_SORTS} className="whitespace-normal text-right">Rate / budget</SortHeader>
+            <th className="th hidden whitespace-normal md:table-cell">Replacing / filled by</th>
+            <SortHeader k="opened" sort={sort} onSort={setSort} sorts={VACANCY_SORTS} className="whitespace-normal">Status / opened</SortHeader>
           </tr></thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {shown.map((v) => (

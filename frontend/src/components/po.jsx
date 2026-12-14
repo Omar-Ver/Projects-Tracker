@@ -98,6 +98,12 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           <div>
             <p className="font-semibold">{po.poNumber} <StatusBadge status={po.status} className="ml-1"
               title={po.status === 'ENDED' ? `The PO period ended on ${fmtDate(po.endDate)}. Extend the end date to make it active again, or close it.` : undefined} /></p>
+            {po.overLimitLines > 0 && (
+              <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+                title="Billed more than the line budget up to the system date. Raise the line, amend the PO or move people.">
+                <AlertTriangle className="h-3.5 w-3.5" />{po.overLimitLines} line{po.overLimitLines === 1 ? '' : 's'} over the limit
+              </p>
+            )}
             <p className="text-xs text-slate-500">{po.projectName} · {fmtDate(po.startDate)} → {fmtDate(po.endDate)}
               {po.status === 'ENDED' && <span className="font-medium text-orange-700 dark:text-orange-300"> · ended {fmtDate(po.endDate)}</span>}</p>
             {po.spocName && <p className="text-xs text-slate-500">SPOC: {can.see.spoc

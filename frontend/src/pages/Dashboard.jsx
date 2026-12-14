@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Search, Wallet, TrendingUp, PiggyBank, Users, UserMinus, Briefcase, FolderKanban, ChevronDown, ChevronRight,
-  Plus, X, FilterX, CircleDollarSign, Trash2, Pencil, Lock, Unlock, Receipt, AlertTriangle,
+  Plus, X, FilterX, CircleDollarSign, Trash2, Pencil, Lock, Unlock, Receipt, AlertTriangle, Building2, CalendarRange,
+  Scale,
 } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
@@ -12,7 +13,7 @@ import SavedFilters from '../components/SavedFilters'
 import ActionCenter, { useActions } from '../components/ActionCenter'
 import { NewPoModal, PoCard, ProjectModal } from '../components/po'
 
-const EMPTY_FILTERS = { q: '', poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [], spocs: [] }
+const EMPTY_FILTERS = { q: '', clients: [], poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [], spocs: [] }
 const STATUS_OPTIONS = [
   { value: 'HIRED', label: 'Hired' }, { value: 'RESIGNING', label: 'Resigning' },
   { value: 'RESIGNED', label: 'Resigned' }, { value: 'VACANT', label: 'Open vacancy' },
@@ -24,6 +25,7 @@ const normalize = (f) => ({
   projects: f.projects || (f.project ? [f.project] : []),
   statuses: f.statuses || (f.status ? [f.status] : []),
   spocs: f.spocs || [],
+  clients: f.clients || [],
 })
 
 export default function Dashboard() {
@@ -54,12 +56,41 @@ export default function Dashboard() {
     api.get('/api/dashboard' + qs({
       q: debounced.q, lineItem: debounced.lineItem, employeeId: debounced.employeeId,
       poNumber: debounced.poNumbers.join(','), project: debounced.projects.join(','), status: debounced.statuses.join(','), spoc: debounced.spocs.join(','), month,
+      client: debounced.clients.join(','),
     }))
       .then((d) => { if (!cancel) { setData(d); setError(null) } })
       .catch((e) => !cancel && setError(e.message))
       .finally(() => !cancel && setLoading(false))
     return () => { cancel = true }
   }, [debounced, version, month])
+
+  // Revenue for the year so far (January to this month), same filters; only for those who see the revenue card
+  const [yearRev, setYearRev] = useState(null)
+  const seesRevenue = data ? data.revenue != null : false
+  useEffect(() => {
+    if (!seesRevenue) return undefined
+    let cancel = false
+    api.get('/api/dashboard/revenue-year' + qs({
+      q: debounced.q, lineItem: debounced.lineItem, employeeId: debounced.employeeId,
+      poNumber: debounced.poNumbers.join(','), project: debounced.projects.join(','), status: debounced.statuses.join(','),
+      spoc: debounced.spocs.join(','), client: debounced.clients.join(','),
+    })).then((y) => { if (!cancel) setYearRev(y) }).catch(() => !cancel && setYearRev(null))
+    return () => { cancel = true }
+  }, [debounced, version, seesRevenue, date?.systemDate]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Revenue after salaries for the revenue card's month: only for people with "Net revenue & margin" ticked
+  const [netRev, setNetRev] = useState(null)
+  const seesNet = seesRevenue && !!can.see?.netRevenue
+  useEffect(() => {
+    if (!seesNet) { setNetRev(null); return undefined }
+    let cancel = false
+    api.get('/api/dashboard/net-revenue' + qs({
+      q: debounced.q, lineItem: debounced.lineItem, employeeId: debounced.employeeId,
+      poNumber: debounced.poNumbers.join(','), project: debounced.projects.join(','), status: debounced.statuses.join(','),
+      spoc: debounced.spocs.join(','), client: debounced.clients.join(','), month,
+    })).then((n) => { if (!cancel) setNetRev(n) }).catch(() => !cancel && setNetRev(null))
+    return () => { cancel = true }
+  }, [debounced, version, seesNet, month, date?.systemDate]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     Promise.all([api.get('/api/purchase-orders'), api.get('/api/projects')])
@@ -82,6 +113,8 @@ export default function Dashboard() {
         spocs: [...[...new Set(options.pos.map((p) => p.spocName).filter(Boolean))].sort().map((n) => ({ value: n, label: n, hint: count(options.pos.filter((p) => p.spocName === n).length) })),
           { value: 'none', label: 'No SPOC yet', hint: count(options.pos.filter((p) => !p.spocName).length) }],
         statuses: STATUS_OPTIONS,
+        clients: [...[...new Set(options.projects.map((p) => (p.clientName || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n })),
+          ...(options.projects.some((p) => !(p.clientName || '').trim()) ? [{ value: 'none', label: 'No client set' }] : [])],
       }
     }
     return {
@@ -89,10 +122,12 @@ export default function Dashboard() {
       projects: keep(f.projects.map((x) => ({ value: x.value, label: x.value, hint: count(x.pos) })), filters.projects),
       spocs: keep([...f.spocs.filter((x) => x.value !== 'none'), ...f.spocs.filter((x) => x.value === 'none')]
         .map((x) => ({ value: x.value, label: x.value === 'none' ? 'No SPOC yet' : x.value, hint: count(x.pos) })), filters.spocs),
+      clients: keep((f.clients || []).map((x) => ({ value: x.value, label: x.value === 'none' ? 'No client set' : x.value, hint: count(x.pos) })), filters.clients)
+        .map((o) => (o.value === 'none' ? { ...o, label: 'No client set' } : o)),
       statuses: keep(STATUS_OPTIONS.filter((s) => f.statuses.some((x) => x.value === s.value))
         .map((s) => ({ ...s, hint: count(f.statuses.find((x) => x.value === s.value).pos) })), filters.statuses),
     }
-  }, [data, options, filters.poNumbers, filters.projects, filters.spocs, filters.statuses])
+  }, [data, options, filters.poNumbers, filters.projects, filters.spocs, filters.statuses, filters.clients])
 
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
   const setList = (k) => (v) => setFilters((f) => ({ ...f, [k]: v }))
@@ -145,7 +180,8 @@ export default function Dashboard() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search PO #, project, client, line item, employee ID or name…" value={filters.q} onChange={set('q')} />
         </div>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <MultiSelect label="Clients" allLabel="All clients" value={filters.clients} onChange={setList('clients')} options={dropdowns.clients} />
           <MultiSelect label="PO numbers" allLabel="All PO numbers" value={filters.poNumbers} onChange={setList('poNumbers')} options={dropdowns.poNumbers} />
           <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')} options={dropdowns.projects} />
           <MultiSelect label="Project SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')} options={dropdowns.spocs} />
@@ -213,13 +249,16 @@ export default function Dashboard() {
             <Link to="/invoices" className="btn-secondary h-9 px-2.5 text-xs">Invoice</Link>
           </div>
         </div>
+        {netRev && <NetRevenueCard n={netRev} filtered={!!data?.filtered} canSeePeople={!!can.see?.netPeople} />}
+        {yearRev && <YearRevenueCard y={yearRev} filtered={!!data?.filtered} />}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard icon={Wallet} label="Total PO value" unit={unit} value={amount(m?.totalValue)} title={full(m?.totalValue)} hint={data ? `${data.totals.poCount} POs · ${data.totals.lineItemCount} lines` : ''} />
           <KpiCard icon={TrendingUp} tone="violet" label="Utilized" unit={unit} value={amount(m?.utilized)} title={full(m?.utilized)} hint={m ? `${m.utilizationPct}% of value · billed to date` : ''} />
           <KpiCard icon={CircleDollarSign} tone="sky" label="Committed" unit={unit} value={amount(m?.committed)} title={full(m?.committed)} hint="Utilized + forecast to PO end" />
           <KpiCard icon={PiggyBank} tone={m && Number(m.remaining) < 0 ? 'rose' : 'emerald'} label="Remaining" unit={unit} value={amount(m?.remaining)} title={full(m?.remaining)} hint={m ? (Number(m.remaining) < 0 ? `Over-billed! Value − utilized${closedNote}` : `Value − utilized · ${amount(m.remainingAfterPlan)} after planned billing${closedNote}`) : ''} />
         </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className={`grid grid-cols-1 gap-4 ${netRev?.period?.length ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3'}`}>
+          {netRev?.period?.length > 0 && <PeriodMarginCard p={netRev.period} amount={amount} />}
           <KpiCard icon={Users} tone="emerald" label="Active employees" value={m?.activeEmployees ?? '—'} hint="Hired and working" />
           <KpiCard icon={UserMinus} tone="amber" label="Resigning" value={m?.resigningEmployees ?? '—'} hint="Last working day set" />
           <KpiCard icon={Briefcase} tone="sky" label="Open vacancies" value={m?.openVacancies ?? '—'} hint="Awaiting backfill" />
@@ -388,6 +427,206 @@ function People({ m }) {
       <span><b className="text-sm tabular-nums text-slate-900 dark:text-white">{m.activeEmployees}</b> active</span>
       {m.resigningEmployees > 0 && <span className="text-amber-700 dark:text-amber-400"><b className="text-sm tabular-nums">{m.resigningEmployees}</b> resigning</span>}
       {m.openVacancies > 0 && <span className="text-sky-700 dark:text-sky-400"><b className="text-sm tabular-nums">{m.openVacancies}</b> vacant</span>}
+    </div>
+  )
+}
+
+/**
+ * Revenue for the year so far: the total per currency (never added across currencies), the POs on the shown lines that
+ * run during the year and whose clients they are, and one bar per month (hover for the amount).
+ */
+function YearRevenueCard({ y, filtered }) {
+  const curs = Object.keys(y.totals || {})
+  const main = curs.length === 1 ? curs[0] : null
+  const monthLabel = (m) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, { month: 'short' })
+  const through = new Date(Number(y.throughMonth.slice(0, 4)), Number(y.throughMonth.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, { month: 'long' })
+  // bars only when one currency (amounts in different currencies can't share an axis)
+  const values = main ? y.months.map((m) => Number(m.amounts[main] || 0)) : []
+  const max = Math.max(1, ...values)
+  return (
+    <div className="card flex flex-col gap-4 p-5 lg:flex-row lg:items-center">
+      <div className="min-w-0 lg:w-1/3">
+        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          <CalendarRange className="h-4 w-4" />Revenue · {y.year} so far
+          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium normal-case dark:bg-slate-800">Jan – {through}</span>
+        </p>
+        {curs.length === 0 && <p className="mt-1 text-3xl font-bold tabular-nums">0</p>}
+        {curs.map((c) => (
+          <p key={c} className="mt-1 flex flex-wrap items-baseline gap-x-2 font-bold tabular-nums" title={money(y.totals[c], c || undefined)}>
+            <span className="text-sm text-slate-500 dark:text-slate-400">{c || defaultCurrency()}</span>
+            <span className={curs.length === 1 ? 'break-all text-3xl' : 'break-all text-xl'}>{plainAmount(y.totals[c])}</span>
+          </p>
+        ))}
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {y.pos} PO{y.pos === 1 ? '' : 's'} running in {y.year}{filtered ? ' · for the current filter' : ' · all POs'}
+        </p>
+        {y.clients.length > 0 && (
+          <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+            <Building2 className="h-3.5 w-3.5 text-slate-400" />
+            {y.clients.map((c) => <span key={c} className="rounded-full bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300">{c}</span>)}
+          </p>
+        )}
+      </div>
+      {main ? (
+        <div className="min-w-0 flex-1">
+          <div className="flex h-28 items-end gap-1.5 border-b border-slate-200 dark:border-slate-700" role="img" aria-label={`Revenue per month in ${y.year}`}>
+            {y.months.map((m, i) => (
+              <div key={m.month} className="group relative flex h-full flex-1 items-end" title={`${monthLabel(m.month)} ${y.year}: ${money(values[i], main)}`}>
+                <div className="w-full rounded-t bg-indigo-500 transition-colors group-hover:bg-indigo-700 dark:bg-indigo-400 dark:group-hover:bg-indigo-300"
+                  style={{ height: `${values[i] > 0 ? Math.max(2, (values[i] / max) * 100) : 0}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="mt-1 flex gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+            {y.months.map((m) => <span key={m.month} className="flex-1 text-center">{monthLabel(m.month)}</span>)}
+          </div>
+        </div>
+      ) : curs.length > 1 && (
+        <div className="min-w-0 flex-1 overflow-x-auto">
+          <table className="w-full text-xs tabular-nums">
+            <thead><tr><th className="th">Month</th>{curs.map((c) => <th key={c} className="th text-right">{c}</th>)}</tr></thead>
+            <tbody>{y.months.map((m) => (
+              <tr key={m.month}><td className="td">{monthLabel(m.month)}</td>{curs.map((c) => <td key={c} className="td text-right">{plainAmount(m.amounts[c] || 0)}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * The month's revenue after salaries: what is billed (the PO unit price, pro-rated like the invoice) minus each person's
+ * current salary over the same days. Per currency, with each person on demand.
+ */
+function NetRevenueCard({ n, filtered, canSeePeople }) {
+  const [open, setOpen] = useState(false)
+  const monthLabel = new Date(n.year, n.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const tone = (v) => (Number(v) < 0 ? 'text-rose-600 dark:text-rose-400' : '')
+  const pct = (v) => (v == null ? '—' : `${v}%`)
+  const rewards = n.totals.reduce((s, t) => s + Number(t.rewards), 0)
+  return (
+    <div className="card p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        <div className="min-w-0 lg:w-1/3">
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            <Scale className="h-4 w-4" />Net revenue · {monthLabel}
+          </p>
+          {n.totals.length === 0 && <p className="mt-1 text-3xl font-bold tabular-nums">0</p>}
+          {n.totals.map((t) => (
+            <p key={t.currency} className="mt-1 flex flex-wrap items-baseline gap-x-2 font-bold tabular-nums" title={money(t.net, t.currency || undefined)}>
+              <span className="text-sm text-slate-500 dark:text-slate-400">{t.currency || defaultCurrency()}</span>
+              <span className={`break-all ${n.totals.length === 1 ? 'text-3xl' : 'text-xl'} ${tone(t.net)}`}>{plainAmount(t.net)}</span>
+              <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{pct(t.marginPct)} margin</span>
+            </p>
+          ))}
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            PO unit price billed minus current salaries, both for the days worked{filtered ? ' · for the current filter' : ' · all POs'}
+          </p>
+        </div>
+        <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-3">
+          {n.totals.map((t) => (
+            <div key={t.currency} className="contents">
+              <NetFigure label="Billed (unit price)" cur={t.currency} value={t.billed} sub={`${t.people} ${t.people === 1 ? 'person' : 'people'}`} />
+              <NetFigure label="Salaries" cur={t.currency} value={t.salaries} minus sub="pro-rated to the same days" />
+              <NetFigure label="Net revenue" cur={t.currency} value={t.net} strong sub={`${pct(t.marginPct)} of billed`} />
+            </div>
+          ))}
+        </div>
+      </div>
+      {(n.withoutSalary > 0 || rewards > 0) && (
+        <div className="mt-3 space-y-1 text-xs">
+          {n.withoutSalary > 0 && (
+            <p className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300"><AlertTriangle className="h-3.5 w-3.5" />
+              {n.withoutSalary} {n.withoutSalary === 1 ? 'person has' : 'people have'} no salary recorded, so their whole billed amount counts as net.</p>
+          )}
+          {rewards > 0 && <p className="text-slate-500">One-time rewards this month ({plainAmount(rewards)}) are billed to the PO and count as its utilization, but they are passed on in full, so they add nothing to the net and are left out of it.</p>}
+        </div>
+      )}
+      {n.people.length > 0 && canSeePeople && (
+        <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <button type="button" className="flex items-center gap-1 text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+            onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            <ChevronRight className={`h-4 w-4 transition-transform ${open ? 'rotate-90' : ''}`} />
+            {open ? 'Hide' : 'Show'} each person ({n.people.length})
+          </button>
+          {open && (
+            <div className="mt-2 overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead><tr>
+                  {['Person', 'PO', 'Days', 'Unit price', 'Salary', 'Billed', 'Salary cost', 'Net', 'Margin'].map((h, i) => (
+                    <th key={h} className={`th whitespace-nowrap ${i > 1 ? 'text-right' : ''}`}>{h}</th>
+                  ))}
+                </tr></thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {n.people.map((p) => (
+                    <tr key={p.employeeId || p.name}>
+                      <td className="px-4 py-1.5">
+                        <p className="whitespace-nowrap font-semibold">{p.name}</p>
+                        <p className="whitespace-nowrap font-mono text-xs text-slate-500">{p.employeeId}{p.project ? ` · ${p.project}` : ''}</p>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-1.5 text-xs">{p.poNumbers}</td>
+                      <td className="whitespace-nowrap px-4 py-1.5 text-right tabular-nums">{p.unitPrice == null ? '—' : p.days === p.totalDays ? 'full' : `${p.days} of ${p.totalDays}`}</td>
+                      <td className="px-4 py-1.5 text-right tabular-nums">{p.unitPrice == null ? '—' : plainAmount(p.unitPrice)}</td>
+                      <td className="px-4 py-1.5 text-right tabular-nums">{p.salary == null ? <span className="text-amber-600">not set</span> : plainAmount(p.salary)}</td>
+                      <td className="px-4 py-1.5 text-right tabular-nums">{plainAmount(p.billed)}</td>
+                      <td className="px-4 py-1.5 text-right tabular-nums">{Number(p.salaryCost) ? `− ${plainAmount(p.salaryCost)}` : '—'}</td>
+                      <td className={`px-4 py-1.5 text-right font-semibold tabular-nums ${tone(p.net)}`}>{plainAmount(p.net)}</td>
+                      <td className={`px-4 py-1.5 text-right tabular-nums ${tone(p.net)}`}>{pct(p.marginPct)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {n.totals.length > 1 && <p className="mt-2 text-xs text-slate-500">Amounts are in each PO's own currency.</p>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function NetFigure({ label, cur, value, sub, minus, strong }) {
+  return (
+    <div className={`rounded-xl border p-3 ${strong ? 'border-emerald-200 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-500/10' : 'border-slate-200 dark:border-slate-800'}`}>
+      <p className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</p>
+      <p className={`mt-0.5 font-bold tabular-nums ${strong ? 'text-xl' : 'text-lg'} ${Number(value) < 0 ? 'text-rose-600' : ''}`} title={money(value, cur || undefined)}>
+        <span className="mr-1 text-xs font-semibold text-slate-500">{cur || defaultCurrency()}</span>{minus && Number(value) ? '− ' : ''}{plainAmount(value)}
+      </p>
+      {sub && <p className="text-[11px] text-slate-500">{sub}</p>}
+    </div>
+  )
+}
+
+/**
+ * Margin over the whole period of the POs shown: unit price billed minus salaries for the same days, to date, and
+ * where it lands at the PO end with the people still on it. Rewards are passed on in full: not in it.
+ */
+function PeriodMarginCard({ p, amount }) {
+  const one = p.length === 1 ? p[0] : null
+  const span = (x) => (x.from ? `${fmtDate(x.from)} → ${x.to ? fmtDate(x.to) : 'open'}` : '')
+  const title = p.map((x) => `${x.currency}: billed ${plainAmount(x.billedToDate)} − salaries ${plainAmount(x.salariesToDate)} = ${plainAmount(x.marginToDate)} to date; `
+    + `${plainAmount(x.projectedMargin)} by the PO end (${span(x)})`).join('\n')
+  const tone = p.some((x) => Number(x.marginToDate) < 0) ? 'text-rose-600 bg-rose-50 dark:bg-rose-500/10 dark:text-rose-400' : 'text-emerald-600 bg-emerald-50 dark:bg-emerald-500/10 dark:text-emerald-400'
+  const noSalary = p.reduce((s, x) => s + x.withoutSalary, 0)
+  return (
+    <div className="card flex min-w-0 flex-col p-4" title={title}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 text-xs font-semibold uppercase leading-5 tracking-wide text-slate-500 dark:text-slate-400">Margin · whole period</p>
+        <span className={`shrink-0 rounded-lg p-1.5 ${tone}`}><Scale className="h-4 w-4" /></span>
+      </div>
+      {p.map((x) => (
+        <p key={x.currency} className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-1.5 font-bold tabular-nums leading-tight tracking-tight">
+          <span className="text-xs font-semibold text-slate-400">{x.currency || defaultCurrency()}</span>
+          <span className={`min-w-0 break-words ${one ? 'text-xl sm:text-2xl' : 'text-lg'} ${Number(x.marginToDate) < 0 ? 'text-rose-600' : ''}`}>{amount(x.marginToDate)}</span>
+          {x.marginPctToDate != null && <span className="text-xs font-semibold text-slate-500">{x.marginPctToDate}%</span>}
+        </p>
+      ))}
+      <p className="mt-auto pt-1 text-xs text-slate-500 dark:text-slate-400">
+        Billed − salaries to date (rewards add nothing) · {p.map((x) => `${amount(x.projectedMargin)}${x.projectedPct != null ? ` (${x.projectedPct}%)` : ''}`).join(' · ')} by the PO end
+        {one && one.from ? ` · ${span(one)}` : ''}
+        {noSalary > 0 && <span className="text-amber-600"> · {noSalary} without salary</span>}
+      </p>
     </div>
   )
 }

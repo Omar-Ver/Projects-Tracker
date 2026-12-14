@@ -175,7 +175,32 @@ class ResignationAndHistoryIntegrationTest {
         assertThat(c.get("projectedTotal").decimalValue()).isEqualByComparingTo(c.get("consumed").decimalValue().add(c.get("planned").decimalValue()));
         assertThat(c.get("monthlyRunRate").decimalValue()).isEqualByComparingTo("30000");
         assertThat(c.get("lines").get(0).get("people").asInt()).isEqualTo(1);
+        // the line month by month: one entry per PO month, the same figures as the PO's months, adding up to the line's totals
+        JsonNode lineMonths = c.get("lines").get(0).get("months");
+        assertThat(lineMonths.size()).isEqualTo(c.get("months").size());
+        java.math.BigDecimal lineUsed = java.math.BigDecimal.ZERO, linePlanned = java.math.BigDecimal.ZERO;
+        for (int i = 0; i < lineMonths.size(); i++) {
+            assertThat(lineMonths.get(i).get("month").asText()).isEqualTo(c.get("months").get(i).get("month").asText());
+            assertThat(lineMonths.get(i).get("consumed").decimalValue()).isEqualByComparingTo(c.get("months").get(i).get("consumed").decimalValue());
+            lineUsed = lineUsed.add(lineMonths.get(i).get("consumed").decimalValue());
+            linePlanned = linePlanned.add(lineMonths.get(i).get("planned").decimalValue());
+        }
+        assertThat(lineUsed).isEqualByComparingTo(c.get("lines").get(0).get("consumed").decimalValue());
+        assertThat(linePlanned).isEqualByComparingTo(c.get("lines").get(0).get("planned").decimalValue());
         assertThat(c.get("people").get(0).get("name").asText()).isEqualTo("Constant Worker");
+        // the person month by month: days on the PO, the monthly rate and the amounts, adding up to their totals
+        JsonNode person = c.get("people").get(0), pMonths = person.get("months");
+        assertThat(pMonths.size()).isEqualTo(c.get("months").size());
+        assertThat(pMonths.get(0).get("daysConsumed").asInt()).isEqualTo(pMonths.get(0).get("daysInMonth").asInt());
+        assertThat(pMonths.get(0).get("rate").decimalValue()).isEqualByComparingTo("30000");
+        java.math.BigDecimal pUsed = java.math.BigDecimal.ZERO, pPlanned = java.math.BigDecimal.ZERO;
+        for (JsonNode pm : pMonths) {
+            pUsed = pUsed.add(pm.get("consumed").decimalValue());
+            pPlanned = pPlanned.add(pm.get("planned").decimalValue());
+            assertThat(pm.get("daysConsumed").asInt() + pm.get("daysPlanned").asInt()).isLessThanOrEqualTo(pm.get("daysInMonth").asInt());
+        }
+        assertThat(pUsed).isEqualByComparingTo(person.get("consumed").decimalValue());
+        assertThat(pPlanned).isEqualByComparingTo(person.get("planned").decimalValue());
         assertThat(c.get("verdict").asText()).isNotBlank();
     }
 

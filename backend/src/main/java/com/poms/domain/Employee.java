@@ -34,6 +34,10 @@ public class Employee {
     private BigDecimal positionBudget;
     @Column(length = 500)
     private String resignationReason;
+    /** How they left: CONTRACT_END (contract not renewed / ended) or null (resigned). Still RESIGNING / RESIGNED either way. */
+    @Column(name = "exit_type", length = 20)
+    private String exitType;
+    public static final String CONTRACT_END = "CONTRACT_END";
     private LocalDate resignedOn;
     /** When the Resign button was used without a last working day (reminders start the month after). */
     @Column(name = "resignation_recorded_on")
@@ -121,6 +125,14 @@ public class Employee {
     public boolean isWaitingToJoin(LocalDate today) { return status == EmployeeStatus.HIRED && hireDate != null && hireDate.isAfter(today); }
     /** Status shown to users: HIRED people whose hire date is ahead are WAITING_TO_JOIN. */
     public String displayStatus(LocalDate today) { return isWaitingToJoin(today) ? "WAITING_TO_JOIN" : status.name(); }
+    public String getExitType() { return exitType; }
+    public void setExitType(String v) { this.exitType = v; }
+    public boolean isContractEnd() { return CONTRACT_END.equals(exitType) && status != EmployeeStatus.HIRED; }
+    /** For people to read: like displayStatus, but a contract that ended shows as CONTRACT_ENDING / CONTRACT_ENDED (still counted as resigning / resigned). */
+    public String statusLabel(LocalDate today) {
+        if (isContractEnd()) return status == EmployeeStatus.RESIGNED ? "CONTRACT_ENDED" : "CONTRACT_ENDING";
+        return displayStatus(today);
+    }
     public LocalDate getContractEndDate() { return contractEndDate; }
     public void setContractEndDate(LocalDate v) { this.contractEndDate = v; }
     public Instant getCreatedAt() { return createdAt; }

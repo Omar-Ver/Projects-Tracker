@@ -16,7 +16,7 @@ export default function BrandMark({ subtitle, size = 'md', onDark = false, compa
         </span>
       )}
       {/* compact: logo only on desktop (minimized sidebar) */}
-      <div className={`min-w-0 flex-1 ${compact ? 'lg:hidden' : ''}`}>
+      <div className={`min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-opacity duration-200 ${compact ? 'lg:opacity-0' : 'opacity-100 lg:delay-100'}`}>
         <p className={`truncate font-bold tracking-tight ${size === 'lg' ? 'text-lg' : 'text-[13px]'} text-slate-900 dark:text-white`}>{name}</p>
         {subtitle && <p className={`truncate text-xs text-slate-500 dark:text-slate-400`}>{subtitle}</p>}
       </div>

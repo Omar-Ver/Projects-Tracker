@@ -184,7 +184,7 @@ public class RenewalService {
                 continue;
             }
             try {
-                employeeService.endContract(r.id(), lwd, item.keepPosition());
+                employeeService.endContract(r.id(), lwd, item.keepPosition(), item.reason());
                 String where = r.poNumber() == null ? "the PO" : r.poNumber() + " / line " + r.lineNumber();
                 String what = item.keepPosition()
                         ? "position kept: vacancy open on " + where + " from " + lwd.plusDays(1)

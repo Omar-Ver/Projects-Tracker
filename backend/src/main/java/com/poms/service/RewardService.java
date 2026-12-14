@@ -35,9 +35,12 @@ public class RewardService {
     private final InvoiceRepository invoices;
     private final AuditService audit;
     private final ClockService clock;
+    private final com.poms.repository.PurchaseOrderRepository orders;
 
     public RewardService(EmployeeRewardRepository rewards, EmployeeRepository employees, PoLineItemRepository lineItems,
-                         PoAssignmentRepository assignments, InvoiceRepository invoices, AuditService audit, ClockService clock) {
+                         PoAssignmentRepository assignments, InvoiceRepository invoices, AuditService audit, ClockService clock,
+                         com.poms.repository.PurchaseOrderRepository orders) {
+        this.orders = orders;
         this.rewards = rewards; this.employees = employees; this.lineItems = lineItems;
         this.assignments = assignments; this.invoices = invoices; this.audit = audit; this.clock = clock;
     }
@@ -71,7 +74,18 @@ public class RewardService {
         // after the PO ended (or on a closed PO): allowed once the user confirms, and the reward says so in its note
         String afterEnd = afterPoEnd(po, from);
         if (afterEnd != null && !Boolean.TRUE.equals(req.afterPoEnd()))
-            throw ApiException.conflict("This reward is after the PO ended. Add it anyway?", Map.of("afterPoEnd", afterEnd));
+        {
+            Map<String, String> info = new java.util.LinkedHashMap<>();
+            info.put("afterPoEnd", afterEnd);
+            // the following PO of the same project that covers the month: charge it there instead?
+            PoLineItem next = followingLine(po, li, month);
+            if (next != null) {
+                info.put("nextLineItemId", String.valueOf(next.getId()));
+                info.put("nextPoId", String.valueOf(next.getPurchaseOrder().getId()));
+                info.put("nextLine", next.getPurchaseOrder().getPoNumber() + " / line " + next.getLineNumber() + " · " + next.getDescription());
+            }
+            throw ApiException.conflict("This reward is after the PO ended. Add it anyway?", info);
+        }
         if (e.getHireDate().isAfter(to))
             throw ApiException.rule("Before the hire date.", Map.of("month", e.getFullName() + " joins on " + e.getHireDate() + "."));
         if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(from))
@@ -82,6 +96,21 @@ public class RewardService {
             note = note == null ? auto : note + " | " + auto;
             if (note.length() > 500) note = note.substring(0, 500);
         }
+        // charged on the following PO's line instead of the one on the PO that ended: say so on the reward and in both POs' history
+        PoLineItem movedFrom = req.movedFromLineItemId() == null || req.movedFromLineItemId().equals(li.getId()) ? null
+                : lineItems.findById(req.movedFromLineItemId()).orElse(null);
+        String kind = blank(req.chargeKind());
+        if (movedFrom != null) {
+            PurchaseOrder old = movedFrom.getPurchaseOrder();
+            String auto = (kind == null ? "Charge" : kind) + " charged to " + po.getPoNumber() + " / line " + li.getLineNumber()
+                    + " because " + old.getPoNumber() + " / line " + movedFrom.getLineNumber() + " had ended"
+                    + (old.getEndDate() == null ? "" : " (" + old.getEndDate() + ")") + "; confirmed by " + currentUser() + ".";
+            note = note == null ? auto : note + " | " + auto;
+            if (note.length() > 500) note = note.substring(0, 500);
+        } else if (kind != null) {
+            note = note == null ? kind : kind + " | " + note;
+            if (note.length() > 500) note = note.substring(0, 500);
+        }
         EmployeeReward r = rewards.save(new EmployeeReward(e, li, month, req.amount().setScale(2, RoundingMode.HALF_UP),
                 blank(req.reference()), note, currentUser()));
         audit.record("REWARD_ADDED", "Employee", e.getId(), e.getEmployeeId(), "One-time reward " + r.getAmount() + " " + po.getCurrency()
@@ -89,9 +118,36 @@ public class RewardService {
                 + (r.getReference() == null ? "" : ", ref " + r.getReference()));
         audit.record("REWARD_ADDED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
                 e.getEmployeeId() + " " + e.getFullName() + ": one-time reward " + r.getAmount() + " for " + month);
+        if (movedFrom != null) {
+            PurchaseOrder old = movedFrom.getPurchaseOrder();
+            audit.record("REWARD_MOVED_TO_NEXT_PO", "PurchaseOrder", old.getId(), old.getPoNumber() + " / line " + movedFrom.getLineNumber(),
+                    e.getEmployeeId() + " " + e.getFullName() + ": " + (kind == null ? "charge" : kind.toLowerCase(java.util.Locale.ROOT)) + " " + r.getAmount()
+                    + " for " + month + " charged to " + po.getPoNumber() + " / line " + li.getLineNumber() + " (this PO had ended)");
+            audit.record("REWARD_MOVED_TO_NEXT_PO", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
+                    e.getEmployeeId() + " " + e.getFullName() + ": " + (kind == null ? "charge" : kind.toLowerCase(java.util.Locale.ROOT)) + " " + r.getAmount()
+                    + " for " + month + " deducted from this line, moved from " + old.getPoNumber() + " / line " + movedFrom.getLineNumber() + " (ended)");
+        }
         return dto(r);
     }
 
+
+    /**
+     * The line to charge instead when a PO has ended: an open (not closed) PO of the same project, other than this one,
+     * whose period covers the billing month; on it, the same line number, else the same description, else its first line.
+     */
+    private PoLineItem followingLine(PurchaseOrder po, PoLineItem li, YearMonth month) {
+        LocalDate from = month.atDay(1), to = month.atEndOfMonth();
+        return orders.findAllWithDetails().stream()
+                .filter(p -> !p.getId().equals(po.getId()) && p.getStatus() != PoStatus.CLOSED
+                        && p.getProject().getId().equals(po.getProject().getId())
+                        && !p.getStartDate().isAfter(to) && (p.getEndDate() == null || !p.getEndDate().isBefore(from))
+                        && !p.getLineItems().isEmpty())
+                .sorted(java.util.Comparator.comparing(PurchaseOrder::getStartDate))
+                .map(p -> p.getLineItems().stream().filter(x -> x.getLineNumber().equalsIgnoreCase(li.getLineNumber())).findFirst()
+                        .or(() -> p.getLineItems().stream().filter(x -> x.getDescription() != null && x.getDescription().equalsIgnoreCase(li.getDescription())).findFirst())
+                        .orElse(p.getLineItems().get(0)))
+                .findFirst().orElse(null);
+    }
     /** Why this reward is "after the PO": the PO is closed, has ended, or the billing month starts after its end date. Null if none. */
     private String afterPoEnd(PurchaseOrder po, LocalDate monthStart) {
         if (po.getStatus() == PoStatus.CLOSED) return "PO " + po.getPoNumber() + " is closed.";

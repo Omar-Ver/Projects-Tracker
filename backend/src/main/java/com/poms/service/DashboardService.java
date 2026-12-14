@@ -43,11 +43,16 @@ public class DashboardService {
     private final InvoiceService invoices;
     private final CostSplitService costSplits;
     private final com.poms.repository.PoLineChargeRepository lineCharges;
+    private final com.poms.repository.EmployeeRepository employees;
+    private final com.poms.repository.EmployeeRewardRepository rewards;
 
     public DashboardService(PurchaseOrderRepository orders, PoAssignmentRepository assignments,
                             VacantPositionRepository vacancies, PurchaseOrderService poService, ClockService clock,
                             InvoiceService invoices, CostSplitService costSplits,
-                            com.poms.repository.PoLineChargeRepository lineCharges) {
+                            com.poms.repository.PoLineChargeRepository lineCharges, com.poms.repository.EmployeeRepository employees,
+                            com.poms.repository.EmployeeRewardRepository rewards) {
+        this.rewards = rewards;
+        this.employees = employees;
         this.lineCharges = lineCharges;
         this.invoices = invoices;
         this.costSplits = costSplits;
@@ -56,7 +61,10 @@ public class DashboardService {
     }
 
     @Transactional(readOnly = true)
-    public DashboardResponse build(DashboardFilter f) {
+    public DashboardResponse build(DashboardFilter f) { return build(f, true); }
+
+    /** @param withRevenue false: skip the month revenue card (it runs an invoice preview) */
+    private DashboardResponse build(DashboardFilter f, boolean withRevenue) {
         LocalDate today = clock.today();
         List<PoAssignment> all = assignments.findAllWithDetails();
         Map<Long, List<PoAssignment>> byLine = all.stream()
@@ -68,6 +76,9 @@ public class DashboardService {
                 .collect(Collectors.groupingBy(v -> v.getLineItem().getId()));
         Map<Long, PurchaseOrderService.SlotUsage> usage = poService.slotUsage();
         // charges billed on a line without a candidate count like a person on it
+        // one-time rewards are taken from the line they are billed on (also after the PO ended)
+        Map<Long, List<EmployeeReward>> rewardsByLine = rewards.findAll().stream().filter(r -> r.getLineItem() != null)
+                .collect(Collectors.groupingBy(r -> r.getLineItem().getId()));
         Map<Long, List<PoLineCharge>> chargesByLine = lineCharges.findAllWithDetails().stream()
                 .collect(Collectors.groupingBy(c -> c.getLineItem().getId()));
 
@@ -80,7 +91,8 @@ public class DashboardService {
                 if (!matches(f, po, li, as, vs)) continue;
                 // people on other lines whose cost split charges part of their unit price to this line
                 List<PoAssignment> guests = plan.guestAssignments(li.getId()).stream().map(byId::get).filter(Objects::nonNull).toList();
-                lines.add(lineRow(po, li, as, guests, vs, usage, today, plan, chargesByLine.getOrDefault(li.getId(), List.of())));
+                lines.add(lineRow(po, li, as, guests, vs, usage, today, plan, chargesByLine.getOrDefault(li.getId(), List.of()),
+                        rewardsByLine.getOrDefault(li.getId(), List.of())));
             }
             if (lines.isEmpty()) continue;
             // Filtering by a project that shares this PO (e.g. "Cash 25-2" on a "Cash" PO): show it under that project.
@@ -90,9 +102,17 @@ public class DashboardService {
                         .map(PoAssignment::getProject).filter(p -> p != null && projectMatch(p, f.project()))
                         .findFirst().orElse(shown);
             }
+            // Same for a client filter: a shared PO shows under that client's project
+            if (has(f.client()) && tokens(f.client()).stream().noneMatch(clientMatcher(shown))) {
+                Project cur = shown;
+                shown = po.getLineItems().stream().flatMap(li -> byLine.getOrDefault(li.getId(), List.of()).stream())
+                        .map(PoAssignment::getProject).filter(p -> p != null && tokens(f.client()).stream().anyMatch(clientMatcher(p)))
+                        .findFirst().orElse(cur);
+            }
             poRows.add(new PoRow(po.getId(), po.getPoNumber(), shown.getId(), shown.getName(),
                     po.displayStatus(today), po.getCurrency(), po.getStartDate(), po.getEndDate(),
-                    sum(lines.stream().map(LineRow::metrics).toList()), lines, po.getSpocName()));
+                    sum(lines.stream().map(LineRow::metrics).toList()), lines, po.getSpocName(),
+                    (int) lines.stream().filter(DashboardService::overLimit).count()));
         }
 
         Map<Long, List<PoRow>> byProject = poRows.stream()
@@ -112,20 +132,48 @@ public class DashboardService {
                 sum(poRows.stream().map(PoRow::metrics).toList()));
         return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows,
                 // the revenue panel is on the Dashboard only; the PO and Projects pages reuse the rest of this data
-                com.poms.security.Access.can(Permission.SEE_DASHBOARD) ? revenue(f, poRows, today) : null,
+                withRevenue && com.poms.security.Access.can(Permission.SEE_DASHBOARD) ? revenue(f, poRows, today) : null,
                 facets(f, byLine, openByLine));
     }
 
+
+    /** A line is over its limit once what it has billed up to the system date is more than its budget (remaining below 0). */
+    static boolean overLimit(LineRow l) { return l.metrics().remaining().signum() < 0; }
+
+    /** A line billed past its budget, for the bell and the PO's own panel. */
+    public record OverLimitLine(Long poId, String poNumber, String projectName, String spocName, Long lineItemId, String lineNumber,
+                                String description, String currency, BigDecimal budget, BigDecimal utilized, BigDecimal over,
+                                List<String> people) {}
+
+    /** Lines over their limit on POs that are not closed (a closed PO's remaining counts as 0), most over first. */
+    @Transactional(readOnly = true)
+    public List<OverLimitLine> overLimitLines(Long poId) {
+        DashboardResponse d = build(new DashboardFilter(null, null, null, null, null, null, null, null, null), false);
+        List<OverLimitLine> out = new ArrayList<>();
+        for (PoRow po : d.purchaseOrders()) {
+            if (poId != null && !poId.equals(po.poId())) continue;
+            for (LineRow l : po.lineItems()) {
+                if (!overLimit(l)) continue;
+                out.add(new OverLimitLine(po.poId(), po.poNumber(), po.projectName(), po.spocName(), l.lineItemId(), l.lineNumber(),
+                        l.description(), po.currency(), l.metrics().totalValue(), l.metrics().utilized(), l.metrics().remaining().negate(),
+                        l.employees().stream().map(e -> e.employeeId() + " " + e.fullName()).toList()));
+            }
+        }
+        out.sort(Comparator.comparing(OverLimitLine::over, Comparator.reverseOrder()));
+        return out;
+    }
     // ------------------------------------------------------------------ filter drop-downs
 
     /** Each drop-down lists what the lines matching every other filter have (its own selection is left out). */
     private Facets facets(DashboardFilter f, Map<Long, List<PoAssignment>> byLine, Map<Long, List<VacantPosition>> openByLine) {
-        DashboardFilter noPo = new DashboardFilter(f.q(), null, f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc());
-        DashboardFilter noProject = new DashboardFilter(f.q(), f.poNumber(), null, f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc());
-        DashboardFilter noSpoc = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), null);
-        DashboardFilter noStatus = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), null, f.month(), f.spoc());
+        DashboardFilter noPo = new DashboardFilter(f.q(), null, f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc(), f.client());
+        DashboardFilter noProject = new DashboardFilter(f.q(), f.poNumber(), null, f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc(), f.client());
+        DashboardFilter noSpoc = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), null, f.client());
+        DashboardFilter noClient = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), f.status(), f.month(), f.spoc(), null);
+        DashboardFilter noStatus = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), null, f.month(), f.spoc(), f.client());
         Map<String, Set<Long>> poNumbers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER), projectNames = new TreeMap<>(String.CASE_INSENSITIVE_ORDER),
-                spocs = new TreeMap<>(String.CASE_INSENSITIVE_ORDER), statuses = new LinkedHashMap<>();
+                spocs = new TreeMap<>(String.CASE_INSENSITIVE_ORDER), statuses = new LinkedHashMap<>(),
+                clients = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (String s : List.of("HIRED", "RESIGNING", "RESIGNED", "VACANT")) statuses.put(s, new HashSet<>());
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             for (PoLineItem li : po.getLineItems()) {
@@ -142,12 +190,24 @@ public class DashboardService {
                 }
                 if (matches(noSpoc, po, li, as, vs))
                     spocs.computeIfAbsent(po.getSpocName() == null ? "none" : po.getSpocName(), k -> new HashSet<>()).add(po.getId());
+                if (matches(noClient, po, li, as, vs)) {
+                    // a client sees the POs of its projects, and the POs its projects' people or vacancies are on
+                    clients.computeIfAbsent(clientLabel(po.getProject()), k -> new HashSet<>()).add(po.getId());
+                    as.stream().map(PoAssignment::getProject).filter(Objects::nonNull)
+                            .forEach(p -> clients.computeIfAbsent(clientLabel(p), k -> new HashSet<>()).add(po.getId()));
+                    vs.stream().map(VacantPosition::getProject).filter(Objects::nonNull)
+                            .forEach(p -> clients.computeIfAbsent(clientLabel(p), k -> new HashSet<>()).add(po.getId()));
+                }
                 if (matches(noStatus, po, li, as, vs))
                     for (String s : statuses.keySet()) if (statusMatch(s, as, vs)) statuses.get(s).add(po.getId());
             }
         }
         statuses.values().removeIf(Set::isEmpty);
-        return new Facets(facetList(poNumbers), facetList(projectNames), facetList(spocs), facetList(statuses));
+        // "none" (projects without a client) last
+        Set<Long> noClientPos = clients.remove("none");
+        List<FacetValue> clientList = new ArrayList<>(facetList(clients));
+        if (noClientPos != null) clientList.add(new FacetValue("none", noClientPos.size()));
+        return new Facets(facetList(poNumbers), facetList(projectNames), facetList(spocs), facetList(statuses), clientList);
     }
 
     private static List<FacetValue> facetList(Map<String, Set<Long>> m) {
@@ -158,7 +218,7 @@ public class DashboardService {
 
     private LineRow lineRow(PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<PoAssignment> guests, List<VacantPosition> vs,
                             Map<Long, PurchaseOrderService.SlotUsage> usage, LocalDate today, CostSplitService.Plan plan,
-                            List<PoLineCharge> charges) {
+                            List<PoLineCharge> charges, List<EmployeeReward> lineRewards) {
         BigDecimal utilized = BigDecimal.ZERO;
         BigDecimal forecast = BigDecimal.ZERO;
         long active = 0, resigning = 0;
@@ -209,6 +269,11 @@ public class DashboardService {
             utilized = utilized.add(ProRata.amountBetween(c.getMonthlyAmount(), c.getStartDate(), ProRata.minOpen(c.getEndDate(), today)));
             forecast = forecast.add(ProRata.amountBetween(c.getMonthlyAmount(), ProRata.max(c.getStartDate(), today.plusDays(1)), c.getEndDate()));
         }
+        // rewards: consumed once their billing month has started, planned before that
+        for (EmployeeReward r : lineRewards) {
+            if (YearMonth.of(r.getBillingYear(), r.getBillingMonth()).isAfter(YearMonth.from(today))) forecast = forecast.add(r.getAmount());
+            else utilized = utilized.add(r.getAmount());
+        }
         List<VacancyChip> vacancyChips = new ArrayList<>();
         for (VacantPosition v : vs) {
             LocalDate from = ProRata.max(ProRata.max(v.getAvailableFrom(), po.getStartDate()), today.plusDays(1));
@@ -234,6 +299,11 @@ public class DashboardService {
         if (has(f.spoc())) checks.add(() -> tokens(f.spoc()).stream().anyMatch(t -> t.equalsIgnoreCase("none")
                 ? po.getSpocName() == null : t.equalsIgnoreCase(Objects.requireNonNullElse(po.getSpocName(), ""))));
         if (has(f.poNumber())) checks.add(() -> tokens(f.poNumber()).stream().anyMatch(t -> like(po.getPoNumber(), t)));
+        // client: any of the comma-separated names ("none" = projects without a client); a shared PO counts for the client
+        // of every project its people or vacancies belong to
+        if (has(f.client())) checks.add(() -> tokens(f.client()).stream().anyMatch(t -> clientIs(po.getProject(), t)
+                || as.stream().anyMatch(a -> a.getProject() != null && clientIs(a.getProject(), t))
+                || vs.stream().anyMatch(v -> v.getProject() != null && clientIs(v.getProject(), t))));
         if (has(f.project())) checks.add(() -> projectMatch(po.getProject(), f.project())
                 || as.stream().anyMatch(a -> a.getProject() != null && projectMatch(a.getProject(), f.project()))
                 || vs.stream().anyMatch(v -> v.getProject() != null && projectMatch(v.getProject(), f.project())));
@@ -259,11 +329,184 @@ public class DashboardService {
         return Arrays.stream(s.split(",")).map(String::trim).filter(t -> !t.isEmpty()).toList();
     }
 
+    /** The client name a project is filed under ("none" when it has none). */
+    private static String clientLabel(Project p) {
+        String c = p.getClientName();
+        return c == null || c.isBlank() ? "none" : c.trim().replaceAll("\\s+", " ");
+    }
+
+    private static java.util.function.Predicate<String> clientMatcher(Project p) { return t -> clientIs(p, t); }
+
+    /** One client token: "none" matches projects without a client; otherwise the name, ignoring case and extra spaces. */
+    private static boolean clientIs(Project p, String token) {
+        return clientLabel(p).equalsIgnoreCase(token.trim().replaceAll("\\s+", " "));
+    }
+
+    /**
+     * Revenue for the year so far: January to the current (system) month, one invoice preview per month on the lines the
+     * dashboard shows for these filters, so the months add up to what the month card shows for each of them.
+     */
+    @Transactional(readOnly = true)
+    public YearRevenue yearRevenue(DashboardFilter f) {
+        LocalDate today = clock.today();
+        YearMonth now = YearMonth.from(today);
+        DashboardResponse d = build(f, false);
+        List<YearMonthRevenue> months = new ArrayList<>();
+        Map<String, BigDecimal> totals = new TreeMap<>();
+        for (YearMonth ym = YearMonth.of(now.getYear(), 1); !ym.isAfter(now); ym = ym.plusMonths(1)) {
+            DashboardFilter mf = new DashboardFilter(f.q(), f.poNumber(), f.project(), f.lineItem(), f.employeeId(), f.status(),
+                    ym.toString(), f.spoc(), f.client());
+            Map<String, BigDecimal> amounts = new TreeMap<>();
+            for (var l : revenueLines(mf, d.purchaseOrders(), today))
+                amounts.merge(Objects.requireNonNullElse(l.currency(), ""), l.amount(), BigDecimal::add);
+            amounts.forEach((c, a) -> totals.merge(c, a, BigDecimal::add));
+            months.add(new YearMonthRevenue(ym.toString(), amounts));
+        }
+        LocalDate jan1 = LocalDate.of(now.getYear(), 1, 1), dec31 = LocalDate.of(now.getYear(), 12, 31);
+        int pos = (int) d.purchaseOrders().stream()
+                .filter(p -> (p.startDate() == null || !p.startDate().isAfter(dec31)) && (p.endDate() == null || !p.endDate().isBefore(jan1)))
+                .count();
+        Set<Long> projectIds = d.purchaseOrders().stream().map(PoRow::projectId).collect(Collectors.toSet());
+        List<String> clients = d.projects().stream().filter(p -> projectIds.contains(p.projectId()))
+                .map(p -> p.clientName() == null || p.clientName().isBlank() ? null : p.clientName().trim())
+                .filter(Objects::nonNull).distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        return new YearRevenue(now.getYear(), now.toString(), totals, months, pos, clients);
+    }
+
+    /**
+     * The dashboard month's revenue after salaries, on the same lines and people as the revenue card: per person the
+     * billed amount (unit price pro-rated by the invoice rules) minus their current salary pro-rated over the same days
+     * (days they are billed, counted once even when a cost split bills them on several lines). Needs "Net revenue & margin"; each person only
+     * with "Net revenue per person".
+     */
+    @Transactional(readOnly = true)
+    public com.poms.web.dto.DashboardDtos.NetRevenue netRevenue(DashboardFilter f) {
+        if (!com.poms.security.Access.can(Permission.SEE_NET_REVENUE))
+            throw new com.poms.common.ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Net revenue & margin is not ticked for you.", java.util.Map.of());
+        LocalDate today = clock.today();
+        YearMonth ym = revenueMonth(f, today);
+        DashboardResponse d = build(f, false);
+        var lines = revenueLines(f, d.purchaseOrders(), today);
+        // group per person (the employee ID on the line), keeping the order people first appear in
+        Map<String, List<com.poms.web.dto.InvoiceDtos.InvoiceLineDto>> byPerson = new java.util.LinkedHashMap<>();
+        for (var l : lines) byPerson.computeIfAbsent(Objects.requireNonNullElse(l.employeeId(), "?"), k -> new ArrayList<>()).add(l);
+        List<com.poms.web.dto.DashboardDtos.NetPerson> people = new ArrayList<>();
+        int withoutSalary = 0;
+        int monthDays = ym.lengthOfMonth();
+        for (var en : byPerson.entrySet()) {
+            var ls = en.getValue();
+            var service = ls.stream().filter(l -> !l.reward()).toList();
+            BigDecimal rewards = ls.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward)
+                    .map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal billed = service.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            // the days billed this month, each counted once
+            Set<LocalDate> days = new HashSet<>();
+            for (var l : service)
+                if (l.periodFrom() != null && l.periodTo() != null)
+                    for (LocalDate x = l.periodFrom(); !x.isAfter(l.periodTo()); x = x.plusDays(1)) days.add(x);
+            var first = ls.get(0);
+            Employee e = first.employeeId() == null ? null : employees.findByEmployeeIdIgnoreCase(first.employeeId()).orElse(null);
+            BigDecimal salary = e == null ? null : e.getMonthlySalary();
+            if (!service.isEmpty() && salary == null) withoutSalary++;
+            BigDecimal salaryCost = salary == null || service.isEmpty() ? BigDecimal.ZERO
+                    : salary.multiply(BigDecimal.valueOf(days.size())).divide(BigDecimal.valueOf(monthDays), 2, java.math.RoundingMode.HALF_UP);
+            BigDecimal net = billed.subtract(salaryCost);
+            BigDecimal unitPrice = service.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::monthlyRate).filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            String pos = ls.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::poNumber).filter(Objects::nonNull).distinct().collect(Collectors.joining(", "));
+            people.add(new com.poms.web.dto.DashboardDtos.NetPerson(first.employeeId(), first.employeeName(), first.projectName(), pos,
+                    first.currency(), days.size(), monthDays, service.isEmpty() ? null : unitPrice.setScale(2, java.math.RoundingMode.HALF_UP),
+                    billed.setScale(2, java.math.RoundingMode.HALF_UP), salary, salaryCost, net.setScale(2, java.math.RoundingMode.HALF_UP),
+                    pct(net, billed), rewards.setScale(2, java.math.RoundingMode.HALF_UP)));
+        }
+        people.sort(java.util.Comparator.comparing(com.poms.web.dto.DashboardDtos.NetPerson::net).reversed());
+        Map<String, List<com.poms.web.dto.DashboardDtos.NetPerson>> byCur = people.stream()
+                .collect(Collectors.groupingBy(p -> Objects.requireNonNullElse(p.currency(), ""), TreeMap::new, Collectors.toList()));
+        List<com.poms.web.dto.DashboardDtos.NetTotal> totals = new ArrayList<>();
+        byCur.forEach((cur, ps) -> {
+            BigDecimal b = ps.stream().map(com.poms.web.dto.DashboardDtos.NetPerson::billed).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal s = ps.stream().map(com.poms.web.dto.DashboardDtos.NetPerson::salaryCost).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal r = ps.stream().map(com.poms.web.dto.DashboardDtos.NetPerson::rewards).reduce(BigDecimal.ZERO, BigDecimal::add);
+            totals.add(new com.poms.web.dto.DashboardDtos.NetTotal(cur, b, s, b.subtract(s), pct(b.subtract(s), b), r,
+                    (int) ps.stream().filter(p -> p.unitPrice() != null).count()));
+        });
+        // each person's unit price, salary and margin only for those it is ticked for
+        List<com.poms.web.dto.DashboardDtos.NetPerson> shown = com.poms.security.Access.can(Permission.SEE_NET_REVENUE_PEOPLE) ? people : List.of();
+        return new com.poms.web.dto.DashboardDtos.NetRevenue(ym.getYear(), ym.getMonthValue(), totals, shown, withoutSalary, periodMargin(f, d.purchaseOrders(), today));
+    }
+
+    /** The whole-period margin of the POs shown (see PeriodMargin), people limited to the project / client filters like revenue. */
+    private List<com.poms.web.dto.DashboardDtos.PeriodMargin> periodMargin(DashboardFilter f, List<PoRow> poRows, LocalDate today) {
+        Set<Long> lineIds = new HashSet<>();
+        poRows.forEach(po -> po.lineItems().forEach(li -> lineIds.add(li.lineItemId())));
+        List<String> clientTokens = has(f.client()) ? tokens(f.client()) : List.of();
+        final class Acc { BigDecimal bt = BigDecimal.ZERO, st = BigDecimal.ZERO, bp = BigDecimal.ZERO, sp = BigDecimal.ZERO;
+            Set<Long> people = new HashSet<>(), noSalary = new HashSet<>(); LocalDate from, to; }
+        Map<String, Acc> by = new TreeMap<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) {
+            if (!lineIds.contains(a.getLineItem().getId()) || a.getMonthlyRate() == null) continue;
+            PurchaseOrder po = a.getLineItem().getPurchaseOrder();
+            Project proj = a.getProject() != null ? a.getProject() : po.getProject();
+            if (has(f.project()) && !projectMatch(proj, f.project())) continue;
+            if (!clientTokens.isEmpty() && clientTokens.stream().noneMatch(t -> clientIs(proj, t))) continue;
+            Employee e = a.getEmployee();
+            LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
+            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+            if (from == null || (to != null && to.isBefore(from))) continue;
+            BigDecimal salary = e.getMonthlySalary();
+            Acc acc = by.computeIfAbsent(Objects.requireNonNullElse(po.getCurrency(), ""), k -> new Acc());
+            acc.people.add(e.getId());
+            if (salary == null) acc.noSalary.add(e.getId());
+            if (acc.from == null || from.isBefore(acc.from)) acc.from = from;
+            if (po.getEndDate() != null && (acc.to == null || po.getEndDate().isAfter(acc.to))) acc.to = po.getEndDate();
+            LocalDate pastEnd = ProRata.minOpen(to, today);
+            if (!from.isAfter(pastEnd)) {
+                acc.bt = acc.bt.add(ProRata.amountBetween(a.getMonthlyRate(), from, pastEnd));
+                if (salary != null) acc.st = acc.st.add(ProRata.amountBetween(salary, from, pastEnd));
+            }
+            if (a.isActive() && to != null && to.isAfter(today)) {
+                LocalDate s = ProRata.max(from, today.plusDays(1));
+                acc.bp = acc.bp.add(ProRata.amountBetween(a.getMonthlyRate(), s, to));
+                if (salary != null) acc.sp = acc.sp.add(ProRata.amountBetween(salary, s, to));
+            }
+        }
+        List<com.poms.web.dto.DashboardDtos.PeriodMargin> out = new ArrayList<>();
+        by.forEach((cur, x) -> {
+            BigDecimal mt = x.bt.subtract(x.st), billedAll = x.bt.add(x.bp), mAll = mt.add(x.bp.subtract(x.sp));
+            out.add(new com.poms.web.dto.DashboardDtos.PeriodMargin(cur, money2(x.bt), money2(x.st), money2(mt), pct(mt, x.bt),
+                    money2(x.bp), money2(x.sp), money2(mAll), pct(mAll, billedAll), x.people.size(), x.noSalary.size(), x.from, x.to));
+        });
+        return out;
+    }
+
+    private static BigDecimal money2(BigDecimal v) { return v.setScale(2, RoundingMode.HALF_UP); }
+
+    private static Double pct(BigDecimal part, BigDecimal whole) {
+        return whole == null || whole.signum() == 0 ? null
+                : part.multiply(BigDecimal.valueOf(100)).divide(whole, 1, java.math.RoundingMode.HALF_UP).doubleValue();
+    }
+
     /** Month revenue on exactly the lines the dashboard shows (same pro-rata rules as the invoice). */
     private Revenue revenue(DashboardFilter f, List<PoRow> poRows, LocalDate today) {
-        YearMonth ym;
-        try { ym = has(f.month()) ? YearMonth.parse(f.month().trim()) : YearMonth.from(today); }
-        catch (Exception e) { ym = YearMonth.from(today); }
+        YearMonth ym = revenueMonth(f, today);
+        var lines = revenueLines(f, poRows, today);
+        BigDecimal amount = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        Set<String> curs = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::currency).filter(Objects::nonNull).collect(Collectors.toSet());
+        return new Revenue(ym.getYear(), ym.getMonthValue(), amount, curs.size() == 1 ? curs.iterator().next() : (curs.isEmpty() ? null : "MIXED"),
+                lines.size(), lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::employeeId).distinct().count(),
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::proRated).count(),
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward).count(),
+                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward).map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
+    private static YearMonth revenueMonth(DashboardFilter f, LocalDate today) {
+        try { return has(f.month()) ? YearMonth.parse(f.month().trim()) : YearMonth.from(today); }
+        catch (Exception e) { return YearMonth.from(today); }
+    }
+
+    /** The invoice lines of the filter's month on the dashboard's lines (and, with a project or client filter, their people only). */
+    private List<com.poms.web.dto.InvoiceDtos.InvoiceLineDto> revenueLines(DashboardFilter f, List<PoRow> poRows, LocalDate today) {
+        YearMonth ym = revenueMonth(f, today);
         Set<String> keys = new HashSet<>();
         poRows.forEach(po -> po.lineItems().forEach(li -> keys.add(po.poNumber() + "#" + li.lineNumber())));
         // With a project filter, count only people of the matching projects (a shared PO also has other projects' people).
@@ -273,18 +516,20 @@ public class DashboardService {
             assignments.findAllWithDetails().stream().map(PoAssignment::getProject).filter(Objects::nonNull)
                     .filter(p -> projectMatch(p, f.project())).forEach(p -> projectNames.add(p.getName()));
         }
+        // Same for a client filter: only people of that client's projects
+        Set<String> clientProjects = new HashSet<>();
+        if (has(f.client())) {
+            List<String> ts = tokens(f.client());
+            orders.findAllWithDetails().forEach(po -> { if (ts.stream().anyMatch(t -> clientIs(po.getProject(), t))) clientProjects.add(po.getProject().getName()); });
+            assignments.findAllWithDetails().stream().map(PoAssignment::getProject).filter(Objects::nonNull)
+                    .filter(p -> ts.stream().anyMatch(t -> clientIs(p, t))).forEach(p -> clientProjects.add(p.getName()));
+        }
         var preview = invoices.preview(new com.poms.web.dto.InvoiceDtos.InvoiceRequest(ym.getYear(), ym.getMonthValue(), null, null, null, null, null));
-        var lines = preview.lines().stream()
+        return preview.lines().stream()
                 .filter(l -> keys.contains(l.poNumber() + "#" + l.lineNumber()))
                 .filter(l -> !has(f.project()) || projectNames.contains(l.projectName()))
+                .filter(l -> !has(f.client()) || clientProjects.contains(l.projectName()))
                 .toList();
-        BigDecimal amount = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        Set<String> curs = lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::currency).filter(Objects::nonNull).collect(Collectors.toSet());
-        return new Revenue(ym.getYear(), ym.getMonthValue(), amount, curs.size() == 1 ? curs.iterator().next() : (curs.isEmpty() ? null : "MIXED"),
-                lines.size(), lines.stream().map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::employeeId).distinct().count(),
-                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::proRated).count(),
-                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward).count(),
-                lines.stream().filter(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::reward).map(com.poms.web.dto.InvoiceDtos.InvoiceLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     private static boolean statusMatch(String status, List<PoAssignment> as, List<VacantPosition> vs) {

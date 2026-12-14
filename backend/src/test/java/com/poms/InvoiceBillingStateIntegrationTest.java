@@ -94,4 +94,41 @@ class InvoiceBillingStateIntegrationTest {
         assertThat(state(after, "PO-BILL-B").get("state").asText()).isEqualTo("NOT_INVOICED");
         assertThat(after.get("notInvoiced").asInt()).isEqualTo(before.get("notInvoiced").asInt() - 1);
     }
+
+    @Test
+    void severalIssuedInvoicesDownloadAsOneZipAndDeleteTogether() throws Exception {
+        LocalDate t = clock.today().minusMonths(1);
+        int y = t.getYear(), m = t.getMonthValue();
+        long a = call(post("/api/invoices"), Map.of("year", y, "month", m), 201).get("summary").get("id").asLong();
+        long b = call(post("/api/invoices"), Map.of("year", y, "month", m), 201).get("summary").get("id").asLong();
+        for (String format : List.of("pdf", "sheet", "xlsx", "csv")) {
+            var res = mvc.perform(get("/api/invoices/bulk-export").param("ids", a + "," + b).param("format", format))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            assertThat(res.getContentType()).isEqualTo("application/zip");
+            List<String> names = new java.util.ArrayList<>();
+            try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(res.getContentAsByteArray()))) {
+                for (var e = zip.getNextEntry(); e != null; e = zip.getNextEntry()) {
+                    names.add(e.getName());
+                    assertThat(zip.readAllBytes().length).isGreaterThan(0);
+                }
+            }
+            assertThat(names).hasSize(2).doesNotHaveDuplicates();
+            assertThat(names).allMatch(n -> n.endsWith(format.equals("pdf") ? ".pdf" : format.equals("csv") ? ".csv" : ".xlsx"));
+        }
+        // a file in the zip is the same as its single download
+        byte[] single = mvc.perform(get("/api/invoices/" + a + "/export").param("format", "csv")).andReturn().getResponse().getContentAsByteArray();
+        var zipped = mvc.perform(get("/api/invoices/bulk-export").param("ids", "" + a).param("format", "csv")).andReturn().getResponse().getContentAsByteArray();
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zipped))) {
+            zip.getNextEntry();
+            assertThat(zip.readAllBytes()).isEqualTo(single);
+        }
+
+        JsonNode res = call(delete("/api/invoices").param("ids", a + "," + b + ",999999"), null, 200);
+        assertThat(res.size()).isEqualTo(3);
+        assertThat(res.get(0).get("deleted").asBoolean()).isTrue();
+        assertThat(res.get(1).get("deleted").asBoolean()).isTrue();
+        assertThat(res.get(2).get("deleted").asBoolean()).isFalse();
+        call(get("/api/invoices/" + a), null, 404);
+        call(get("/api/invoices/" + b), null, 404);
+    }
 }

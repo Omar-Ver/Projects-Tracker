@@ -310,6 +310,7 @@ public class EmployeeService {
             // contract already over: it ended on their last working day (Resigned; the line period ends on it)
             assignments.flush();
             if (e.getResignationReason() == null) e.setResignationReason("Contract ended");
+            e.setExitType(Employee.CONTRACT_END);
             applyResignationDate(e, contractEnded);
         }
         return detail(e);
@@ -561,6 +562,7 @@ public class EmployeeService {
             if (e.getStatus() == EmployeeStatus.RESIGNING) {
                 e.setStatus(EmployeeStatus.HIRED);
                 messages.add("Last working day removed - " + e.getEmployeeId() + " is back to HIRED.");
+                e.setExitType(null);
             }
             // not leaving after all: the replacement vacancy opened for them (never filled) goes away, as do the reminders
             e.setResignationRecordedOn(null);
@@ -691,6 +693,7 @@ public class EmployeeService {
         e.setResignationRecordedOn(clock.today());
         String reason = blankToNull(req.reason());
         if (reason != null) e.setResignationReason(reason);
+        e.setExitType(null);   // a resignation, not a contract end
         messages.add(0, e.getEmployeeId() + " marked as resigned. Set the last working day as soon as it is known.");
         if (!replace) messages.add("No replacement: the PO slot is released after the last working day.");
         audit.record("RESIGNATION_RECORDED", "Employee", id, e.getEmployeeId(), e.getFullName() + " resigned; last working day not set yet"
@@ -747,10 +750,16 @@ public class EmployeeService {
      * keepPosition = true keeps the PO slot as an open vacancy for a replacement; false closes it (slot released).
      */
     @Transactional
-    public LifecycleChange endContract(Long id, LocalDate lastWorkingDay, boolean keepPosition) {
+    public LifecycleChange endContract(Long id, LocalDate lastWorkingDay, boolean keepPosition) { return endContract(id, lastWorkingDay, keepPosition, null); }
+
+    /** Contract not renewed: their status becomes Contract ending / ended (counted with the resigned). reason: own text, else "Contract not renewed". */
+    @Transactional
+    public LifecycleChange endContract(Long id, LocalDate lastWorkingDay, boolean keepPosition, String reason) {
         Employee e = find(id);
         if (lastWorkingDay == null) throw ApiException.rule("Last working day is required.");
-        if (Normalizer.isBlank(e.getResignationReason())) e.setResignationReason("Contract not renewed");
+        if (!Normalizer.isBlank(reason)) e.setResignationReason(reason.trim());
+        else if (Normalizer.isBlank(e.getResignationReason()) || e.getStatus() == EmployeeStatus.HIRED) e.setResignationReason("Contract not renewed");
+        e.setExitType(Employee.CONTRACT_END);
         return setLastWorkingDay(id, new LastWorkingDayRequest(lastWorkingDay, keepPosition));
     }
 

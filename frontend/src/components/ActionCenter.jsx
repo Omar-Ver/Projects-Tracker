@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard, FileWarning, Link2 } from 'lucide-react'
+import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard, FileWarning, Link2, AlertOctagon } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money, plainAmount, fmtHc } from '../format'
@@ -42,14 +42,14 @@ export function NotificationBell() {
   const data = useActions(null)
   const [open, setOpen] = useState(false)
   // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
-  const urgent = data ? data.closed + data.expired + (data.linesShort || 0) : 0
-  const total = data ? data.items.length + (data.lines?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) + (data.filled?.length || 0) + (data.changes?.length || 0) + (data.missingLwd?.length || 0) : 0
+  const urgent = data ? data.closed + data.expired + (data.linesShort || 0) + (data.overLimit?.length || 0) : 0
+  const total = data ? data.items.length + (data.lines?.length || 0) + (data.overLimit?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) + (data.filled?.length || 0) + (data.changes?.length || 0) + (data.missingLwd?.length || 0) : 0
   // only news (position filled, changes): nothing to act on, so a calm blue badge
   const infoOnly = !!data && total > 0 && total === (data.filled?.length || 0) + (data.changes?.length || 0)
   return (
     <>
       <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
-        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO · ${data.filled?.length || 0} position(s) filled · ${data.missingLwd?.length || 0} resigned without a last working day · ${data.changes?.length || 0} change(s) by others` : 'Nothing new'}>
+        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.overLimit?.length || 0} PO line(s) over their limit · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO · ${data.filled?.length || 0} position(s) filled · ${data.missingLwd?.length || 0} resigned without a last working day · ${data.changes?.length || 0} change(s) by others` : 'Nothing new'}>
         <Bell size={16} />
         {total > 0 && (
           <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : infoOnly ? 'bg-sky-500' : 'bg-amber-500'}`}>
@@ -84,6 +84,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   const filled = data?.filled || []
   const changes = data?.changes || []
   const missingLwd = data?.missingLwd || []
+  const overLimit = data?.overLimit || []
   const [assigning, setAssigning] = useState(null)
   const keepId = async (n) => {
     setBusy(true)
@@ -114,7 +115,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
       <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl"
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Notifications'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && overLimit.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
@@ -174,6 +175,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
               </ul>
             </div>
           )}
+          {overLimit.length > 0 && <OverLimitAlerts lines={overLimit} onClose={onClose} />}
           {lines.length > 0 && <LineAlerts lines={lines} onClose={onClose} />}
           {items.length > 0 && (
           <div className="space-y-3">
@@ -318,6 +320,40 @@ function MissingLwd({ items, onOpen }) {
               <p className="mt-1 text-xs text-slate-500">{[n.role, n.projectName, n.poNumber && `PO ${n.poNumber}`, n.reason && `reason: ${n.reason}`].filter(Boolean).join(' · ')}</p>
             </div>
             <Link to={`/employees/${n.employeePk}`} onClick={onOpen} className="btn-primary whitespace-nowrap px-3 py-1.5 text-xs">Set last working day</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** PO lines that have billed more than their budget up to the (system) date. */
+function OverLimitAlerts({ lines, onClose }) {
+  return (
+    <div className="space-y-3">
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-rose-700 dark:text-rose-300">
+        <AlertOctagon className="h-4 w-4" />PO lines over their limit ({lines.length})
+      </h3>
+      <p className="text-sm text-slate-600 dark:text-slate-400">
+        These lines have billed more than their budget. <b>Action required:</b> get the line raised or a PO amendment, or move people to another line.
+      </p>
+      <ul className="divide-y divide-rose-100 rounded-xl border border-rose-200 dark:divide-rose-500/20 dark:border-rose-500/30">
+        {lines.map((l) => (
+          <li key={l.lineItemId} className="flex flex-wrap items-start gap-3 p-3">
+            <div className="min-w-0 flex-1">
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="rounded-md bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">Over by {plainAmount(l.over)} {l.currency}</span>
+                <span className="font-semibold">PO {l.poNumber} · Line {l.lineNumber}</span>
+                <span className="break-all text-xs text-slate-500">{l.description}</span>
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {l.projectName}{l.spocName ? ` · SPOC ${l.spocName}` : ''} · budget {plainAmount(l.budget)} · billed to date {plainAmount(l.utilized)}
+              </p>
+              {l.people.length > 0 && <p className="mt-1 text-xs text-slate-500">On it: {l.people.join(', ')}</p>}
+            </div>
+            <Link to={`/purchase-orders?po=${encodeURIComponent(l.poNumber)}`} onClick={onClose} className="btn-secondary shrink-0 px-2.5 py-1.5 text-xs">
+              Open PO<ExternalLink className="h-3.5 w-3.5" />
+            </Link>
           </li>
         ))}
       </ul>

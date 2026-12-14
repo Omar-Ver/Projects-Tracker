@@ -1,7 +1,8 @@
 // The signed-in user's own profile: name, HR code and email (kept by an administrator), a profile picture and cover
 // (Instagram / Facebook shapes), photos, and a banner of up to five stickers made from their pictures.
 // Only ever the user's own: there is no address for anyone else's profile.
-// When an administrator turns the festive theme on (Settings), this page alone dresses up for the season.
+// When an administrator turns a festive design on (Settings → Festive designs), this page alone dresses up for it.
+// The designs (Christmas, Ramadan, …) live in components/festives.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Camera, ChevronLeft, ChevronRight, ImagePlus, Mail, BadgeCheck, AtSign, Sparkles, Trash2, X, Plus } from 'lucide-react'
@@ -10,7 +11,8 @@ import { useAuth, useSettings, useToast } from '../context'
 import { ConfirmDialog, Modal, Spinner } from '../components/ui'
 import ImageCropper, { openPicture } from '../components/ImageCropper'
 import StickerMaker from '../components/StickerMaker'
-import { FestiveScene, Garland, Holly, Ornament, Tilt } from '../components/Festive'
+import { Tilt } from '../components/Festive'
+import { FESTIVES, FESTIVE_LIST } from '../components/festives'
 
 const TILTS = [-6, 4, -3, 6, -4]
 
@@ -18,7 +20,7 @@ export default function Profile() {
   const toast = useToast()
   const { user, can, refresh } = useAuth()
   const { settings } = useSettings()
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const [p, setP] = useState(null)
   const [error, setError] = useState('')
   const [crop, setCrop] = useState(null)          // { kind, bitmap }
@@ -32,8 +34,21 @@ export default function Profile() {
   const load = useCallback(() => api.get('/api/me/profile').then(setP).catch((e) => setError(errorText(e))), [])
   useEffect(() => { load() }, [load])
 
-  // administrators can look at the festive theme before it starts (Settings → "Preview on my profile")
-  const festive = !!p?.festive || (params.get('preview') === 'festive' && can?.admin)
+  // administrators can look at any design before it starts (?preview=ramadan; "festive" is the older Christmas link)
+  const asked = params.get('preview') === 'festive' ? 'christmas' : params.get('preview')
+  const previewing = can?.admin && FESTIVES[asked] ? asked : null
+  const design = FESTIVES[previewing || p?.festiveKey] || null
+  const seasonOn = !!design
+  // each person may switch the look off for themselves (kept on this browser, for this design this year: next time it comes back)
+  const season = `${design?.key || ''}-${new Date().getFullYear()}`
+  const offKey = `poms.festiveOff.${user?.username || ''}`
+  const [festiveOff, setFestiveOff] = useState(false)
+  useEffect(() => { try { setFestiveOff(!!design && localStorage.getItem(offKey) === season) } catch { /* private mode */ } }, [offKey, season, design])
+  const switchFestive = () => setFestiveOff((off) => {
+    try { if (off) localStorage.removeItem(offKey); else localStorage.setItem(offKey, season) } catch { /* private mode: just this visit */ }
+    return !off
+  })
+  const festive = seasonOn && !festiveOff
 
   const pick = (kind) => { pendingKind.current = kind; fileRef.current?.click() }
   const onFile = async (file) => {
@@ -88,44 +103,72 @@ export default function Profile() {
   if (error) return <div className="card p-6 text-sm text-rose-600">{error}</div>
   if (!p) return <div className="flex justify-center p-16"><Spinner /></div>
 
-  const surface = festive ? 'festive-glass rounded-2xl' : 'card'
+  const surface = festive ? `${design.glass} rounded-2xl` : 'card'
+  const { Scene, Plate, Topper, CoverDecor, AvatarDecor } = design || {}
+  const SwitchIcon = design?.icon
   const muted = festive ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
   const firstName = (p.fullName || user?.fullName || '').split(' ')[0]
   const initials = (p.fullName || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase()
 
   return (
-    <div className={`relative ${festive ? 'pb-24' : ''}`}>
-      {festive && <FestiveScene />}
+    <div className={`relative ${festive ? 'pb-16' : ''}`}>
+      {festive && <Scene />}
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" className="hidden"
         onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = '' }} />
 
-      <div className="relative z-10 mx-auto max-w-5xl space-y-5">
+      <div className={`relative z-10 mx-auto max-w-5xl space-y-5 ${festive && design.tree ? 'festive-beside-tree' : ''}`}>
+        {/* the festive switches: this person's own on / off, and (administrators) which design to show */}
+        {(seasonOn || can?.admin) && (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* the season's look, on or off for this person: a quiet switch in the corner, clearer on hover */}
+          {seasonOn && (
+            <button type="button" role="switch" aria-checked={!festiveOff} onClick={switchFestive}
+              title={festiveOff ? `Turn the ${design.title} look back on` : `Turn the ${design.title} look off (just for you)`}
+              className="flex items-center gap-2 rounded-full bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-white opacity-75 shadow-lg ring-1 ring-white/15 transition hover:opacity-100 focus-visible:opacity-100">
+              <SwitchIcon className={`h-4 w-4 ${festiveOff ? 'text-slate-400' : design.switchIcon}`} />
+              <span>{design.title} look</span>
+              <span className={`relative h-4 w-7 rounded-full transition ${festiveOff ? 'bg-slate-500' : 'bg-emerald-400'}`}>
+                <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${festiveOff ? 'left-0.5' : 'left-[0.875rem]'}`} />
+              </span>
+            </button>
+          )}
+          {/* administrators: look at any festive design on this page, before or outside its days */}
+          {can?.admin && (
+            <label className="flex items-center gap-2 rounded-full bg-slate-900/80 py-1 pl-3 pr-1.5 text-xs font-semibold text-white opacity-75 shadow-lg ring-1 ring-white/15 transition hover:opacity-100 focus-within:opacity-100">
+              <Sparkles className="h-4 w-4 text-amber-200" />
+              <span>Show design</span>
+              <select className="rounded-full border-0 bg-white/10 py-0.5 pl-2 pr-7 text-xs font-semibold text-white focus:ring-1 focus:ring-amber-200 [&>option]:text-slate-900"
+                value={previewing || ''} aria-label="Show a festive design"
+                onChange={(e) => setParams((cur) => { const n = new URLSearchParams(cur); if (e.target.value) n.set('preview', e.target.value); else n.delete('preview'); return n }, { replace: true })}>
+                <option value="">{p.festiveKey ? `As scheduled (${FESTIVES[p.festiveKey]?.title || p.festiveKey})` : 'As scheduled (none today)'}</option>
+                {FESTIVE_LIST.map((d) => <option key={d.key} value={d.key}>{d.title}</option>)}
+              </select>
+            </label>
+          )}
+          </div>
+        )}
         {festive && (
           <div className="pt-2 text-center">
-            <p className="font-serif text-sm uppercase tracking-[.35em] text-amber-200/80">Season's greetings</p>
-            <h1 className="festive-glow mt-1 font-serif text-3xl text-amber-50 sm:text-4xl">Warm wishes, {firstName}</h1>
-            {settings?.companyName && <p className="mt-1 text-sm text-slate-300">from everyone at {settings.companyName}</p>}
+            <p className={`text-amber-200/80 ${design.eyebrowClass || 'font-serif text-sm uppercase tracking-[.35em]'}`}>{design.eyebrow}</p>
+            <h1 className="festive-glow mt-1 font-serif text-3xl text-amber-50 sm:text-4xl">{design.greeting(firstName)}</h1>
+            {(design.wish || settings?.companyName) && <p className="mt-1 text-sm text-slate-300">{[design.wish, settings?.companyName && `from everyone at ${settings.companyName}`].filter(Boolean).join(', ')}</p>}
           </div>
         )}
 
         {/* ---------------- header: cover, picture, details */}
         <Tilt disabled={!festive} max={4}>
           <section className={`${surface} relative overflow-hidden`}>
-            {festive && <Garland className="absolute inset-x-0 top-0 z-20" count={22} />}
-            <div className={`group relative aspect-[820/312] w-full ${p.cover ? '' : festive ? 'bg-gradient-to-br from-[#16325c] via-[#1d1f4f] to-[#4a1630]' : 'bg-gradient-to-br from-[#0a2240] via-[#14507a] to-[#1fa3b8]'}`}>
+            {festive && Plate && <Plate />}
+            {festive && <Topper />}
+            <div className={`group relative aspect-[820/312] w-full ${p.cover ? '' : festive ? design.cover : 'bg-gradient-to-br from-[#0a2240] via-[#14507a] to-[#1fa3b8]'}`}>
               {p.cover && <img src={p.cover.url} alt="Your cover" className="h-full w-full object-cover" />}
-              {festive && <>
-                <Ornament color="#c9283a" className="left-[8%] top-0 z-10" thread={34} size={30} />
-                <Ornament color="#d9a520" className="left-[16%] top-0 z-10" thread={18} size={22} delay={-1.5} />
-                <Ornament color="#2a6fd6" className="right-[10%] top-0 z-10" thread={40} size={34} delay={-0.8} />
-                <Ornament color="#1f9a62" className="right-[19%] top-0 z-10" thread={22} size={24} delay={-2.2} />
-              </>}
+              {festive && <CoverDecor />}
               <div className="absolute bottom-3 right-3 z-10 flex gap-2">
-                <button className="flex items-center gap-1.5 rounded-lg bg-black/55 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur hover:bg-black/70" onClick={() => pick('COVER')}>
+                <button className="flex items-center gap-1.5 rounded-lg bg-black/65 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/75" onClick={() => pick('COVER')}>
                   <Camera className="h-4 w-4" />{p.cover ? 'Change cover' : 'Add a cover'}
                 </button>
                 {p.cover && (
-                  <button className="rounded-lg bg-black/55 p-1.5 text-white backdrop-blur hover:bg-black/70" onClick={() => setRemoving({ image: p.cover, label: 'your cover picture' })} aria-label="Remove the cover picture">
+                  <button className="rounded-lg bg-black/65 p-1.5 text-white hover:bg-black/75" onClick={() => setRemoving({ image: p.cover, label: 'your cover picture' })} aria-label="Remove the cover picture">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 )}
@@ -135,12 +178,12 @@ export default function Profile() {
               {/* only the picture overlaps the cover; the name always starts below it */}
               <div className="flex items-start gap-x-4 sm:gap-x-5">
                 <div className="festive-depth-2 relative -mt-12 shrink-0 sm:-mt-16">
-                  <div className={`h-24 w-24 overflow-hidden rounded-full ring-4 sm:h-32 sm:w-32 ${festive ? 'ring-amber-300/80 shadow-[0_0_30px_rgba(255,200,110,.45)]' : 'ring-white dark:ring-[#0f1b30]'} bg-gradient-to-br from-[#183c60] to-[#10233c]`}>
+                  <div className={`h-24 w-24 overflow-hidden rounded-full ring-4 sm:h-32 sm:w-32 ${festive ? design.ring : 'ring-white dark:ring-[#0f1b30]'} bg-gradient-to-br from-[#183c60] to-[#10233c]`}>
                     {p.avatar
                       ? <img src={p.avatar.url} alt="Your profile picture" className="h-full w-full object-cover" />
                       : <span className="grid h-full w-full place-items-center text-2xl font-bold text-cyan-50 sm:text-3xl">{initials}</span>}
                   </div>
-                  {festive && <Holly className="absolute -right-4 -top-3 w-14 drop-shadow" />}
+                  {festive && <AvatarDecor />}
                   <button className="absolute bottom-0.5 right-0.5 rounded-full bg-indigo-600 p-2 text-white shadow-lg ring-2 ring-white hover:bg-indigo-700 dark:ring-[#0f1b30]"
                     onClick={() => pick('AVATAR')} aria-label={p.avatar ? 'Change your profile picture' : 'Add a profile picture'} title="Profile picture (square)">
                     <Camera className="h-4 w-4" />
@@ -166,6 +209,7 @@ export default function Profile() {
 
         {/* ---------------- sticker banner */}
         <section className={`${surface} p-4 sm:p-5`}>
+          {festive && Plate && <Plate />}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className={`font-semibold ${festive ? 'font-serif text-lg text-white' : ''}`}>My stickers</h2>
@@ -182,6 +226,7 @@ export default function Profile() {
 
         {/* ---------------- photos */}
         <section className={`${surface} p-4 sm:p-5`}>
+          {festive && Plate && <Plate />}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className={`font-semibold ${festive ? 'font-serif text-lg text-white' : ''}`}>My photos</h2>

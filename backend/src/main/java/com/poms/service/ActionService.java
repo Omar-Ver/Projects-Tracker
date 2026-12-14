@@ -85,7 +85,7 @@ public class ActionService {
     public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
                                 int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds,
                                 List<NoPoItem> noPo, List<FilledItem> filled, List<ChangeItem> changes,
-                                List<MissingLwdItem> missingLwd) {}
+                                List<MissingLwdItem> missingLwd, List<DashboardService.OverLimitLine> overLimit) {}
 
     private final com.poms.repository.AuditRepository auditLog;
     private final PoAssignmentRepository assignments;
@@ -95,11 +95,13 @@ public class ActionService {
     private final com.poms.repository.EmployeeRepository employees;
     private final CostSplitService costSplits;
     private final com.poms.repository.ReadNotificationRepository reads;
+    private final org.springframework.beans.factory.ObjectProvider<DashboardService> dashboard;
 
     public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
                          com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees,
                          CostSplitService costSplits, com.poms.repository.ReadNotificationRepository reads,
-                         com.poms.repository.AuditRepository auditLog) {
+                         com.poms.repository.AuditRepository auditLog, org.springframework.beans.factory.ObjectProvider<DashboardService> dashboard) {
+        this.dashboard = dashboard;
         this.reads = reads; this.auditLog = auditLog;
         this.costSplits = costSplits;
         this.assignments = assignments; this.vacancies = vacancies; this.clock = clock; this.orders = orders; this.employees = employees;
@@ -239,7 +241,9 @@ public class ActionService {
                 bell && Access.notified(Permission.NOTIFY_NO_PO) ? noPo(today) : List.of(),
                 bell && Access.notified(Permission.NOTIFY_VACANCY_FILLED) ? filled(currentUser()) : List.of(),
                 bell ? changes(currentUser()) : List.of(),
-                bell && Access.notified(Permission.NOTIFY_MISSING_LWD) ? missingLwd() : List.of());
+                bell && Access.notified(Permission.NOTIFY_MISSING_LWD) ? missingLwd() : List.of(),
+                // lines billed past their budget: the bell for those ticked to be told, the PO's own panel for everyone
+                !bell || Access.notified(Permission.NOTIFY_LINE_OVER_LIMIT) ? dashboard.getObject().overLimitLines(poId) : List.of());
     }
 
     /**

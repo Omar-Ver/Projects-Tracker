@@ -144,7 +144,7 @@ class RenewalIntegrationTest {
         LocalDate lwd = today.plusDays(5);
         JsonNode ended = send("/api/employees/renewals/terminate", Map.of("items", List.of(
                 Map.of("employeeId", b, "lastWorkingDay", lwd.toString(), "keepPosition", true),
-                Map.of("employeeId", c, "lastWorkingDay", lwd.toString(), "keepPosition", false))));
+                Map.of("employeeId", c, "lastWorkingDay", lwd.toString(), "keepPosition", false, "reason", "Client reduced the team"))));
         assertThat(ended.get("succeeded").asInt()).isEqualTo(2);
         String codeB = employees.findById(b).orElseThrow().getEmployeeId(), codeC = employees.findById(c).orElseThrow().getEmployeeId();
         boolean vacancyB = false, vacancyC = false;
@@ -157,6 +157,16 @@ class RenewalIntegrationTest {
         Employee eb = employees.findById(b).orElseThrow();
         assertThat(eb.getLastWorkingDay()).isEqualTo(lwd);
         assertThat(eb.getResignationReason()).isNotBlank();
+        // the reason: the default unless another one was typed; both show as "Contract ending", still counted as resigning
+        assertThat(eb.getResignationReason()).isEqualTo("Contract not renewed");
+        assertThat(employees.findById(c).orElseThrow().getResignationReason()).isEqualTo("Client reduced the team");
+        JsonNode profileC = fetch("/api/employees/" + c);
+        assertThat(profileC.get("status").asText()).isEqualTo("RESIGNING");
+        assertThat(profileC.get("exitType").asText()).isEqualTo("CONTRACT_END");
+        assertThat(employees.findById(c).orElseThrow().statusLabel(today)).isEqualTo("CONTRACT_ENDING");
+        boolean inResigning = false;
+        for (JsonNode e : fetch("/api/employees?status=RESIGNING")) if (e.get("id").asLong() == c) inResigning = e.get("exitType").asText().equals("CONTRACT_END");
+        assertThat(inResigning).isTrue();
         // people leaving are no longer up for renewal, and renewing them is refused per row
         assertThat(allRows("CONTRACT").stream().noneMatch(r -> r.get("id").asLong() == b)).isTrue();
         JsonNode refused = send("/api/employees/renewals/renew", Map.of("employeeIds", List.of(b, a), "newEndDate", today.plusYears(3).toString()));

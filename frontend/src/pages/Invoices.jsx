@@ -245,7 +245,11 @@ function UninvoicedModal({ state, canIssue, onPickPo, onPickProject, onClose }) 
 function Issued({ viewing, setViewing }) {
   const toast = useToast()
   const { can } = useAuth()
-  const { version } = useSystem()
+  const { version, date } = useSystem()
+  const [monthView, setMonthView] = useState('')     // '' = all months, else YYYY-MM
+  const [sort, setSort] = useState('issuedDesc')
+  const [selected, setSelected] = useState([])       // invoice ids ticked for a bulk action
+  const [bulkDeleting, setBulkDeleting] = useState(false)
   const [rows, setRows] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -255,6 +259,7 @@ function Issued({ viewing, setViewing }) {
   useEffect(() => { setIssuedName('') }, [viewing])
   const load = () => api.get('/api/invoices').then(setRows).catch(() => setRows([]))
   useEffect(() => { load() }, [version, viewing]) // eslint-disable-line
+  useEffect(() => { setSelected((s) => s.filter((id) => (rows || []).some((r) => r.id === id))) }, [rows])
 
   const remove = async () => {
     setBusy(true)
@@ -297,22 +302,96 @@ function Issued({ viewing, setViewing }) {
     )
   }
 
+  // ---- month view, sort, selection
+  const thisMonth = date?.systemDate?.slice(0, 7) || ''
+  const ym = (r) => `${r.year}-${String(r.month).padStart(2, '0')}`
+  const monthsIn = [...new Set((rows || []).map(ym))].sort().reverse()
+  const shown = (rows || []).filter((r) => !monthView || ym(r) === monthView)
+  const sorted = [...shown].sort(INVOICE_SORTS[sort].cmp)
+  const picked = sorted.filter((r) => selected.includes(r.id))
+  const allPicked = sorted.length > 0 && picked.length === sorted.length
+  const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+  const toggleAll = () => setSelected(allPicked ? [] : sorted.map((r) => r.id))
+  const bulkDownload = (format) => {
+    setBusy(true)
+    api.download(`/api/invoices/bulk-export?ids=${picked.map((r) => r.id).join(',')}&format=${format}`)
+      .then(() => toast.success('Download ready', `${picked.length} invoice${picked.length === 1 ? '' : 's'}`))
+      .catch((e) => toast.error('Download failed', errorText(e))).finally(() => setBusy(false))
+  }
+  const bulkRemove = async () => {
+    setBusy(true)
+    try {
+      const res = await api.del(`/api/invoices?ids=${picked.map((r) => r.id).join(',')}`)
+      const ok = (res || []).filter((x) => x.deleted).length
+      const failed = (res || []).filter((x) => !x.deleted)
+      if (ok) toast.success(`${ok} invoice${ok === 1 ? '' : 's'} deleted`)
+      if (failed.length) toast.error(`${failed.length} could not be deleted`, failed[0].message)
+      setBulkDeleting(false)
+      setSelected([])
+      load()
+    } catch (e) { toast.error('Could not delete invoices', errorText(e)) } finally { setBusy(false) }
+  }
+
   return (
+    <div className="space-y-3">
+    <div className="card flex flex-wrap items-end gap-3 p-4">
+      <div>
+        <label className="label">Billing month</label>
+        <div className="flex flex-wrap gap-1.5">
+          <button className={chip(!monthView)} onClick={() => { setMonthView(''); setSelected([]) }}>All months</button>
+          {thisMonth && <button className={chip(monthView === thisMonth)} onClick={() => { setMonthView(thisMonth); setSelected([]) }}>This month</button>}
+          <select className="input h-9 w-auto py-1 text-sm" value={monthView && monthView !== thisMonth ? monthView : ''} aria-label="Pick a billing month"
+            onChange={(e) => { setMonthView(e.target.value); setSelected([]) }}>
+            <option value="">Pick a month…</option>
+            {monthsIn.filter((m) => m !== thisMonth).map((m) => <option key={m} value={m}>{monthName(Number(m.slice(5)))} {m.slice(0, 4)}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="ml-auto">
+        <label className="label">Sort by</label>
+        <select className="input h-9 w-auto py-1 text-sm" value={sort} onChange={(e) => setSort(e.target.value)}>
+          {Object.entries(INVOICE_SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+        </select>
+      </div>
+    </div>
+    {picked.length > 0 && (
+      <div className="card sticky top-2 z-10 flex flex-wrap items-center gap-2 border-indigo-200 bg-indigo-50/80 p-3 text-sm backdrop-blur dark:border-indigo-500/30 dark:bg-indigo-500/10">
+        <b>{picked.length} selected</b>
+        <span className="text-slate-500">· download as</span>
+        <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('sheet')} title={SHEET_TIP}><Sheet className="h-3.5 w-3.5" />Billing sheets</button>
+        <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('xlsx')}><FileSpreadsheet className="h-3.5 w-3.5" />Excel</button>
+        <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('pdf')}><Printer className="h-3.5 w-3.5" />PDF</button>
+        <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('csv')}><FileDown className="h-3.5 w-3.5" />CSV</button>
+        <span className="text-xs text-slate-500">(one zip)</span>
+        <div className="ml-auto flex gap-2">
+          {can.del.invoices && <button disabled={busy} className="btn-ghost px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400" onClick={() => setBulkDeleting(true)}><Trash2 className="h-3.5 w-3.5" />Delete</button>}
+          <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setSelected([])}>Clear</button>
+        </div>
+      </div>
+    )}
+    <ConfirmDialog open={bulkDeleting} onClose={() => setBulkDeleting(false)} onConfirm={bulkRemove} busy={busy}
+      title={`Delete ${picked.length} issued invoice${picked.length === 1 ? '' : 's'}?`} confirmLabel="Delete invoices" requireText="DELETE">
+      <p>Delete these invoices? Do this only for invoices issued by mistake that were never sent.</p>
+      <ul className="max-h-40 overflow-y-auto text-xs">{picked.map((r) => <li key={r.id} className="font-mono">{r.invoiceNumber} · {money(r.totalAmount, r.currency)}</li>)}</ul>
+      <p className="text-xs">Their numbers are not reused. Each deletion is recorded in the activity log.</p>
+    </ConfirmDialog>
     <div className="card overflow-hidden">
       {confirmDialog}
       <div className="overflow-x-auto">
-      <table className="w-full min-w-[34rem] table-fixed divide-y divide-slate-200 sm:min-w-0 dark:divide-slate-800">
-        <colgroup><col className="w-[30%]" /><col className="w-[28%]" /><col className="w-[20%]" /><col className="w-[22%]" /></colgroup>
+      <table className="w-full min-w-[36rem] table-fixed divide-y divide-slate-200 sm:min-w-0 dark:divide-slate-800">
+        <colgroup><col className="w-10" /><col className="w-[30%]" /><col className="w-[28%]" /><col className="w-[20%]" /><col className="w-[22%]" /></colgroup>
         <thead><tr>
+          <th className="th"><input type="checkbox" checked={allPicked} onChange={toggleAll} aria-label="Select all invoices shown" disabled={!sorted.length} /></th>
           <th className="th whitespace-normal">Invoice</th><th className="th whitespace-normal">Scope</th>
           <th className="th whitespace-normal text-right">Total</th><th className="th" />
         </tr></thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {rows?.map((r) => (
-            <tr key={r.id} className="align-top hover:bg-slate-50 dark:hover:bg-slate-800/40">
+          {sorted.map((r) => (
+            <tr key={r.id} className={`align-top hover:bg-slate-50 dark:hover:bg-slate-800/40 ${selected.includes(r.id) ? 'bg-indigo-50/60 dark:bg-indigo-500/10' : ''}`}>
+              <td className="px-4 py-3"><input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.invoiceNumber}`} /></td>
               <td className="px-4 py-3 text-sm">
                 <p className="break-all font-mono text-xs font-semibold">{r.invoiceNumber}</p>
-                <p>{monthName(r.month)} {r.year}</p>
+                <p>{monthName(r.month)} {r.year}{ym(r) === thisMonth && <span className="ml-1.5 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">This month</span>}</p>
                 <p className="text-xs text-slate-500">issued {fmtDateTime(r.issuedAt)}</p>
               </td>
               <td className="px-4 py-3 text-sm">
@@ -333,8 +412,21 @@ function Issued({ viewing, setViewing }) {
       </div>
       {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
       {rows && rows.length === 0 && <Empty icon={FileText} title="No invoices issued yet">Generate a month and click “Issue” to store an immutable invoice.</Empty>}
+      {rows && rows.length > 0 && sorted.length === 0 && <Empty icon={FileText} title="No invoices for this month">Pick another month or show all months.</Empty>}
+    </div>
     </div>
   )
+}
+
+/** Sort choices for issued invoices. */
+const INVOICE_SORTS = {
+  issuedDesc: { label: 'Issued: newest first', cmp: (a, b) => String(b.issuedAt).localeCompare(String(a.issuedAt)) },
+  issuedAsc: { label: 'Issued: oldest first', cmp: (a, b) => String(a.issuedAt).localeCompare(String(b.issuedAt)) },
+  monthDesc: { label: 'Billing month: newest first', cmp: (a, b) => (b.year - a.year) || (b.month - a.month) || String(b.issuedAt).localeCompare(String(a.issuedAt)) },
+  monthAsc: { label: 'Billing month: oldest first', cmp: (a, b) => (a.year - b.year) || (a.month - b.month) || String(a.issuedAt).localeCompare(String(b.issuedAt)) },
+  totalDesc: { label: 'Total: highest first', cmp: (a, b) => Number(b.totalAmount) - Number(a.totalAmount) },
+  totalAsc: { label: 'Total: lowest first', cmp: (a, b) => Number(a.totalAmount) - Number(b.totalAmount) },
+  number: { label: 'Invoice number', cmp: (a, b) => String(a.invoiceNumber).localeCompare(String(b.invoiceNumber), undefined, { numeric: true }) },
 }
 
 /** Printable invoice document (the browser's "Save as PDF" produces the PDF). */
@@ -491,3 +583,8 @@ function FileNameField({ value, onChange, fallback }) {
 /** Downloads one format with the chosen (or default) name. */
 const downloadAs = (url, format, chosen, fallback) =>
   api.download(url, undefined, (safeName(chosen) || fallback || 'Invoice') + EXT[format])
+
+/** A month filter chip (on = picked). */
+const chip = (on) => `h-9 rounded-lg border px-3 text-sm font-medium transition ${on
+  ? 'border-indigo-500 bg-indigo-600 text-white'
+  : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`

@@ -98,6 +98,8 @@ function Shell() {
   const only = (ok, el) => (ok ? el : <Navigate to={home} replace />)
   const expanded = pinned || peek                   // desktop only; the drawer is always full width
   const compact = !expanded                         // desktop rail: icons only
+  // text in the rail: fades out on minimizing, fades in just after the rail starts opening (desktop only)
+  const fade = `transition-opacity duration-200 ${compact ? 'lg:pointer-events-none lg:opacity-0' : 'opacity-100 lg:delay-100'}`
 
   // Ctrl+B (Cmd+B on Mac) minimizes / pins the sidebar; Ctrl+K (Cmd+K) opens the command palette.
   useEffect(() => {
@@ -118,32 +120,33 @@ function Shell() {
   const iconBtn = 'inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.14] dark:bg-white/[.05] dark:text-slate-200 dark:hover:text-cyan-200'
 
   return (
-    <div className={`relative min-h-screen font-sans antialiased transition-[padding] duration-300 ${pinned ? 'lg:pl-[252px]' : 'lg:pl-[76px]'}`}>
-      {/* Sidebar: fixed; minimizing pushes the workspace (padding above) rather than covering it */}
+    <div className={`relative min-h-screen font-sans antialiased transition-[padding] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${pinned ? 'lg:pl-[252px]' : 'lg:pl-[76px]'}`}>
+      {/* Sidebar: fixed; minimizing pushes the workspace (padding above) rather than covering it.
+          Opening / minimizing only animates the width: nothing inside moves (icons keep their place, section titles
+          keep their height), the text just fades, so the rail slides open smoothly instead of reflowing. */}
       <aside
         onMouseEnter={enter}
         onMouseLeave={leave}
-        className={`fixed inset-y-0 left-0 z-40 flex w-[252px] flex-col border-r border-slate-200 bg-white dark:border-white/[.08] dark:bg-[#09172a] transition-[width,transform] duration-300 print:hidden lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[252px] flex-col overflow-hidden border-r border-slate-200 bg-white dark:border-white/[.08] dark:bg-[#09172a] transition-[width,transform,box-shadow] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] will-change-[width] print:hidden lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         } ${expanded ? 'lg:w-[252px]' : 'lg:w-[76px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-black/60' : ''}`}
       >
-        <div className={`flex h-[68px] shrink-0 items-center border-b border-slate-200 dark:border-white/[.08] ${compact ? 'gap-3 px-5 lg:justify-center lg:px-3' : 'gap-3 px-5'}`}>
+        <div className="flex h-[68px] shrink-0 items-center gap-3 border-b border-slate-200 px-5 dark:border-white/[.08]">
           <BrandMark subtitle="Workforce · POs · Invoices" onDark compact={compact} />
           <button className="ml-auto rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
             <X size={16} />
           </button>
-          {expanded && (
-            <button onClick={togglePin} className="ml-auto hidden rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-cyan-700 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-cyan-200 lg:block"
-              title={pinned ? 'Collapse sidebar (Ctrl+B)' : 'Keep sidebar open (Ctrl+B)'} aria-label={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}>
-              <Pin size={17} className={pinned ? '' : 'rotate-45'} />
-            </button>
-          )}
+          <button onClick={togglePin} tabIndex={expanded ? 0 : -1} aria-hidden={!expanded}
+            className={`ml-auto hidden shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-cyan-700 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-cyan-200 lg:block ${fade}`}
+            title={pinned ? 'Collapse sidebar (Ctrl+B)' : 'Keep sidebar open (Ctrl+B)'} aria-label={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}>
+            <Pin size={17} className={pinned ? '' : 'rotate-45'} />
+          </button>
         </div>
 
         <nav className="flex-1 space-y-7 overflow-y-auto overflow-x-hidden px-3 py-6" aria-label="Main">
           {groups.map((g) => (
             <div key={g.label}>
-              <div className={`mb-2 px-3 text-xs font-bold uppercase tracking-[.14em] text-slate-500 dark:text-slate-400 ${compact ? 'lg:hidden' : ''}`}>{g.label}</div>
+              <div className={`mb-2 overflow-hidden whitespace-nowrap px-3 text-xs font-bold uppercase tracking-[.14em] text-slate-500 dark:text-slate-400 ${fade}`}>{g.label}</div>
               <div className="space-y-1">
                 {g.items.map(({ to, label, icon: Icon }) => (
                   <NavLink
@@ -152,7 +155,7 @@ function Shell() {
                     onClick={() => { setOpen(false); setPeek(false) }}
                     title={compact ? label : undefined}
                     className={({ isActive }) =>
-                      `group relative flex h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium transition-all duration-200 ${compact ? 'lg:justify-center lg:gap-0 lg:px-0' : ''} ${
+                      `group relative flex h-11 w-full items-center gap-3 overflow-hidden rounded-xl px-[15px] text-left text-sm font-medium transition-colors duration-200 ${
                         isActive
                           ? 'border border-cyan-200 bg-cyan-50 font-semibold text-cyan-900 dark:border-cyan-300/20 dark:bg-cyan-400/[.14] dark:text-white dark:shadow-[inset_0_0_18px_rgba(14,165,233,.08)]'
                           : 'border border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-white/[.06] dark:hover:text-white'
@@ -163,7 +166,7 @@ function Shell() {
                       <>
                         {isActive && <span className="absolute bottom-2 left-0 top-2 w-[2px] rounded-full bg-cyan-500 shadow-[0_0_10px_#00b4d8] dark:bg-cyan-300" />}
                         <Icon size={19} className={`shrink-0 ${isActive ? 'text-cyan-700 dark:text-cyan-200' : 'text-slate-500 group-hover:text-cyan-700 dark:text-slate-300 dark:group-hover:text-cyan-200'}`} />
-                        <span className={`truncate ${compact ? 'lg:sr-only' : ''}`}>{label}</span>
+                        <span className={`min-w-0 overflow-hidden whitespace-nowrap ${compact ? '' : 'text-ellipsis'} ${fade}`}>{label}</span>
                       </>
                     )}
                   </NavLink>
@@ -174,15 +177,15 @@ function Shell() {
         </nav>
 
         <div className="border-t border-slate-200 p-3 dark:border-white/[.08]">
-          <button onClick={togglePin} className={`mb-2 hidden h-9 w-full items-center rounded-lg text-[13px] font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[.05] dark:hover:text-white lg:flex ${compact ? 'justify-center' : 'gap-3 px-3'}`}
+          <button onClick={togglePin} className="mb-2 hidden h-9 w-full items-center gap-3 overflow-hidden rounded-lg px-[19px] text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[.05] dark:hover:text-white lg:flex"
             title={pinned ? 'Collapse sidebar (Ctrl+B)' : 'Keep sidebar open (Ctrl+B)'}>
-            {pinned ? <ChevronsLeft size={14} /> : <Pin size={14} />}
-            <span className={compact ? 'sr-only' : ''}>{pinned ? 'Collapse' : 'Keep open'}</span>
+            {pinned ? <ChevronsLeft size={14} className="shrink-0" /> : <Pin size={14} className="shrink-0" />}
+            <span className={`whitespace-nowrap ${fade}`}>{pinned ? 'Collapse' : 'Keep open'}</span>
           </button>
           <a href="/swagger-ui.html" target="_blank" rel="noreferrer" title="API documentation"
-            className={`flex items-center gap-2 px-3 py-2 text-[13px] font-medium text-cyan-700 underline decoration-cyan-700/30 underline-offset-4 transition hover:text-cyan-900 dark:text-cyan-300 dark:decoration-cyan-300/30 dark:hover:text-cyan-200 ${compact ? 'lg:justify-center lg:px-0' : ''}`}>
-            <Code2 size={16} className="shrink-0" /><span className={compact ? 'lg:sr-only' : ''}>API Documentation</span>
-            <span className={`ml-auto text-[11px] no-underline ${compact ? 'lg:hidden' : ''}`}>↗</span>
+            className="flex items-center gap-2 overflow-hidden px-[18px] py-2 text-[13px] font-medium text-cyan-700 underline decoration-cyan-700/30 underline-offset-4 transition-colors hover:text-cyan-900 dark:text-cyan-300 dark:decoration-cyan-300/30 dark:hover:text-cyan-200">
+            <Code2 size={16} className="shrink-0" /><span className={`whitespace-nowrap ${fade}`}>API Documentation</span>
+            <span className={`ml-auto text-[11px] no-underline ${fade}`}>↗</span>
           </a>
         </div>
       </aside>

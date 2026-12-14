@@ -4,7 +4,7 @@ import { Search } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money, plainAmount } from '../format'
-import { ConfirmDialog, Field, Modal, Spinner } from './ui'
+import { Field, Modal, Spinner } from './ui'
 
 const monthLabel = (y, m) => new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 
@@ -32,7 +32,8 @@ export function RewardModal({ emp, onClose, onSaved }) {
   const [f, setF] = useState({ amount: '', month: date?.systemDate?.slice(0, 7) || '', poId: '', lineItemId: '', reference: '', note: '' })
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
-  const [afterEnd, setAfterEnd] = useState(null)   // the server's "after the PO ended" reason, waiting for a yes
+  const [afterEnd, setAfterEnd] = useState(null)   // { reason, nextLineItemId?, nextLine? }: the server's "after the PO ended" answer, waiting for a choice
+  const [chargeKind, setChargeKind] = useState('Monthly award')
   const [total, setTotal] = useState(null)
 
   useEffect(() => { api.get('/api/purchase-orders').then(setPos).catch(() => setPos([])) }, [])
@@ -56,18 +57,21 @@ export function RewardModal({ emp, onClose, onSaved }) {
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value, ...(k === 'poId' ? { lineItemId: '' } : {}) }))
   const isCurrent = po && line && person && po.poNumber === person.poNumber && String(line.id) === String(person.lineItemId)
 
-  const save = async (confirmed = false) => {
+  // confirmed: add it on the ended PO anyway; moveTo: { lineItemId, kind } = charge it on the following PO's line instead
+  const save = async (confirmed = false, moveTo = null) => {
     setSaving(true); setErrors({})
     try {
       await api.post(`/api/employees/${person.id}/rewards`, {
-        amount: f.amount === '' ? null : Number(f.amount), month: f.month, lineItemId: f.lineItemId ? Number(f.lineItemId) : null,
-        reference: f.reference || null, note: f.note || null, afterPoEnd: confirmed || null,
+        amount: f.amount === '' ? null : Number(f.amount), month: f.month,
+        lineItemId: moveTo ? Number(moveTo.lineItemId) : f.lineItemId ? Number(f.lineItemId) : null,
+        movedFromLineItemId: moveTo && f.lineItemId ? Number(f.lineItemId) : null, chargeKind: (moveTo || confirmed) ? (chargeKind.trim() || null) : null,
+        reference: f.reference || null, note: f.note || null, afterPoEnd: (confirmed && !moveTo) || null,
       })
       setAfterEnd(null)
-      toast.success('Reward added', `${person.fullName}: ${money(Number(f.amount), po?.currency)} on the ${monthLabel(...f.month.split('-').map(Number))} invoice${confirmed ? ' (after the PO end, noted on the reward)' : ''}.`)
+      toast.success('Reward added', `${person.fullName}: ${money(Number(f.amount), po?.currency)} on the ${monthLabel(...f.month.split('-').map(Number))} invoice${moveTo ? ` on ${afterEnd?.nextLine}, deducted from that line` : confirmed ? ' (after the PO end, noted on the reward)' : ''}.`)
       onSaved()
     } catch (e) {
-      if (e.status === 409 && e.fieldErrors?.afterPoEnd) { setAfterEnd(e.fieldErrors.afterPoEnd); return }
+      if (e.status === 409 && e.fieldErrors?.afterPoEnd) { setAfterEnd({ reason: e.fieldErrors.afterPoEnd, nextLineItemId: e.fieldErrors.nextLineItemId, nextLine: e.fieldErrors.nextLine }); return }
       setAfterEnd(null)
       setErrors(e.fieldErrors || {}); toast.error('Could not add reward', errorText(e))
     } finally { setSaving(false) }
@@ -144,12 +148,35 @@ export function RewardModal({ emp, onClose, onSaved }) {
           </div>
         )}
       </Modal>
-      <ConfirmDialog open={!!afterEnd} onClose={() => setAfterEnd(null)} onConfirm={() => save(true)} busy={saving} danger={false}
-        title="Add it after the PO end?" confirmLabel="Yes, continue">
-        <p>{afterEnd}</p>
-        <p className="mt-2">This reward will be added after the PO expired or ended. Would you still like to continue?
-          A note saying so is added to the reward automatically.</p>
-      </ConfirmDialog>
+      <Modal open={!!afterEnd} onClose={() => setAfterEnd(null)} title="This PO has ended" width="max-w-lg"
+        footer={<>
+          <button className="btn-secondary mr-auto" onClick={() => setAfterEnd(null)}>Back</button>
+          <button className={afterEnd?.nextLineItemId ? 'btn-secondary' : 'btn-primary'} disabled={saving} onClick={() => save(true)}>Keep on the ended PO</button>
+          {afterEnd?.nextLineItemId && <button className="btn-primary" disabled={saving}
+            onClick={() => save(true, { lineItemId: afterEnd.nextLineItemId })}>Charge to the following PO</button>}
+        </>}>
+        <div className="space-y-3 text-sm">
+          <p>{afterEnd?.reason}</p>
+          {afterEnd?.nextLineItemId ? (
+            <p className="rounded-lg bg-indigo-50 p-3 text-indigo-900 dark:bg-indigo-500/10 dark:text-indigo-200">
+              Charge it to <b>{afterEnd.nextLine}</b> instead? Once confirmed it is deducted from that line's budget, and both POs' history
+              records that it was moved there.
+            </p>
+          ) : (
+            <p className="text-slate-600 dark:text-slate-300">No following PO of this project covers that month. You can still add it on the ended PO; a note saying so is added automatically.</p>
+          )}
+          <Field label="What is this charge?" hint="Recorded with the charge and in the PO history">
+            <div className="flex flex-wrap gap-2">
+              {['Monthly award', 'Reallocation'].map((k) => (
+                <button key={k} type="button" onClick={() => setChargeKind(k)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${chargeKind === k ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-200 dark:border-slate-700'}`}>{k}</button>
+              ))}
+              <input className="input h-8 min-w-[10rem] flex-1 py-1 text-xs" maxLength={60} placeholder="Other (type it)"
+                value={['Monthly award', 'Reallocation'].includes(chargeKind) ? '' : chargeKind} onChange={(e) => setChargeKind(e.target.value)} />
+            </div>
+          </Field>
+        </div>
+      </Modal>
     </>
   )
 }

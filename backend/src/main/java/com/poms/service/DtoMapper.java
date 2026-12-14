@@ -72,9 +72,26 @@ public final class DtoMapper {
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
                 e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                li == null ? null : li.getMonthlyRate());
+                li == null ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : null, missing(e, con, sal, bud));
     }
 
+
+    /** The main profile details still empty, among those the viewer may see (see EmployeeSummary.missing). Optional
+     *  details (recruiter, notice period, experience, skills, notes) are not counted. */
+    static java.util.List<String> missing(Employee e, boolean contacts, boolean salary, boolean budget) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (e.isSystemEmployeeId()) out.add("EMPLOYEE_ID");
+        if (contacts && blank(e.getEmail())) out.add("EMAIL");
+        if (contacts && blank(e.getPhone())) out.add("PHONE");
+        if (salary && e.getMonthlySalary() == null) out.add("SALARY");
+        if (budget && e.getPositionBudget() == null) out.add("POSITION_BUDGET");
+        // a contract end only matters while they work here
+        if (e.getStatus() != com.poms.domain.EmployeeStatus.RESIGNED && e.getContractEndDate() == null) out.add("CONTRACT_END");
+        if (blank(e.getTeam())) out.add("TEAM");
+        return out;
+    }
+
+    private static boolean blank(String s) { return s == null || s.isBlank(); }
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today,
                                         List<com.poms.web.dto.EmployeeDtos.ReplacementStep> chain) {
         PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
@@ -86,7 +103,7 @@ public final class DtoMapper {
                 vacancies.stream().map(v -> vacancy(v, today)).toList(),
                 e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), bud ? e.getPositionBudget() : null,
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain);
+                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain, e.isContractEnd() ? Employee.CONTRACT_END : null);
     }
 
     /** Unit price minus a cost, for roles that may see margins. */

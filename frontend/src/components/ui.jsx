@@ -2,12 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X, Loader2, AlertTriangle, ChevronDown, Check, Search } from 'lucide-react'
 
-const STATUS_LABEL = { WAITING_TO_JOIN: 'Waiting to join', ON_HOLD: 'On hold' }
+const STATUS_LABEL = { WAITING_TO_JOIN: 'Waiting to join', ON_HOLD: 'On hold', CONTRACT_ENDING: 'Contract ending', CONTRACT_ENDED: 'Contract ended' }
+/** A candidate's badge status: a contract that was not renewed shows as Contract ending / ended (still counted with the resigned). */
+export const employeeStatus = (e) => (e?.exitType === 'CONTRACT_END' && (e.status === 'RESIGNING' || e.status === 'RESIGNED') ? (e.status === 'RESIGNED' ? 'CONTRACT_ENDED' : 'CONTRACT_ENDING') : e?.status)
 const STATUS = {
   WAITING_TO_JOIN: 'bg-sky-100 text-sky-700 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30',
   HIRED: 'bg-emerald-100 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/30',
   RESIGNING: 'bg-amber-100 text-amber-800 ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/30',
   RESIGNED: 'bg-slate-200 text-slate-700 ring-slate-500/20 dark:bg-slate-700/40 dark:text-slate-300 dark:ring-slate-500/30',
+  CONTRACT_ENDING: 'bg-orange-100 text-orange-800 ring-orange-600/20 dark:bg-orange-500/10 dark:text-orange-300 dark:ring-orange-500/30',
+  CONTRACT_ENDED: 'bg-stone-200 text-stone-700 ring-stone-500/20 dark:bg-stone-700/40 dark:text-stone-300 dark:ring-stone-500/30',
   OPEN: 'bg-sky-100 text-sky-700 ring-sky-600/20 dark:bg-sky-500/10 dark:text-sky-400 dark:ring-sky-500/30',
   ON_HOLD: 'bg-violet-100 text-violet-700 ring-violet-600/20 dark:bg-violet-500/10 dark:text-violet-300 dark:ring-violet-500/30',
   FILLED: 'bg-emerald-100 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-500/10 dark:text-emerald-400 dark:ring-emerald-500/30',

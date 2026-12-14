@@ -502,7 +502,7 @@ function EndModal({ rows, asOf, onClose, onDone }) {
     setBusy(true); setError('')
     try {
       onDone(await api.post('/api/employees/renewals/terminate', {
-        items: items.map((x) => ({ employeeId: x.id, lastWorkingDay: x.lwd, keepPosition: x.keep })),
+        items: items.map((x) => ({ employeeId: x.id, lastWorkingDay: x.lwd, keepPosition: x.keep, reason: (x.reason || '').trim() || null })),
       }))
     } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
@@ -513,7 +513,8 @@ function EndModal({ rows, asOf, onClose, onDone }) {
         <button className="btn-danger" disabled={busy || undecided > 0} onClick={submit}>{busy ? 'Saving…' : `Set last working day${rows.length > 1 ? 's' : ''}`}</button></>}>
       <div className="space-y-4 text-sm">
         <p className="text-slate-600 dark:text-slate-300">
-          Each person gets a last working day (reason "Contract not renewed"). Because they sit on a PO line item, choose what happens to their position:
+          Each person gets a last working day and the status <b>Contract ending</b> (then <b>Contract ended</b>; they are counted with the resigned).
+          The reason is "Contract not renewed" unless you type another one. Because they sit on a PO line item, choose what happens to their position:
           <b> keep it</b> to open a vacancy on the same line for a replacement, or <b>close it</b> to release the slot.
           You can undo this from the person's profile by removing the last working day.
         </p>
@@ -525,12 +526,14 @@ function EndModal({ rows, asOf, onClose, onDone }) {
             <span className="ml-2">Last working day</span>
             <input type="date" className="input w-40 py-1 text-xs" onChange={(e) => e.target.value && setAll({ lwd: e.target.value })} aria-label="Last working day for everyone" />
             <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setItems((xs) => xs.map((x) => ({ ...x, lwd: x.dueDate || x.lwd })))}>Use each contract end</button>
+            <span className="ml-2">Reason</span>
+            <input className="input w-48 py-1 text-xs" placeholder="Contract not renewed" maxLength={500} onChange={(e) => setAll({ reason: e.target.value })} aria-label="Reason for everyone" />
           </div>
         )}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <table className="w-full min-w-[820px] text-sm">
             <thead><tr className="text-left text-xs text-slate-500">
-              <th className="py-1.5 pr-2">Candidate</th><th className="py-1.5 pr-2">PO line</th><th className="py-1.5 pr-2">Last working day</th><th className="py-1.5">Position after they leave</th>
+              <th className="py-1.5 pr-2">Candidate</th><th className="py-1.5 pr-2">PO line</th><th className="py-1.5 pr-2">Last working day</th><th className="py-1.5 pr-2">Reason</th><th className="py-1.5">Position after they leave</th>
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {items.map((x) => (
@@ -538,6 +541,8 @@ function EndModal({ rows, asOf, onClose, onDone }) {
                   <td className="py-2 pr-2"><p className="font-medium">{x.fullName}</p><p className="text-xs text-slate-500">{x.hrCode} · {x.role}</p></td>
                   <td className="py-2 pr-2 text-xs text-slate-500">{x.poNumber ? <>{x.poNumber} · L{x.lineNumber}<br />{x.lineDescription}</> : 'Not on a PO'}</td>
                   <td className="py-2 pr-2"><input type="date" className="input w-40 py-1" value={x.lwd} onChange={(e) => set(x.id, { lwd: e.target.value })} aria-label={`Last working day for ${x.fullName}`} /></td>
+                  <td className="py-2 pr-2"><input className="input w-48 py-1" placeholder="Contract not renewed" maxLength={500} value={x.reason || ''}
+                    onChange={(e) => set(x.id, { reason: e.target.value })} aria-label={`Reason for ${x.fullName}`} title="Leave empty for &quot;Contract not renewed&quot;" /></td>
                   <td className="py-2">
                     <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700" role="radiogroup" aria-label={`Position for ${x.fullName}`}>
                       <button role="radio" aria-checked={x.keep === true} disabled={!x.poNumber}

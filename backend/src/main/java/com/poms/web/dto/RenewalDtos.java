@@ -27,7 +27,8 @@ public final class RenewalDtos {
     public record RenewRequest(List<Long> employeeIds, LocalDate newEndDate, Integer months) {}
 
     /** lastWorkingDay null = their due date. keepPosition: true = vacancy for a replacement, false = position closed. */
-    public record TerminateItem(Long employeeId, LocalDate lastWorkingDay, boolean keepPosition) {}
+    /** reason: why the contract ends (empty = "Contract not renewed") */
+    public record TerminateItem(Long employeeId, LocalDate lastWorkingDay, boolean keepPosition, String reason) {}
     public record TerminateRequest(List<TerminateItem> items) {}
 
     public record BulkRowResult(Long employeeId, String hrCode, String fullName, boolean ok, String message) {}

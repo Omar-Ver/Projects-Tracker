@@ -37,7 +37,9 @@ export default function PurchaseOrders() {
   }, [version])
   const waitingShown = project ? waiting.filter((v) => v.projectName === project) : waiting
 
-  const list = useMemo(() => (data?.purchaseOrders || []).filter((p) => status === 'ALL' || p.status === status), [data, status])
+  // POs with a line over its limit first (the rest keep their order)
+  const list = useMemo(() => (data?.purchaseOrders || []).filter((p) => status === 'ALL' || p.status === status)
+    .map((p, i) => [p, i]).sort((a, b) => (b[0].overLimitLines > 0) - (a[0].overLimitLines > 0) || a[1] - b[1]).map(([p]) => p), [data, status])
   const count = (s) => (data?.purchaseOrders || []).filter((p) => s === 'ALL' || p.status === s).length
 
   return (

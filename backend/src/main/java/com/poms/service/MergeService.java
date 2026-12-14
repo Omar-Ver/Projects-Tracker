@@ -191,6 +191,9 @@ public class MergeService {
         n = 0;
         for (SalaryChange c : salaryChanges.findByEmployeeIdOrderByEffectiveDateDescIdDesc(removeId)) { c.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " salary increase(s) moved");
+        n = em.createQuery("update EmploymentPeriod p set p.employee = :keep where p.employee.id = :rid")
+                .setParameter("keep", keep).setParameter("rid", removeId).executeUpdate();
+        if (n > 0) details.add(n + " earlier employment period(s) moved");
         n = 0;
         for (VacantPosition v : vacancies.findByVacatedById(removeId)) { v.setVacatedBy(keep); n++; }
         for (VacantPosition v : vacancies.findByFilledById(removeId)) { v.fillBy(keep); n++; }

@@ -84,4 +84,14 @@ public class ProfileController {
     @PutMapping("/api/settings/season")
     @Operation(summary = "Turn the festive profile theme off, on for every December, or schedule it (administrators only)")
     public SeasonTheme updateSeasonTheme(@RequestBody SeasonThemeUpdate req) { return season.update(req); }
+
+    @GetMapping("/api/settings/festives")
+    @Operation(summary = "Every festive profile design (Christmas, Ramadan, …): its switch, its yearly days, whether it is on and shown today")
+    public List<SeasonTheme> festives() { return season.all(); }
+
+    @PutMapping("/api/settings/festives/{key}")
+    @Operation(summary = "Turn a festive profile design off, on every year, or schedule it (administrators only)")
+    public SeasonTheme updateFestive(@PathVariable String key, @RequestBody SeasonThemeUpdate req) {
+        return season.update(SeasonThemeService.Festive.of(key), req);
+    }
 }

@@ -127,7 +127,12 @@ public final class EmployeeDtos {
                                   String shortName, String team, BigDecimal positionBudget, BigDecimal monthlySalary,
                                   Long currentLineItemId, LocalDate contractEndDate, boolean systemEmployeeId,
                                   /* the current PO line's own unit price (billingRate differs when they have a special price) */
-                                  BigDecimal linePrice) {}
+                                  BigDecimal linePrice,
+                                  /* CONTRACT_END when their contract was not renewed (status stays RESIGNING / RESIGNED); null otherwise */
+                                  String exitType,
+                                  /* profile details still empty (only those the viewer may see): EMPLOYEE_ID (temporary), EMAIL, PHONE,
+                                     SALARY, POSITION_BUDGET, CONTRACT_END, TEAM (optional details are not counted) */
+                                  List<String> missing) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
@@ -169,7 +174,7 @@ public final class EmployeeDtos {
                                  /* unit price minus position budget / minus salary: only for roles that may see margins */
                                  BigDecimal marginOnBudget, BigDecimal marginOnSalary,
                                  /* who replaced whom, oldest first, with this person in it (self = true); empty if none */
-                                 List<ReplacementStep> replacementChain) {}
+                                 List<ReplacementStep> replacementChain, String exitType) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 

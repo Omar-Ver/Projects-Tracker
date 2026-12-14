@@ -326,7 +326,7 @@ public class ReportService {
         return switch (key) {
             case "employeeId" -> e.getEmployeeId(); case "fullName" -> e.getFullName(); case "shortName" -> e.getShortName();
             case "role" -> e.getRole(); case "team" -> e.getTeam(); case "recruiter" -> e.getRecruiter();
-            case "status" -> e.displayStatus(today);
+            case "status" -> e.statusLabel(today);
             case "project" -> a == null ? null : a.effectiveProject().getName();
             case "poNumber" -> a == null ? null : a.getLineItem().getPurchaseOrder().getPoNumber();
             case "lineNumber" -> a == null ? null : a.getLineItem().getLineNumber();

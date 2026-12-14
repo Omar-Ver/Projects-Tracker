@@ -199,6 +199,56 @@ class ProfileIntegrationTest {
         assertThat(festive("qa-prof-ann")).isFalse();
     }
 
+    @Test
+    void ramadanIsASecondFestiveDesignWithItsOwnSwitch() throws Exception {
+        JsonNode all = read(mvc.perform(get("/api/settings/festives").with(as("qa-prof-admin"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(all.findValuesAsText("key")).containsExactly("christmas", "ramadan");
+        mvc.perform(put("/api/settings/festives/ramadan").with(as("qa-prof-ann")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mode\":\"RAMADAN\"}")).andExpect(status().isForbidden());
+        mvc.perform(put("/api/settings/festives/diwali").with(as("qa-prof-admin")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"mode\":\"OFF\"}")).andExpect(status().isNotFound());
+        festive("ramadan", "{\"mode\":\"DECEMBER\"}", 422);   // Christmas's yearly mode is not Ramadan's
+
+        // every Ramadan: the whole Hijri month, found by the server
+        festive("ramadan", "{\"mode\":\"RAMADAN\"}", 200);
+        clock.simulate(LocalDate.of(2026, 12, 10));
+        JsonNode r = read(mvc.perform(get("/api/settings/festives").with(as("qa-prof-admin"))).andReturn().getResponse().getContentAsString()).get(1);
+        LocalDate first = LocalDate.parse(r.get("yearlyFrom").asText()), last = LocalDate.parse(r.get("yearlyTo").asText());
+        assertThat(first).isEqualTo(LocalDate.from(java.time.chrono.HijrahDate.of(1448, 9, 1)));
+        assertThat(last).isAfter(first.plusDays(27)).isBefore(first.plusDays(30));
+        assertThat(shown("qa-prof-ann")).isNull();
+        clock.simulate(first.minusDays(1));
+        assertThat(shown("qa-prof-ann")).isNull();
+        clock.simulate(first);
+        assertThat(shown("qa-prof-ann")).isEqualTo("ramadan");
+        clock.simulate(last);
+        assertThat(shown("qa-prof-ann")).isEqualTo("ramadan");
+        clock.simulate(last.plusDays(1));
+        assertThat(shown("qa-prof-ann")).isNull();
+
+        // both on the same day: a scheduled design wins over a yearly one
+        season("{\"mode\":\"DECEMBER\"}", 200);
+        festive("ramadan", "{\"mode\":\"SCHEDULED\",\"from\":\"2026-12-05\",\"to\":\"2026-12-15\"}", 200);
+        clock.simulate(LocalDate.of(2026, 12, 10));
+        assertThat(shown("qa-prof-ann")).isEqualTo("ramadan");
+        clock.simulate(LocalDate.of(2026, 12, 20));
+        assertThat(shown("qa-prof-ann")).isEqualTo("christmas");
+
+        season("{\"mode\":\"OFF\"}", 200);
+        festive("ramadan", "{\"mode\":\"OFF\"}", 200);
+        assertThat(shown("qa-prof-ann")).isNull();
+    }
+
+    private String shown(String who) throws Exception {
+        JsonNode k = read(mvc.perform(get("/api/me/profile").with(as(who))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("festiveKey");
+        return k == null || k.isNull() ? null : k.asText();
+    }
+
+    private void festive(String key, String body, int expected) throws Exception {
+        mvc.perform(put("/api/settings/festives/" + key).with(as("qa-prof-admin")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().is(expected));
+    }
+
     private boolean festive(String who) throws Exception {
         return read(mvc.perform(get("/api/me/profile").with(as(who))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
                 .get("festive").asBoolean();

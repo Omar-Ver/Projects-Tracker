@@ -36,8 +36,36 @@ public class PurchaseOrderController {
                                        @RequestParam(required = false) String employeeId,
                                        @RequestParam(required = false) String status,
                                        @RequestParam(required = false) String month,
-                                       @RequestParam(required = false) String spoc) {
-        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, month, spoc));
+                                       @RequestParam(required = false) String spoc,
+                                       @RequestParam(required = false) String client) {
+        return dashboard.build(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, month, spoc, client));
+    }
+
+    @GetMapping("/dashboard/revenue-year")
+    @Operation(summary = "Revenue for the year so far (January to this month), month by month, for the same filters as the dashboard")
+    public com.poms.web.dto.DashboardDtos.YearRevenue revenueYear(@RequestParam(required = false) String q,
+                                       @RequestParam(required = false) String poNumber,
+                                       @RequestParam(required = false) String project,
+                                       @RequestParam(required = false) String lineItem,
+                                       @RequestParam(required = false) String employeeId,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String spoc,
+                                       @RequestParam(required = false) String client) {
+        return dashboard.yearRevenue(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, null, spoc, client));
+    }
+
+    @GetMapping("/dashboard/net-revenue")
+    @Operation(summary = "The month's revenue after salaries: per person, billed amount minus current salary over the same days (needs Net revenue & margin; people need Net revenue per person)")
+    public com.poms.web.dto.DashboardDtos.NetRevenue netRevenue(@RequestParam(required = false) String q,
+                                       @RequestParam(required = false) String poNumber,
+                                       @RequestParam(required = false) String project,
+                                       @RequestParam(required = false) String lineItem,
+                                       @RequestParam(required = false) String employeeId,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String month,
+                                       @RequestParam(required = false) String spoc,
+                                       @RequestParam(required = false) String client) {
+        return dashboard.netRevenue(new DashboardFilter(q, poNumber, project, lineItem, employeeId, status, month, spoc, client));
     }
 
     @GetMapping("/projects")

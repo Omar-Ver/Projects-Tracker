@@ -4,7 +4,7 @@ import { FolderKanban, Plus, Search, Pencil, Trash2, History as HistoryIcon, Arr
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, Spinner, StatusBadge, Tabs } from '../components/ui'
+import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, Spinner, StatusBadge, Tabs, employeeStatus } from '../components/ui'
 import { NO_TEAM, TeamFilter, teamMatches, useTeams } from '../components/Teams'
 import { ProjectModal } from '../components/po'
 import HistoryTimeline from '../components/History'
@@ -242,7 +242,7 @@ function ProjectTeams({ people, positions, team, onTeam, teams }) {
                   <span className="font-medium">{e.fullName}</span>
                   <span className="font-mono text-xs text-slate-400">{e.employeeId}</span>
                   <span className="text-slate-500">{e.role}</span>
-                  <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">{e.currentPoNumber && <>{e.currentPoNumber} · L{e.currentLineNumber}</>}<StatusBadge status={e.status} /></span>
+                  <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">{e.currentPoNumber && <>{e.currentPoNumber} · L{e.currentLineNumber}</>}<StatusBadge status={employeeStatus(e)} /></span>
                 </Link>
               </li>
             ))}

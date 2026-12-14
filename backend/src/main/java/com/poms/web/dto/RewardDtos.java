@@ -18,9 +18,13 @@ public final class RewardDtos {
             @Size(max = 100) String reference,
             @Size(max = 500) String note,
             /** "yes, add it anyway" after the pop-up warned the month is after the PO ended (or the PO is closed) */
-            Boolean afterPoEnd) {
+            Boolean afterPoEnd,
+            /* charged on a line of the following PO instead: the line it was meant for (on the PO that ended) */
+            Long movedFromLineItemId,
+            /* what the charge is, for its history: e.g. Monthly award, Reallocation, Other */
+            @Size(max = 60) String chargeKind) {
         public RewardRequest(BigDecimal amount, String month, Long lineItemId, String reference, String note) {
-            this(amount, month, lineItemId, reference, note, null);
+            this(amount, month, lineItemId, reference, note, null, null, null);
         }
     }
 
