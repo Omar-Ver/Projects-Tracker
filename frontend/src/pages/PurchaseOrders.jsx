@@ -50,7 +50,7 @@ export default function PurchaseOrders() {
   return (
     <div>
       <PageHeader title="Purchase Orders" subtitle="POs, their line items (billable slots), assigned staff and open vacancies"
-        actions={can.pos && <>
+        actions={can.po.edit && <>
           {can.del.pos && <button className="btn-secondary" onClick={() => setMerging(true)} title="Merge two POs into one"><GitMerge className="h-4 w-4" />Merge POs</button>}
           <button className="btn-secondary" onClick={() => setNewPosition(true)}><Briefcase className="h-4 w-4" />Open position</button>
           <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New PO</button>
@@ -98,7 +98,7 @@ export default function PurchaseOrders() {
         {list.map((po) => (
           <PoCard key={po.poId} po={po} expandAll={!!dq && list.length <= 3} fullPo={fullPos.find((x) => x.id === po.poId)} projects={projects} onChanged={refresh} />
         ))}
-        {data && list.length === 0 && <div className="card"><Empty icon={FileStack} title="No purchase orders found">{can.pos ? 'Create a PO, or change the filters.' : 'Change the filters.'}</Empty></div>}
+        {data && list.length === 0 && <div className="card"><Empty icon={FileStack} title="No purchase orders found">{can.po.edit ? 'Create a PO, or change the filters.' : 'Change the filters.'}</Empty></div>}
       </div>
 
       <PositionModal open={newPosition} onClose={() => setNewPosition(false)} />

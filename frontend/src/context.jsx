@@ -120,12 +120,23 @@ export function AuthProvider({ children }) {
     const p = new Set(state.permissions || [])
     const has = (k) => p.has(k)
     // employee changes are five separate permissions; `employees` = any of them
-    const emp = { add: has('EMPLOYEES_ADD'), fill: has('EMPLOYEES_FILL'), edit: has('EMPLOYEES_EDIT'), resign: has('EMPLOYEES_RESIGN'), move: has('EMPLOYEES_MOVE') }
+    // each group of profile fields is its own permission; emp.edit = any of them (opens the Edit window)
+    const edit = {
+      nameId: has('EDIT_NAME_ID'), contacts: has('EDIT_CONTACTS'), hr: has('EDIT_HR'), skills: has('EDIT_SKILLS'),
+      salary: has('EDIT_SALARY'), budget: has('EDIT_BUDGET'), team: has('ADMIN') || has('TEAMS'), resign: has('EMPLOYEES_RESIGN'),
+    }
+    const emp = { add: has('EMPLOYEES_ADD'), fill: has('EMPLOYEES_FILL'), edit: Object.entries(edit).some(([k, v]) => v && k !== 'resign'), resign: has('EMPLOYEES_RESIGN'), move: has('EMPLOYEES_MOVE') }
+    // POs and positions, each its own permission; pos = any of them
+    const po = { edit: has('PO_EDIT'), lines: has('PO_LINES'), prices: has('PO_PRICES'), positions: has('POSITIONS'), assign: has('POSITION_PO'), spoc: has('SPOC_DIRECTORY') }
     return {
-      emp, projects: has('PROJECTS'), pos: has('POS'), employees: Object.values(emp).some(Boolean), invoices: has('INVOICES'),
+      emp, edit, po, projects: has('PROJECTS'), pos: Object.values(po).some(Boolean), employees: Object.values(emp).some(Boolean), invoices: has('INVOICES'),
+      // bulk edit, files on profiles, past PO work, rewards
+      bulkEdit: has('BULK_EDIT'), files: has('EMPLOYEE_FILES'), pastWork: has('PAST_PO_WORK'), rewards: has('REWARDS_EDIT'),
       delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
       // Excel exports from the Employees / Candidates page (granted in Administration)
       exportExcel: has('ADMIN') || has('EXPORT_EXCEL'),
+      // moving the system date from the top bar (granted in Administration)
+      simulate: has('ADMIN') || has('SIMULATE_DATE'),
       // setting whom a vacancy replaces / who filled it (granted in Administration)
       vacancyLinks: has('ADMIN') || has('VACANCY_LINKS'),
       // billing a candidate's unit price across several PO lines (granted in Administration)
@@ -151,8 +162,9 @@ export function AuthProvider({ children }) {
       // a PO added by mistake, deleted with everything on it (granted in Administration)
       poDeleteAll: has('ADMIN') || has('PO_DELETE_ALL'),
       del: {
-        projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('POS'),
-        employees: has('DELETE') && has('EMPLOYEES_EDIT'), invoices: has('DELETE') && has('INVOICES'),
+        projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('PO_EDIT'), lines: has('DELETE') && has('PO_LINES'),
+        spocs: has('DELETE') && has('SPOC_DIRECTORY'), employees: has('DELETE') && has('EDIT_NAME_ID'), invoices: has('DELETE') && has('INVOICES'),
+        pastWork: has('DELETE') && has('PAST_PO_WORK'), rewards: has('DELETE') && has('REWARDS_EDIT'),
       },
     }
   }, [state.permissions])

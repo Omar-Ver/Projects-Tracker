@@ -539,7 +539,7 @@ export default function AddCandidate() {
                 </>}
               </p>
             )}
-            {selected && selected.poNumber && can.pos && (
+            {selected && selected.poNumber && can.po.prices && (
               <Field label={`Special unit price (${selected.currency} / month)`} className="mt-3 sm:w-72" error={serverErrors.unitPrice}
                 hint={unitPrice !== '' && Number(unitPrice) !== Number(selected.monthlyRate)
                   ? `The line still bills at most ${money(selected.monthlyRate, selected.currency)}; split the rest onto another PO line from the profile.`

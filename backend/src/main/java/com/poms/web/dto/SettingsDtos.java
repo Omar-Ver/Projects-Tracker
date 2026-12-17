@@ -39,5 +39,6 @@ public final class SettingsDtos {
     public record PublicSettings(String companyName, String logoDataUrl, String brandColor) {}
 
     public record AuditDto(Long id, Instant occurredAt, String username, String action, String entityType,
-                           Long entityId, String entityRef, String details) {}
+                           Long entityId, String entityRef, String details,
+                           /* done by a delegate acting for this user */ String onBehalfOf) {}
 }

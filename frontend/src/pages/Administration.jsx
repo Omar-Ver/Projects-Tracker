@@ -9,6 +9,7 @@ import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { fmtDateTime } from '../format'
 import { ConfirmDialog, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle, copyText } from '../components/ui'
+import { AdminDelegations } from '../components/Delegation'
 
 const KINDS = [
   { key: 'SECTION', title: 'Sections they can open', hint: 'Pages in the sidebar.', icon: LayoutGrid },
@@ -30,16 +31,15 @@ export default function Administration() {
     <div>
       <PageHeader title="Users & Roles" subtitle="Who can sign in, and what each role can open, see and change. Changes apply on the user's next click." />
       <div className="mb-5">
-        <Tabs active={tab} onChange={setTab} tabs={[{ key: 'users', label: 'Users' }, { key: 'roles', label: 'Roles & permissions' }]} />
+        <Tabs active={tab} onChange={setTab} tabs={[{ key: 'users', label: 'Users' }, { key: 'roles', label: 'Roles & permissions' }, { key: 'delegations', label: 'Delegations' }]} />
       </div>
       {!catalog ? <div className="flex justify-center p-16"><Spinner /></div>
         : tab === 'users' ? <UsersPanel catalog={catalog} onRolesChanged={loadCatalog} goRoles={() => setTab('roles')} />
-          : <RolesPanel catalog={catalog} onChanged={loadCatalog} />}
+          : tab === 'delegations' ? <AdminDelegations catalog={catalog} />
+            : <RolesPanel catalog={catalog} onChanged={loadCatalog} />}
     </div>
   )
 }
-
-const EMP_KEYS = ['EMPLOYEES_ADD', 'EMPLOYEES_FILL', 'EMPLOYEES_EDIT', 'EMPLOYEES_RESIGN', 'EMPLOYEES_MOVE']
 
 /** What a permission list adds up to: sections they open, sensitive fields hidden, what they may change. */
 function accessParts(perms, catalog) {
@@ -48,9 +48,14 @@ function accessParts(perms, catalog) {
   if (has.has('ADMIN')) return null
   const sections = by('SECTION').filter((p) => has.has(p.key)).map((p) => p.label)
   const hidden = by('FIELD').filter((p) => !has.has(p.key)).map((p) => p.label.toLowerCase())
-  const allEmp = EMP_KEYS.every((k) => has.has(k))
-  const changes = by('CHANGE').filter((p) => has.has(p.key) && !(allEmp && EMP_KEYS.includes(p.key))).map((p) => p.label)
-  if (allEmp) changes.splice(Math.min(2, changes.length), 0, 'All employee actions')
+  // by area: a whole area ticked reads as "All <area>", otherwise each permission is named
+  const changes = []
+  for (const area of [...new Set(by('CHANGE').map((p) => p.area))]) {
+    const items = by('CHANGE').filter((p) => p.area === area)
+    const held = items.filter((p) => has.has(p.key))
+    if (held.length && held.length === items.length && items.length > 1) changes.push(`All of ${(area || '').toLowerCase()}`)
+    else changes.push(...held.map((p) => p.label))
+  }
   const notify = by('NOTIFY')
   const gets = notify.filter((p) => has.has(p.key) && notificationReaches(p, has))
   return {
@@ -371,6 +376,22 @@ function RoleModal({ role, catalog, onClose, onSaved }) {
 }
 
 /** Permission checkboxes grouped as sections / fields / changes, with select-all per group. */
+/** One permission to tick, with what it needs to be of any use. */
+function PermissionBox({ p, set, flip, catalog }) {
+  const label = (k) => catalog.permissions.find((x) => x.key === k)?.label || k
+  const missing = (p.needs || []).filter((k) => !set.has(k))
+  return (
+    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
+      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={set.has(p.key)} onChange={() => flip(p.key)} />
+      <span><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span>
+        {p.needs?.length > 0 && (set.has(p.key) && missing.length
+          ? <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">No effect yet: also tick the {missing.map(label).join(' and ')} field</span>
+          : <span className="mt-1 block text-xs text-slate-400">Needs the {p.needs.map(label).join(' and ')} field</span>)}
+      </span>
+    </label>
+  )
+}
+
 function PermissionPicker({ catalog, value, onChange, error }) {
   const set = new Set(value)
   const flip = (k) => onChange(set.has(k) ? value.filter((p) => p !== k) : [...value, k])
@@ -388,6 +409,23 @@ function PermissionPicker({ catalog, value, onChange, error }) {
               <span className="hidden text-xs text-slate-500 sm:inline">{hint}</span>
               <button type="button" className="ml-auto text-xs font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={toggleAll}>{all ? 'Clear all' : 'Select all'}</button>
             </div>
+            {key === 'CHANGE' ? [...new Set(items.map((p) => p.area))].map((area) => {
+              const sub = items.filter((p) => p.area === area)
+              const subAll = sub.every((p) => set.has(p.key))
+              return (
+                <div key={area || 'other'} className="mb-3">
+                  <div className="mb-1.5 flex items-center gap-2 border-b border-slate-100 pb-1 dark:border-slate-800">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{area}</p>
+                    <span className="text-xs text-slate-400">{sub.filter((p) => set.has(p.key)).length}/{sub.length}</span>
+                    <button type="button" className="ml-auto text-xs font-semibold text-indigo-600 hover:underline dark:text-cyan-300"
+                      onClick={() => onChange(subAll ? value.filter((k) => !sub.some((p) => p.key === k)) : [...new Set([...value, ...sub.map((p) => p.key)])])}>
+                      {subAll ? 'Clear' : 'Select all'}
+                    </button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">{sub.map((p) => <PermissionBox key={p.key} p={p} set={set} flip={flip} catalog={catalog} />)}</div>
+                </div>
+              )
+            }) : (
             <div className="grid gap-2 sm:grid-cols-2">
               {items.map((p) => (
                 <label key={p.key} className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
@@ -402,6 +440,7 @@ function PermissionPicker({ catalog, value, onChange, error }) {
                 </label>
               ))}
             </div>
+            )}
           </div>
         )
       })}

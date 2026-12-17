@@ -45,7 +45,7 @@ class LineChargesAndPastRatesIntegrationTest {
     MockMvc mvc;
 
     /** Everyday PO / employee / invoice work, without the two new permissions. */
-    static final List<String> BASE = List.of("PERM_POS", "PERM_PROJECTS", "PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_EDIT",
+    static final List<String> BASE = List.of("PERM_PO_EDIT", "PERM_PO_LINES", "PERM_PO_PRICES", "PERM_POSITIONS", "PERM_POSITION_PO", "PERM_SPOC_DIRECTORY", "PERM_PROJECTS", "PERM_EMPLOYEES_ADD", "PERM_EDIT_NAME_ID", "PERM_EDIT_CONTACTS", "PERM_EDIT_HR", "PERM_EDIT_SKILLS", "PERM_EDIT_SALARY", "PERM_EDIT_BUDGET", "PERM_BULK_EDIT", "PERM_EMPLOYEE_FILES", "PERM_PAST_PO_WORK", "PERM_REWARDS_EDIT",
             "PERM_EMPLOYEES_MOVE", "PERM_INVOICES", "PERM_DELETE", "PERM_SEE_INVOICES", "PERM_SEE_POS", "PERM_SEE_EMPLOYEES", "PERM_SEE_PROJECTS", "PERM_SEE_DASHBOARD", "PERM_COST_SPLIT");
 
     @BeforeEach
@@ -128,7 +128,7 @@ class LineChargesAndPastRatesIntegrationTest {
         // "POs & Vacancies" alone can't change a finished allocation's rate
         send(put(url), as(), Map.of("monthlyRate", 9000), 403);
         // nor can anyone without either permission reach it
-        send(put(url), only("PERM_EMPLOYEES_EDIT"), Map.of("monthlyRate", 9000), 403);
+        send(put(url), only("PERM_EDIT_NAME_ID", "PERM_EDIT_CONTACTS", "PERM_EDIT_HR", "PERM_EDIT_SKILLS", "PERM_EDIT_SALARY", "PERM_EDIT_BUDGET", "PERM_BULK_EDIT", "PERM_EMPLOYEE_FILES", "PERM_PAST_PO_WORK", "PERM_REWARDS_EDIT"), Map.of("monthlyRate", 9000), 403);
         // "Rates of past allocations" can, for the whole period on the line
         send(put(url), only("PERM_RATE_PAST"), Map.of("monthlyRate", 9000), 200);
         BigDecimal billed = BigDecimal.ZERO;

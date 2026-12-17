@@ -61,7 +61,7 @@ class ExcelImportIntegrationTest {
                 .defaultRequest(get("/").with(csrf()).with(user("qa-import").authorities(
                         new org.springframework.security.core.authority.SimpleGrantedAuthority("PERM_ADMIN"),
                         new org.springframework.security.core.authority.SimpleGrantedAuthority("PERM_EMPLOYEES"),
-                        new org.springframework.security.core.authority.SimpleGrantedAuthority("PERM_POS"))))
+                        new org.springframework.security.core.authority.SimpleGrantedAuthority("PERM_PO_EDIT"))))
                 .build();
     }
 

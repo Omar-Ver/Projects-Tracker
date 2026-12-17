@@ -25,7 +25,9 @@ import java.util.List;
  * <ul>
  *   <li>a user who was disabled or deleted is signed out immediately;</li>
  *   <li>a role change made by an administrator applies on the next click (no re-login needed);</li>
- *   <li>a user with a temporary password can only change it until they do.</li>
+ *   <li>a user with a temporary password can only change it until they do;</li>
+ *   <li>while acting for someone under a delegation, the permissions lent are added and the request is marked as on
+ *       their behalf (for the audit log); once it ends, they are gone on the next click.</li>
  * </ul>
  * Not a Spring bean on purpose (it is added to the security chain only, not to the servlet container).
  */
@@ -34,9 +36,10 @@ class ActiveUserFilter extends OncePerRequestFilter {
     private final UserService users;
     private final SecurityContextRepository contexts;
     private final ObjectMapper json;
+    private final com.poms.service.DelegationService delegations;
 
-    ActiveUserFilter(UserService users, SecurityContextRepository contexts, ObjectMapper json) {
-        this.users = users; this.contexts = contexts; this.json = json;
+    ActiveUserFilter(UserService users, SecurityContextRepository contexts, ObjectMapper json, com.poms.service.DelegationService delegations) {
+        this.users = users; this.contexts = contexts; this.json = json; this.delegations = delegations;
     }
 
     @Override
@@ -60,7 +63,18 @@ class ActiveUserFilter extends OncePerRequestFilter {
             SecurityConfig.write(json, response, 401, "Unauthorized", "Your account has been disabled or removed. Contact an administrator.");
             return;
         }
-        var current = UserService.authorities(user);
+        var current = new java.util.ArrayList<>(UserService.authorities(user));
+        HttpSession own = request.getSession(false);
+        Object actingFor = own == null ? null : own.getAttribute(com.poms.service.DelegationService.ACTING_FOR);
+        if (actingFor instanceof Long id) {
+            var acting = delegations.acting(id, user.getUsername());
+            if (acting == null) own.removeAttribute(com.poms.service.DelegationService.ACTING_FOR);   // ended: back to their own
+            else {
+                for (var p : acting.permissions())
+                    if (current.stream().noneMatch(g -> g.getAuthority().equals(p.authority()))) current.add(new SimpleGrantedAuthority(p.authority()));
+                request.setAttribute(com.poms.service.AuditService.ON_BEHALF_OF, acting.delegatorUsername());
+            }
+        }
         java.util.Set<String> now = new java.util.HashSet<>();
         current.forEach(g -> now.add(g.getAuthority()));
         java.util.Set<String> held = new java.util.HashSet<>();

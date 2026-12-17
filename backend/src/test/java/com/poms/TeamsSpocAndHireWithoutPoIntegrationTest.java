@@ -59,8 +59,8 @@ class TeamsSpocAndHireWithoutPoIntegrationTest {
     @BeforeEach
     void setUp() {
         // manages POs, people and projects, but has none of the three new permissions
-        java.util.Set<Permission> basic = java.util.EnumSet.of(Permission.PROJECTS, Permission.POS, Permission.EMPLOYEES_ADD,
-                Permission.EMPLOYEES_FILL, Permission.EMPLOYEES_EDIT, Permission.SEE_PROJECTS, Permission.SEE_POS, Permission.SEE_EMPLOYEES);
+        java.util.Set<Permission> basic = java.util.EnumSet.of(Permission.PROJECTS, Permission.PO_EDIT, Permission.PO_LINES, Permission.PO_PRICES, Permission.POSITIONS, Permission.POSITION_PO, Permission.SPOC_DIRECTORY, Permission.EMPLOYEES_ADD,
+                Permission.EMPLOYEES_FILL, Permission.EDIT_NAME_ID, Permission.EDIT_CONTACTS, Permission.EDIT_HR, Permission.EDIT_SKILLS, Permission.EDIT_SALARY, Permission.EDIT_BUDGET, Permission.BULK_EDIT, Permission.EMPLOYEE_FILES, Permission.PAST_PO_WORK, Permission.REWARDS_EDIT, Permission.SEE_PROJECTS, Permission.SEE_POS, Permission.SEE_EMPLOYEES);
         ensureUser("qa-teams-basic", basic);
         // the same plus Teams, Project SPOC and Onboard without a PO (not an administrator)
         java.util.Set<Permission> full = java.util.EnumSet.copyOf(basic);

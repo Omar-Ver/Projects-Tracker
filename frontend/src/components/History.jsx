@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useSystem } from '../context'
 import { fmtDateTime } from '../format'
 import { Spinner } from './ui'
+import { OnBehalf } from './Delegation'
 
 export const actionLabel = (a) => a.toLowerCase().replaceAll('_', ' ').replace(/^\w/, (c) => c.toUpperCase())
 
@@ -46,6 +47,7 @@ export default function HistoryTimeline({ type, id, compact = false }) {
           <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
             {r.username === 'system' ? <Cpu className="h-3 w-3" /> : <User className="h-3 w-3" />}
             {r.username} · {fmtDateTime(r.occurredAt)}
+            {r.onBehalfOf && <OnBehalf username={r.onBehalfOf} className="ml-1" />}
           </p>
         </li>
       ))}

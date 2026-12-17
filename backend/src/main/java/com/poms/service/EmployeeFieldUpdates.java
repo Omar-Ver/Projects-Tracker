@@ -31,7 +31,7 @@ import java.util.*;
 @Component
 public class EmployeeFieldUpdates implements PostUpdateEventListener {
 
-    public record FieldUpdate(String field, Instant at, String by) {}
+    public record FieldUpdate(String field, Instant at, String by, /* under a delegation: whose behalf */ String onBehalfOf) {}
 
     /** Technical columns, or copies of other fields: never shown as "updated". */
     private static final Set<String> IGNORED = Set.of("emailNormalized", "phoneNormalized", "systemEmployeeId",
@@ -54,14 +54,14 @@ public class EmployeeFieldUpdates implements PostUpdateEventListener {
         String[] names = event.getPersister().getPropertyNames();
         Object[] before = event.getOldState(), after = event.getState();
         Timestamp at = Timestamp.from(Instant.now());
-        String by = currentUser();
+        String by = currentUser(), onBehalfOf = AuditService.onBehalfOf();
         for (int i = 0; i < names.length; i++) {
             if (IGNORED.contains(names[i]) || same(before[i], after[i])) continue;
             // same transaction and connection as the change itself: rolled back with it
-            int n = jdbc.update("UPDATE employee_field_updates SET updated_at = ?, updated_by = ? WHERE employee_id = ? AND field = ?",
-                    at, by, e.getId(), names[i]);
-            if (n == 0) jdbc.update("INSERT INTO employee_field_updates (employee_id, field, updated_at, updated_by) VALUES (?, ?, ?, ?)",
-                    e.getId(), names[i], at, by);
+            int n = jdbc.update("UPDATE employee_field_updates SET updated_at = ?, updated_by = ?, on_behalf_of = ? WHERE employee_id = ? AND field = ?",
+                    at, by, onBehalfOf, e.getId(), names[i]);
+            if (n == 0) jdbc.update("INSERT INTO employee_field_updates (employee_id, field, updated_at, updated_by, on_behalf_of) VALUES (?, ?, ?, ?, ?)",
+                    e.getId(), names[i], at, by, onBehalfOf);
         }
     }
 
@@ -71,8 +71,8 @@ public class EmployeeFieldUpdates implements PostUpdateEventListener {
     /** The fields of one employee that have been changed, newest first; only those this user may see. */
     public List<FieldUpdate> forEmployee(Long employeeId) {
         boolean contacts = Access.seesContacts(), salary = Access.seesSalary(), budget = Access.seesBudget();
-        return jdbc.query("SELECT field, updated_at, updated_by FROM employee_field_updates WHERE employee_id = ? ORDER BY updated_at DESC",
-                        (rs, i) -> new FieldUpdate(rs.getString(1), rs.getTimestamp(2).toInstant(), rs.getString(3)), employeeId)
+        return jdbc.query("SELECT field, updated_at, updated_by, on_behalf_of FROM employee_field_updates WHERE employee_id = ? ORDER BY updated_at DESC",
+                        (rs, i) -> new FieldUpdate(rs.getString(1), rs.getTimestamp(2).toInstant(), rs.getString(3), rs.getString(4)), employeeId)
                 .stream()
                 .filter(u -> contacts || !(u.field().equals("email") || u.field().equals("phone")))
                 .filter(u -> salary || !u.field().equals("monthlySalary"))

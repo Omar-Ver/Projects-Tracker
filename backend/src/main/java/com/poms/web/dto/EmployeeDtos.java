@@ -39,7 +39,7 @@ public final class EmployeeDtos {
             /* when the person being replaced has no last working day yet */
             LocalDate replacedLastWorkingDay,
             Boolean additionalHeadcount,
-            /* optional special unit price for this person (default: the vacancy's or the PO line's); needs "POs & Vacancies" */
+            /* optional special unit price for this person (default: the vacancy's or the PO line's); needs "Unit prices & billing dates" */
             @PositiveOrZero BigDecimal unitPrice,
             /* the position is filled but the hiring date isn't known yet (hireDate empty): set later, with reminders */
             Boolean hireDatePending) {}

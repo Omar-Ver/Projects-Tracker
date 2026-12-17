@@ -71,7 +71,7 @@ export default function Spocs() {
     <div>
       <PageHeader title="Client SPOC"
         subtitle="The client contact (single point of contact) responsible for each PO. Click a SPOC to open their profile and POs."
-        actions={can.pos && <>
+        actions={can.po.spoc && <>
           <button className="btn-secondary" onClick={() => setNewProfile({ name: '', email: '' })}><UserPlus className="h-4 w-4" />New SPOC profile</button>
           <button className="btn-primary" onClick={() => setAssign({ name: '', email: '', poIds: [] })}><UserCog className="h-4 w-4" />Assign SPOC</button>
         </>} />
@@ -109,7 +109,7 @@ export default function Spocs() {
                       return n > 0 && <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{n} ending soon</span> })()}</p>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  {g.key !== NONE && (g.profile || !can.pos
+                  {g.key !== NONE && (g.profile || !can.po.spoc
                     ? <Link to={spocPath(g.name)} className="btn-secondary px-2.5 py-1.5 text-xs"><IdCard className="h-3.5 w-3.5" />Profile</Link>
                     : <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setNewProfile({ name: g.name, email: g.email || '' })}
                         title="Add phone, job title and notes for this SPOC"><UserPlus className="h-3.5 w-3.5" />Create profile</button>)}
@@ -118,7 +118,7 @@ export default function Spocs() {
                       Open POs<ArrowRight className="h-3.5 w-3.5" />
                     </Link>
                   )}
-                  {can.pos && (
+                  {can.po.spoc && (
                     <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setAssign(g.key === NONE
                       ? { name: '', email: '', poIds: g.pos.map((p) => p.id) }
                       : { name: g.name, email: g.email || '', poIds: g.pos.map((p) => p.id), rename: g.name })}>

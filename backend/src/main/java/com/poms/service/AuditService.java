@@ -26,7 +26,9 @@ public class AuditService {
     /** Event linked to a record, e.g. ("PO_UPDATED", "PurchaseOrder", 7, "PO-2026-001", "period ..."). */
     @Transactional
     public void record(String action, String entityType, Long entityId, String entityRef, String details) {
-        repo.save(new AuditEntry(currentUser(), action, entityType, entityId, entityRef, details));
+        AuditEntry e = new AuditEntry(currentUser(), action, entityType, entityId, entityRef, details);
+        e.setOnBehalfOf(onBehalfOf());
+        repo.save(e);
     }
 
     /** Event not tied to a single record (settings, sign-in failures...). */
@@ -56,7 +58,17 @@ public class AuditService {
 
     private static AuditDto dto(AuditEntry a) {
         return new AuditDto(a.getId(), a.getOccurredAt(), a.getUsername(), a.getAction(), a.getEntityType(),
-                a.getEntityId(), a.getEntityRef(), a.getDetails());
+                a.getEntityId(), a.getEntityRef(), a.getDetails(), a.getOnBehalfOf());
+    }
+
+    /** Request attribute set while a delegate acts for someone: that user's username. */
+    public static final String ON_BEHALF_OF = "poms.onBehalfOf";
+
+    /** Whom the current request acts for (a delegation), or null. */
+    public static String onBehalfOf() {
+        var attrs = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        Object v = attrs == null ? null : attrs.getAttribute(ON_BEHALF_OF, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+        return v instanceof String s ? s : null;
     }
 
     public static String currentUser() {

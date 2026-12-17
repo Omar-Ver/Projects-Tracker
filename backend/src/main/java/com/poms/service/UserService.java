@@ -79,7 +79,13 @@ public class UserService implements UserDetailsService {
         if (u == null || !u.isEnabled()) return new MeResponse(false, null, List.of(), null);
         UserDto dto = dto(u);
         Long avatarId = images.idsOf(u.getId(), com.poms.domain.ProfileImage.Kind.AVATAR).stream().findFirst().orElse(null);
-        return new MeResponse(true, dto, dto.permissions(), avatarId);
+        // own permissions, plus those lent while acting for someone (the security filter added them to this request)
+        java.util.Set<String> perms = new java.util.TreeSet<>(dto.permissions());
+        auth.getAuthorities().forEach(g -> {
+            String a = g.getAuthority();
+            if (a.startsWith("PERM_")) try { perms.add(Permission.valueOf(a.substring(5)).name()); } catch (IllegalArgumentException ignored) { /* not a permission */ }
+        });
+        return new MeResponse(true, dto, new ArrayList<>(perms), avatarId);
     }
 
     @Transactional
@@ -116,9 +122,15 @@ public class UserService implements UserDetailsService {
         return new Catalog(
                 Arrays.stream(UserRole.values()).map(r -> new RoleInfo(r.name(), r.label(),
                         r.defaults().stream().map(Enum::name).toList())).toList(),
-                Arrays.stream(Permission.values()).map(p -> new PermissionInfo(p.name(), p.label(), p.description(), p.kind().name(),
-                        p.visibleWith().stream().map(Enum::name).sorted().toList())).toList(),
+                Arrays.stream(Permission.values()).map(UserService::info).toList(),
                 listRoles());
+    }
+
+    /** A permission as the screens show it: label, description, kind and area. */
+    public static PermissionInfo info(Permission p) {
+        return new PermissionInfo(p.name(), p.label(), p.description(), p.kind().name(),
+                p.visibleWith().stream().map(Enum::name).sorted().toList(), p.area() == null ? null : p.area().label(),
+                p.needs().stream().map(Enum::name).sorted().toList());
     }
 
     @Transactional(readOnly = true)

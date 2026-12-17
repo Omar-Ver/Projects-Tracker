@@ -13,6 +13,7 @@ import ImageCropper, { openPicture } from '../components/ImageCropper'
 import StickerMaker from '../components/StickerMaker'
 import { Tilt } from '../components/Festive'
 import { FESTIVES, FESTIVE_LIST } from '../components/festives'
+import { DelegationPanel } from '../components/Delegation'
 
 const TILTS = [-6, 4, -3, 6, -4]
 
@@ -206,6 +207,9 @@ export default function Profile() {
             </div>
           </section>
         </Tilt>
+
+        {/* ---------------- delegation: lending some permissions to someone else for a period */}
+        <DelegationPanel surface={surface} festive={festive} muted={muted} />
 
         {/* ---------------- sticker banner */}
         <section className={`${surface} p-4 sm:p-5`}>

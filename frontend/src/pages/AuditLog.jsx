@@ -6,6 +6,7 @@ import { useSystem } from '../context'
 import { fmtDateTime } from '../format'
 import { Empty, PageHeader, Spinner } from '../components/ui'
 import { actionLabel } from '../components/History'
+import { OnBehalf } from '../components/Delegation'
 
 const ENTITY_LABEL = { Project: 'Project', PurchaseOrder: 'Purchase order', Employee: 'Employee', Invoice: 'Invoice', User: 'User', Settings: 'Settings' }
 
@@ -40,17 +41,18 @@ export default function AuditLog() {
 
   useEffect(() => { api.get('/api/audit?limit=5000').then(setRows).catch(() => setRows([])) }, [version])
 
-  const users = useMemo(() => [...new Set((rows || []).map((r) => r.username))].sort(), [rows])
+  const users = useMemo(() => [...new Set((rows || []).flatMap((r) => [r.username, r.onBehalfOf]).filter(Boolean))].sort(), [rows])
   const entities = useMemo(() => [...new Set((rows || []).map((r) => r.entityType).filter(Boolean))].sort(), [rows])
 
   const filtered = useMemo(() => (rows || []).filter((r) => {
-    if (user && r.username !== user) return false
+    // a user: what they did, and what others did on their behalf under a delegation
+    if (user && r.username !== user && r.onBehalfOf !== user) return false
     if (entity && r.entityType !== entity) return false
     if (category && !new RegExp(category).test(r.action)) return false
     const day = r.occurredAt.slice(0, 10)
     if (from && day < from) return false
     if (to && day > to) return false
-    return !q || [r.username, r.action, actionLabel(r.action), r.entityType, r.entityRef, r.details]
+    return !q || [r.username, r.onBehalfOf, r.action, actionLabel(r.action), r.entityType, r.entityRef, r.details]
       .some((v) => v && v.toLowerCase().includes(q.toLowerCase()))
   }), [rows, q, user, entity, category, from, to])
 
@@ -63,8 +65,8 @@ export default function AuditLog() {
       if (/^[=+\-@]/.test(s)) s = `'${s}` // spreadsheet formula guard
       return `"${s.replaceAll('"', '""')}"`
     }
-    const lines = [['When', 'User', 'Action', 'Record type', 'Record', 'Details']]
-      .concat(filtered.map((r) => [r.occurredAt, r.username, actionLabel(r.action), r.entityType, r.entityRef, r.details]))
+    const lines = [['When', 'User', 'On behalf of', 'Action', 'Record type', 'Record', 'Details']]
+      .concat(filtered.map((r) => [r.occurredAt, r.username, r.onBehalfOf, actionLabel(r.action), r.entityType, r.entityRef, r.details]))
       .map((l) => l.map(esc).join(','))
     const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
@@ -133,7 +135,7 @@ export default function AuditLog() {
                 return (
                   <tr key={r.id} className="align-top">
                     <td className="td text-xs text-slate-500">{fmtDateTime(r.occurredAt)}</td>
-                    <td className="td font-mono text-xs">{r.username}</td>
+                    <td className="td font-mono text-xs">{r.username}{r.onBehalfOf && <OnBehalf username={r.onBehalfOf} className="mt-1 flex w-fit font-sans" />}</td>
                     <td className="td">
                       <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${r.action.includes('DELETED') || r.action.includes('FAILED')
                         ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'

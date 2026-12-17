@@ -106,13 +106,13 @@ export default function SpocProfile() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can.pos && (profile
+          {can.po.spoc && (profile
             ? <button className="btn-secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" />Edit profile</button>
             : <button className="btn-primary" onClick={() => setEditing(true)}><UserPlus className="h-4 w-4" />Create profile</button>)}
           {mine.length > 0 && can.see.pos && (
             <Link to={`/purchase-orders?spoc=${encodeURIComponent(displayName)}`} className="btn-secondary">Open POs<ArrowRight className="h-4 w-4" /></Link>
           )}
-          {profile && can.del.pos && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" />Delete profile</button>}
+          {profile && can.del.spocs && <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4" />Delete profile</button>}
         </div>
       </div>
 
@@ -131,7 +131,7 @@ export default function SpocProfile() {
             </div>
             {!profile && (
               <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500 dark:bg-slate-800/50">
-                Only the name{email ? ' and email' : ''} from the POs is known. {can.pos ? 'Create a profile to add a phone number, job title and notes.' : ''}
+                Only the name{email ? ' and email' : ''} from the POs is known. {can.po.spoc ? 'Create a profile to add a phone number, job title and notes.' : ''}
               </p>
             )}
             {profile && <p className="text-xs text-slate-400">Profile updated {fmtDate(profile.updatedAt?.slice(0, 10))}</p>}

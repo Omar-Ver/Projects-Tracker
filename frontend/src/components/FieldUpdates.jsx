@@ -19,7 +19,7 @@ export const byField = (list) => Object.fromEntries((list || []).map((u) => [u.f
 export function UpdatedTag({ u, className = '' }) {
   if (!u) return null
   return (
-    <span title={`Last updated ${fmtDateTime(u.at)} by ${u.by}`}
+    <span title={`Last updated ${fmtDateTime(u.at)} by ${u.by}${u.onBehalfOf ? ` on behalf of ${u.onBehalfOf}` : ''}`}
       className={`inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-teal-700 ring-1 ring-inset ring-teal-600/20 dark:bg-teal-400/10 dark:text-teal-300 dark:ring-teal-400/25 ${className}`}>
       <History className="h-3 w-3" />Updated {fmtDate(u.at.slice(0, 10))}
     </span>
@@ -46,6 +46,7 @@ export function ProfileUpdates({ list }) {
             <span className="text-right text-xs text-slate-500 dark:text-slate-400" title={fmtDateTime(u.at)}>
               <span className="font-semibold text-teal-700 dark:text-teal-300">{fmtDate(u.at.slice(0, 10))}</span>
               <span className="block">by {u.by}</span>
+              {u.onBehalfOf && <span className="block text-violet-700 dark:text-violet-300">on behalf of {u.onBehalfOf}</span>}
             </span>
           </li>
         ))}

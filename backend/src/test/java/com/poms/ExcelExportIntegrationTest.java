@@ -65,7 +65,7 @@ class ExcelExportIntegrationTest {
     @Test
     void onlyUsersGivenExcelExportsCanDownloadAndTheFileFollowsTheChoices() throws Exception {
         // without the permission: refused, the old selected-people export too
-        MockMvc plain = as("qa-no-export", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_EDIT));
+        MockMvc plain = as("qa-no-export", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EDIT_NAME_ID, Permission.EDIT_CONTACTS, Permission.EDIT_HR, Permission.EDIT_SKILLS, Permission.EDIT_SALARY, Permission.EDIT_BUDGET, Permission.BULK_EDIT, Permission.EMPLOYEE_FILES, Permission.PAST_PO_WORK, Permission.REWARDS_EDIT));
         export(plain, Map.of("source", "EMPLOYEES"), 403);
         plain.perform(get("/api/employees/export").param("ids", "1")).andExpect(status().isForbidden());
 

@@ -117,6 +117,14 @@ public class EmployeeService {
         Employee e = find(id);
         if (e.getStatus() == EmployeeStatus.RESIGNED && !com.poms.security.Access.can(Permission.ADMIN))
             throw ApiException.rule("Resigned: only an administrator can change this profile.");
+        // bulk edit changes HR details (and the team): each still needs its own permission
+        Map<String, String> refused = new LinkedHashMap<>();
+        if (req.team() != null && !Objects.equals(e.getTeam(), blankToNull(req.team()))) need(refused, Permission.TEAMS, "team", "the team", true);
+        need(refused, Permission.EDIT_HR, "recruiter", "the recruiter", req.recruiter() != null && !sameText(e.getRecruiter(), req.recruiter()));
+        need(refused, Permission.EDIT_HR, "noticePeriod", "the notice period", req.noticePeriod() != null && !sameText(e.getNoticePeriod(), req.noticePeriod()));
+        need(refused, Permission.EDIT_HR, "contractEndDate", "the contract end date", req.contractEndDate() != null && !req.contractEndDate().equals(e.getContractEndDate()));
+        if (!refused.isEmpty())
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not change some of these fields.", refused);
         List<String> changes = new ArrayList<>();
         if (req.team() != null && com.poms.security.Access.can(Permission.TEAMS) && !Objects.equals(e.getTeam(), blankToNull(req.team()))) { e.setTeam(blankToNull(req.team())); changes.add("team → " + (e.getTeam() == null ? "none" : e.getTeam())); }
         if (req.recruiter() != null && !Objects.equals(e.getRecruiter(), blankToNull(req.recruiter()))) { e.setRecruiter(blankToNull(req.recruiter())); changes.add("recruiter → " + (e.getRecruiter() == null ? "none" : e.getRecruiter())); }
@@ -289,8 +297,8 @@ public class EmployeeService {
         }
         // a special unit price for this person instead of the line's (or the vacancy's)
         if (req.unitPrice() != null && req.unitPrice().compareTo(rate) != 0) {
-            if (!com.poms.security.Access.can(Permission.POS))
-                throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Setting a special unit price needs the \"POs & Vacancies\" permission.", null);
+            if (!com.poms.security.Access.can(Permission.PO_PRICES))
+                throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Setting a special unit price needs the \"Unit prices & billing dates\" permission.", null);
             rate = req.unitPrice();
         }
         PurchaseOrder po = lineItem.getPurchaseOrder();
@@ -643,6 +651,9 @@ public class EmployeeService {
         String phone = seesContacts ? req.phone() : e.getPhone();
         java.math.BigDecimal salary = seesSalary ? req.monthlySalary() : e.getMonthlySalary();
         java.math.BigDecimal budget = e.getPositionBudget();
+
+        // each group of fields needs its own permission: only what actually changes is checked
+        checkFieldPermissions(e, req, newCode, settingHire != null ? settingHire : hire, email, phone, salary, seesBudget);
 
         UniquenessResult u = checkUnique(codeChanged ? newCode : null, email, phone, id);
         if (!u.available()) throw ApiException.conflict("Duplicate employee data detected.", u.conflicts());
@@ -1704,9 +1715,9 @@ public class EmployeeService {
                 throw ApiException.rule("Not open.", Map.of("vacancyId", "Vacancy #" + v.getId() + " is " + v.getStatus().name().toLowerCase() + "."));
             replacing = v.getVacatedBy() != null ? who(v.getVacatedBy()) : null;
         } else {
-            if (!com.poms.security.Access.can(Permission.POS))
+            if (!com.poms.security.Access.can(Permission.POSITIONS))
                 throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not open positions.",
-                        Map.of("role", "Opening a new position needs the \"POs & Vacancies\" permission."));
+                        Map.of("role", "Opening a new position needs the \"Open & manage positions\" permission."));
             if (req.projectId() == null) throw ApiException.rule("Choose the project.", Map.of("projectId", "Choose the project"));
             if (Normalizer.isBlank(req.role())) throw ApiException.rule("Job title is required.", Map.of("role", "Job title is required"));
             if (place && req.lineItemId() == null)
@@ -1787,6 +1798,55 @@ public class EmployeeService {
         e.setMonthlySalary(salary);
         e.setSkills(skills);
         e.setExperienceYears(exp);
+    }
+
+    /**
+     * The profile's fields come in groups, each with its own permission (HR details, contact details, salary...). The
+     * Edit window sends every field back, so a field is refused only when its value actually changes.
+     */
+    private static void checkFieldPermissions(Employee e, UpdateEmployeeRequest req, String newCode, LocalDate hire,
+                                              String email, String phone, java.math.BigDecimal salary, boolean seesBudget) {
+        Map<String, String> refused = new LinkedHashMap<>();
+        Extra x = req.extra();
+        need(refused, Permission.EDIT_NAME_ID, "fullName", "the name", !sameText(e.getFullName(), req.fullName()));
+        need(refused, Permission.EDIT_NAME_ID, "employeeId", "the Employee ID", !newCode.equals(e.getEmployeeId()));
+        need(refused, Permission.EDIT_CONTACTS, "email", "the email address", !sameText(lower(e.getEmail()), lower(email)));
+        need(refused, Permission.EDIT_CONTACTS, "phone", "the phone number", !sameText(e.getPhone(), phone));
+        need(refused, Permission.EDIT_HR, "role", "the job title", !sameText(e.getRole(), req.role()));
+        need(refused, Permission.EDIT_HR, "hireDate", "the hire date", !Objects.equals(e.getHireDate(), hire) || (e.isHireDatePending() && req.hireDate() != null));
+        need(refused, Permission.EDIT_SKILLS, "skills", "the skills", !sameText(e.getSkills(), req.skills()));
+        need(refused, Permission.EDIT_SKILLS, "experienceYears", "the years of experience", !Objects.equals(e.getExperienceYears(), req.experienceYears()));
+        need(refused, Permission.EDIT_SALARY, "monthlySalary", "the salary", !sameAmount(e.getMonthlySalary(), salary));
+        if (x != null) {
+            need(refused, Permission.EDIT_NAME_ID, "shortName", "the short name", !sameText(e.getShortName(), x.shortName()));
+            need(refused, Permission.EDIT_HR, "seniority", "the seniority", !sameText(e.getSeniority(), x.seniority()));
+            need(refused, Permission.EDIT_HR, "recruiter", "the recruiter", !sameText(e.getRecruiter(), x.recruiter()));
+            need(refused, Permission.EDIT_HR, "noticePeriod", "the notice period", !sameText(e.getNoticePeriod(), x.noticePeriod()));
+            need(refused, Permission.EDIT_HR, "contractEndDate", "the contract end date", !Objects.equals(e.getContractEndDate(), x.contractEndDate()));
+            need(refused, Permission.EDIT_SKILLS, "notes", "the notes", !sameText(e.getNotes(), x.notes()));
+            if (seesBudget) need(refused, Permission.EDIT_BUDGET, "positionBudget", "the position budget", !sameAmount(e.getPositionBudget(), x.positionBudget()));
+            need(refused, Permission.EMPLOYEES_RESIGN, "resignedOn", "the resignation date", !Objects.equals(e.getResignedOn(), x.resignedOn()));
+            need(refused, Permission.EMPLOYEES_RESIGN, "resignationReason", "the resignation reason", !sameText(e.getResignationReason(), x.resignationReason()));
+        }
+        if (!refused.isEmpty())
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not change some of these fields.", refused);
+    }
+
+    private static void need(Map<String, String> refused, Permission p, String field, String what, boolean changed) {
+        if (changed && !com.poms.security.Access.can(p))
+            refused.put(field, "Changing " + what + " needs the \"" + p.label() + "\" permission.");
+    }
+
+    private static boolean sameText(String a, String b) {
+        String x = Normalizer.isBlank(a) ? null : a.trim().replaceAll("\\s+", " ");
+        String y = Normalizer.isBlank(b) ? null : b.trim().replaceAll("\\s+", " ");
+        return Objects.equals(x, y);
+    }
+
+    private static String lower(String s) { return s == null ? null : s.toLowerCase(java.util.Locale.ROOT); }
+
+    private static boolean sameAmount(java.math.BigDecimal a, java.math.BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
     }
 
     private static void applyExtra(Employee e, Extra x) {

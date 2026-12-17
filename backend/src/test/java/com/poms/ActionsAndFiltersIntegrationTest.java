@@ -49,7 +49,7 @@ class ActionsAndFiltersIntegrationTest {
         }
         admin = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
                 .defaultRequest(get("/").with(csrf()).with(user("qa-actions").authorities(
-                        new SimpleGrantedAuthority("PERM_POS"), new SimpleGrantedAuthority("PERM_EMPLOYEES")))).build();
+                        new SimpleGrantedAuthority("PERM_PO_EDIT"), new SimpleGrantedAuthority("PERM_PO_LINES"), new SimpleGrantedAuthority("PERM_PO_PRICES"), new SimpleGrantedAuthority("PERM_POSITIONS"), new SimpleGrantedAuthority("PERM_POSITION_PO"), new SimpleGrantedAuthority("PERM_SPOC_DIRECTORY"), new SimpleGrantedAuthority("PERM_EMPLOYEES")))).build();
         viewer = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
                 .defaultRequest(get("/").with(csrf()).with(user("qa-viewer").authorities(new SimpleGrantedAuthority("ROLE_VIEWER")))).build();
     }

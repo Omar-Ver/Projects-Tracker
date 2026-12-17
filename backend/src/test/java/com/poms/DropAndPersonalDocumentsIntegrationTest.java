@@ -45,7 +45,7 @@ class DropAndPersonalDocumentsIntegrationTest {
     @BeforeEach
     void setUp() {
         account("qa-drop-admin", EnumSet.allOf(Permission.class));
-        account("qa-hr", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_EDIT, Permission.EMPLOYEES_RESIGN));
+        account("qa-hr", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EDIT_NAME_ID, Permission.EDIT_CONTACTS, Permission.EDIT_HR, Permission.EDIT_SKILLS, Permission.EDIT_SALARY, Permission.EDIT_BUDGET, Permission.BULK_EDIT, Permission.EMPLOYEE_FILES, Permission.PAST_PO_WORK, Permission.REWARDS_EDIT, Permission.EMPLOYEES_RESIGN));
         account("qa-docs", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.PERSONAL_DOCS));
     }
 

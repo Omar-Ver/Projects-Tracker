@@ -131,10 +131,10 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
       </button>
       {expanded && (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/60 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/20">
-          {can.pos && <>
-            <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" />Edit PO</button>
-            <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setLineModal({})}><Plus className="h-3.5 w-3.5" />Add line</button>
-            {can.see.budget && (
+          {can.po.edit && <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" />Edit PO</button>}
+          {can.po.lines && <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setLineModal({})}><Plus className="h-3.5 w-3.5" />Add line</button>}
+          {can.po.edit && <>
+            {can.see.budget && can.po.lines && (
             <button className={`px-2.5 py-1.5 text-xs ${needBudget.length ? 'btn-secondary text-amber-700 dark:text-amber-300' : 'btn-secondary'}`} onClick={() => setBudgetAll(true)}>
               {needBudget.length ? <AlertTriangle className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}Position budgets{needBudget.length ? ` (${needBudget.length} missing)` : ''}
             </button>
@@ -180,18 +180,18 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         <span className="tabular-nums">{Math.ceil(Number(li.headcount)) - li.availableSlots}/{fmtHc(li.headcount)}</span> slots used
                         {li.availableSlots > 0 && <span className="text-emerald-600 dark:text-emerald-400"> · {li.availableSlots} free</span>}
                       </p>
-                      {can.pos && (() => {
+                      {can.po.lines && (() => {
                         const full = fullPo?.lineItems.find((x) => x.id === li.lineItemId)
                         return (
                           <div className="flex shrink-0 gap-0.5 opacity-60 group-hover:opacity-100">
                             <IconButton icon={Pencil} label="Edit line item" disabled={!full} onClick={() => setLineModal({ line: full })} />
-                            {can.del.pos && <IconButton icon={Trash2} label="Delete line item" danger disabled={!full} onClick={() => setConfirm({ kind: 'line', line: full })} />}
+                            {can.del.lines && <IconButton icon={Trash2} label="Delete line item" danger disabled={!full} onClick={() => setConfirm({ kind: 'line', line: full })} />}
                           </div>
                         )
                       })()}
                     </div>
                     {!can.see.budget ? null : li.positionBudget == null ? (
-                      can.pos ? (
+                      can.po.lines ? (
                         <button type="button" onClick={() => setBudgetLine(li.lineItemId)}
                           className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-500/30 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-300"
                           title="This line requires a position budget. Click to add it.">
@@ -203,7 +203,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                     ) : (
                       <p className="mt-1 text-[11px] text-slate-500">
                         Position budget <span className="font-medium tabular-nums text-slate-700 dark:text-slate-200">{plainAmount(li.positionBudget)}</span>
-                        {can.pos && <button type="button" className="ml-1 text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setBudgetLine(li.lineItemId)}>change</button>}
+                        {can.po.lines && <button type="button" className="ml-1 text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setBudgetLine(li.lineItemId)}>change</button>}
                       </p>
                     )}
                   </td>
@@ -251,7 +251,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         </Link>
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}
-                      {can.pos && !closed && li.availableSlots > 0 && fullPo && (
+                      {can.po.positions && !closed && li.availableSlots > 0 && fullPo && (
                         <button type="button" onClick={() => setPositionLine(li.lineItemId)} title="Open a vacant position on this line's free slot"
                           className="inline-flex items-center gap-0.5 rounded-lg border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 hover:border-sky-400 hover:text-sky-700 dark:border-slate-600 dark:hover:text-sky-300">
                           <Plus className="h-3 w-3" />Position
@@ -266,7 +266,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                     </div>
                     <LineCharges list={charges.filter((c) => c.lineItemId === li.lineItemId)} canDelete={can.lineCharges}
                       onDelete={(c) => setChargeDelete(c)} />
-                    {(li.users?.length > 0 || li.vacancies.length > 0 || can.emp.edit) && (
+                    {(li.users?.length > 0 || li.vacancies.length > 0 || can.pastWork) && (
                       <button className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400"
                         onClick={() => toggleLine(li.lineItemId)} aria-expanded={openLines.has(li.lineItemId)}>
                         {openLines.has(li.lineItemId) ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
@@ -278,7 +278,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                 {openLines.has(li.lineItemId) && (
                   <tr className="block bg-slate-50/70 md:table-row dark:bg-slate-800/30">
                     <td colSpan={5} className="block px-4 pb-3 pt-1 md:table-cell">
-                      <LineUsers li={li} po={po} canEdit={can.pos} canAddPast={can.emp.edit} canRatePast={can.ratePast} onChanged={onChanged} />
+                      <LineUsers li={li} po={po} canEdit={can.po.prices} canAddPast={can.pastWork} canRatePast={can.ratePast} onChanged={onChanged} />
                     </td>
                   </tr>
                 )}

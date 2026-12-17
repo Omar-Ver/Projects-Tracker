@@ -48,7 +48,9 @@ class EmployeePermissionsIntegrationTest {
         account("qa-perm-admin", EnumSet.allOf(Permission.class));
         account("qa-perm-filler", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_FILL));
         account("qa-perm-adder", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_ADD));
-        account("qa-perm-editor", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_EDIT));
+        // HR: sees everything a person has, changes only HR details, nothing on POs
+        account("qa-perm-hr", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.SEE_POS, Permission.SEE_SALARY, Permission.SEE_CONTACTS, Permission.EDIT_HR));
+        account("qa-perm-editor", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EDIT_NAME_ID, Permission.EDIT_CONTACTS, Permission.EDIT_HR, Permission.EDIT_SKILLS, Permission.EDIT_SALARY, Permission.EDIT_BUDGET, Permission.BULK_EDIT, Permission.EMPLOYEE_FILES, Permission.PAST_PO_WORK, Permission.REWARDS_EDIT));
     }
 
     private void account(String name, Set<Permission> perms) {
@@ -151,6 +153,54 @@ class EmployeePermissionsIntegrationTest {
         // the catalog offers the five separately
         List<String> keys = new ArrayList<>();
         call(admin, get("/api/users/catalog"), null, 200).get("permissions").forEach(p -> keys.add(p.get("key").asText()));
-        assertThat(keys).contains("EMPLOYEES_ADD", "EMPLOYEES_FILL", "EMPLOYEES_EDIT", "EMPLOYEES_RESIGN", "EMPLOYEES_MOVE").doesNotContain("EMPLOYEES");
+        assertThat(keys).contains("EMPLOYEES_ADD", "EMPLOYEES_FILL", "EDIT_NAME_ID", "EDIT_CONTACTS", "EDIT_HR", "EDIT_SKILLS", "EDIT_SALARY", "EDIT_BUDGET", "BULK_EDIT", "EMPLOYEE_FILES", "PAST_PO_WORK", "REWARDS_EDIT", "EMPLOYEES_RESIGN", "EMPLOYEES_MOVE").doesNotContain("EMPLOYEES");
+    }
+
+    /** What the Edit window sends back: every field as stored, with the changes on top. */
+    private Map<String, Object> echo(JsonNode d, Map<String, Object> changes) {
+        Map<String, Object> extra = new HashMap<>();
+        for (String k : List.of("shortName", "team", "recruiter", "noticePeriod", "positionBudget", "resignationReason", "resignedOn", "notes", "contractEndDate", "seniority"))
+            extra.put(k, d.get(k).isNull() ? null : d.get(k).isNumber() ? d.get(k).decimalValue() : d.get(k).asText());
+        Map<String, Object> b = new HashMap<>();
+        for (String k : List.of("employeeId", "fullName", "email", "phone", "role", "hireDate", "monthlySalary", "skills", "experienceYears"))
+            b.put(k, d.get(k).isNull() ? null : d.get(k).isNumber() ? d.get(k).numberValue() : d.get(k).asText());
+        b.put("extra", extra);
+        changes.forEach((k, v) -> { if (extra.containsKey(k)) extra.put(k, v); else b.put(k, v); });
+        return b;
+    }
+
+    @Test
+    void hrDetailsCanBeEditedWithoutAnythingElse() throws Exception {
+        MockMvc admin = as("qa-perm-admin"), hr = as("qa-perm-hr");
+        LocalDate t = clock.today();
+        long projectId = call(admin, get("/api/projects"), null, 200).get(0).get("id").asLong();
+        JsonNode po = call(admin, post("/api/purchase-orders"), Map.of("poNumber", "PO-HR-ONLY", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(11).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 3))), 201);
+        long line = po.get("lineItems").get(0).get("id").asLong();
+        Map<String, Object> p = person("Hr Only Person", "lineItemId", line);
+        p.put("monthlySalary", 20000);
+        long pk = call(admin, post("/api/employees"), p, 201).get("id").asLong();
+        JsonNode d = call(hr, get("/api/employees/" + pk), null, 200);
+
+        // HR details save; the rest comes back unchanged and is fine
+        JsonNode saved = call(hr, put("/api/employees/" + pk), echo(d, Map.of("role", "Senior Dev", "seniority", "Senior", "recruiter", "Mona", "noticePeriod", "1 month")), 200);
+        assertThat(saved.get("role").asText()).isEqualTo("Senior Dev");
+        assertThat(saved.get("seniority").asText()).isEqualTo("Senior");
+        d = saved;
+        // the name, the salary and the contact details are refused, each saying which permission it needs
+        JsonNode err = call(hr, put("/api/employees/" + pk), echo(d, Map.of("fullName", "Renamed Person", "monthlySalary", 25000, "email", "changed@example.test")), 403);
+        assertThat(err.get("fieldErrors").get("fullName").asText()).contains("Name & Employee ID");
+        assertThat(err.get("fieldErrors").get("monthlySalary").asText()).contains("Salary");
+        assertThat(err.get("fieldErrors").get("email").asText()).contains("Contact details");
+        assertThat(call(admin, get("/api/employees/" + pk), null, 200).get("fullName").asText()).isEqualTo("Hr Only Person");
+
+        // nothing on POs or positions, no bulk edit, no moving people
+        call(hr, post("/api/purchase-orders"), Map.of("poNumber", "PO-HR-REFUSED", "projectId", projectId, "currency", "EGP",
+                "startDate", t.toString(), "endDate", t.plusMonths(6).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 1000, "headcount", 1))), 403);
+        call(hr, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "lineItemId", line), 403);
+        call(hr, post("/api/employees/bulk/edit"), Map.of("employeeIds", List.of(pk), "recruiter", "Someone"), 403);
+        call(hr, post("/api/employees/" + pk + "/transfer"), Map.of("lineItemId", line, "effectiveDate", t.toString()), 403);
     }
 }

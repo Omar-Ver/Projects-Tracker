@@ -56,7 +56,7 @@ class PeopleSheetIntegrationTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity())
                 .defaultRequest(get("/").with(csrf()).with(user("qa-people-sheet").authorities(
                         new SimpleGrantedAuthority("PERM_ADMIN"), new SimpleGrantedAuthority("PERM_EMPLOYEES"),
-                        new SimpleGrantedAuthority("PERM_EMPLOYEES_EDIT"), new SimpleGrantedAuthority("PERM_POS"),
+                        new SimpleGrantedAuthority("PERM_EDIT_NAME_ID"), new SimpleGrantedAuthority("PERM_EDIT_CONTACTS"), new SimpleGrantedAuthority("PERM_EDIT_HR"), new SimpleGrantedAuthority("PERM_EDIT_SKILLS"), new SimpleGrantedAuthority("PERM_EDIT_SALARY"), new SimpleGrantedAuthority("PERM_EDIT_BUDGET"), new SimpleGrantedAuthority("PERM_BULK_EDIT"), new SimpleGrantedAuthority("PERM_EMPLOYEE_FILES"), new SimpleGrantedAuthority("PERM_PAST_PO_WORK"), new SimpleGrantedAuthority("PERM_REWARDS_EDIT"), new SimpleGrantedAuthority("PERM_PO_EDIT"), new SimpleGrantedAuthority("PERM_PO_LINES"), new SimpleGrantedAuthority("PERM_PO_PRICES"), new SimpleGrantedAuthority("PERM_POSITIONS"), new SimpleGrantedAuthority("PERM_POSITION_PO"), new SimpleGrantedAuthority("PERM_SPOC_DIRECTORY"),
                         new SimpleGrantedAuthority("PERM_TEAMS"))))
                 .build();
     }

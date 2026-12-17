@@ -87,7 +87,7 @@ export default function Projects() {
       <PageHeader title="Projects" subtitle="Client projects and the purchase orders that fund them"
         actions={<>
           {can.del.projects && <button className="btn-secondary" onClick={() => setMerging(true)} title="Merge two projects into one"><GitMerge className="h-4 w-4" />Merge projects</button>}
-          {can.pos && <button className="btn-secondary" onClick={() => setNewPosition('')}><Briefcase className="h-4 w-4" />Open position</button>}
+          {can.po.positions && <button className="btn-secondary" onClick={() => setNewPosition('')}><Briefcase className="h-4 w-4" />Open position</button>}
           {can.projects && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New project</button>}
         </>} />
 
@@ -153,7 +153,7 @@ export default function Projects() {
               { key: 'positions', label: `Positions (${projectPositions(viewing, peopleOf(viewing), allVac).filter((r) => r.kind !== 'CANCELLED').length})` },
               { key: 'teams', label:`Teams (${new Set([...peopleOf(viewing), ...livePositionsOf(viewing)].map((x) => (x.team || '').trim().toLowerCase())).size})` }]} />
         )}
-        {viewing && viewTab === 'positions' && <ProjectPositions rows={projectPositions(viewing, peopleOf(viewing), allVac)} onAssign={setAssigning} canAssign={can.pos} onEdit={can.pos ? setEditingPos : null} />}
+        {viewing && viewTab === 'positions' && <ProjectPositions rows={projectPositions(viewing, peopleOf(viewing), allVac)} onAssign={setAssigning} canAssign={can.po.assign} onEdit={can.po.positions ? setEditingPos : null} />}
         {viewing && viewTab === 'teams' &&<ProjectTeams people={peopleOf(viewing)} positions={livePositionsOf(viewing)} team={team} onTeam={setTeam} teams={teams} />}
         {viewing && viewTab === 'overview' && (
           <div className="mt-4 space-y-7">
@@ -187,7 +187,7 @@ export default function Projects() {
             <section>
               <div className="mb-2 flex items-center gap-2">
                 <h3 className="text-sm font-semibold">Open positions ({positionsOf(viewing.id).length})</h3>
-                {can.pos && <button className="btn-secondary ml-auto px-2.5 py-1.5 text-xs" onClick={() => setNewPosition(viewing.id)}><Plus className="h-3.5 w-3.5" />Open position</button>}
+                {can.po.positions && <button className="btn-secondary ml-auto px-2.5 py-1.5 text-xs" onClick={() => setNewPosition(viewing.id)}><Plus className="h-3.5 w-3.5" />Open position</button>}
               </div>
               <OpenPositionsList rows={positionsOf(viewing.id)} onAssign={setAssigning} compact />
             </section>

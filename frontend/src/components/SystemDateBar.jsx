@@ -31,8 +31,8 @@ export default function SystemDateBar() {
 
   if (!date) return <div className="text-[13px] text-slate-400">Connecting…</div>
 
-  // Only administrators may move the date, and only while the simulator is on (Settings → Access & system).
-  if (!can.admin || !date.simulationAllowed) {
+  // Only administrators or people given "Simulate the system date" may move it, and only while the simulator is on (Settings → Access & system).
+  if (!can.simulate || !date.simulationAllowed) {
     return (
       <div className={group} title="Today's date as used for resignations and invoices">
         <ModeBadge simulated={date.simulated} label={date.simulated ? 'Simulated' : 'Today'} />

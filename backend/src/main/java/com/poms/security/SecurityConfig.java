@@ -1,5 +1,6 @@
 package com.poms.security;
 
+import com.poms.domain.Permission;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.poms.service.SettingsService;
 import com.poms.service.UserService;
@@ -57,9 +58,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, UserService users,
-                                           SecurityContextRepository contextRepository, ObjectMapper json) throws Exception {
-        ActiveUserFilter activeUserFilter = new ActiveUserFilter(users, contextRepository, json);
+    public SecurityFilterChain filterChain(HttpSecurity http, UserService users, SecurityContextRepository contextRepository,
+                                           ObjectMapper json, com.poms.service.DelegationService delegations) throws Exception {
+        ActiveUserFilter activeUserFilter = new ActiveUserFilter(users, contextRepository, json, delegations);
         http
             .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf
@@ -88,6 +89,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/actions/lwd-reminders", "/api/actions/lwd-reminders/**", "/api/actions/hire-date-reminders", "/api/actions/hire-date-reminders/**").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
+                    // moving the system date / running the daily job: administrators, or whoever was given the simulator
+                    .requestMatchers("/api/system/**").hasAnyAuthority("PERM_ADMIN", "PERM_SIMULATE_DATE")
                     .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
                     // Excel exports: only people given "Excel exports"
                     .requestMatchers("/api/employees/export", "/api/exports/**").hasAnyAuthority("PERM_EXPORT_EXCEL", "PERM_ADMIN")
@@ -95,6 +98,8 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/invoices", "/api/invoices/**").hasAnyAuthority("PERM_SEE_INVOICES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/rewards", "/api/employees/*/rewards", "/api/employees/*/rewards/**").hasAnyAuthority("PERM_SEE_REWARDS", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/employees/*/salary-changes").hasAnyAuthority("PERM_SEE_SALARY_INCREASES", "PERM_ADMIN")
+                    // changing a line's position budget: seeing budgets and changing line items
+                    .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/line-items/*/position-budget").access(allOf("SEE_POSITION_BUDGET", "PO_LINES"))
                     .requestMatchers("/api/purchase-orders/*/position-budget-suggestions", "/api/purchase-orders/*/line-items/*/position-budget")
                         .hasAnyAuthority("PERM_SEE_POSITION_BUDGET", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/purchase-orders/*/consumption").hasAnyAuthority("PERM_SEE_POS", "PERM_ADMIN")
@@ -106,14 +111,15 @@ public class SecurityConfig {
                     // charges on a PO line without a candidate: their own permission (adding and removing)
                     .requestMatchers(HttpMethod.POST, "/api/purchase-orders/*/line-items/*/charges").hasAnyAuthority("PERM_LINE_CHARGES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/*/line-charges/*").hasAnyAuthority("PERM_LINE_CHARGES", "PERM_ADMIN")
-                    // a person's rate on a line: current allocations need "POs & Vacancies", past ones their own permission (checked in the service)
-                    .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/assignments/*/rate").hasAnyAuthority("PERM_POS", "PERM_RATE_PAST", "PERM_ADMIN")
+                    // a person's rate on a line: current allocations need "Unit prices & billing dates", past ones their own permission (checked in the service)
+                    .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/assignments/*/rate").hasAnyAuthority("PERM_PO_PRICES", "PERM_RATE_PAST", "PERM_ADMIN")
                     // a PO added by mistake, deleted with everything on it: only with its own permission
                     .requestMatchers("/api/purchase-orders/*/delete-everything").hasAnyAuthority("PERM_PO_DELETE_ALL", "PERM_ADMIN")
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
-                    .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
-                    .requestMatchers(HttpMethod.DELETE, "/api/spocs/**").access(allOf("DELETE", "POS"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/*/line-items/*").access(allOf("DELETE", "PO_LINES"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "PO_EDIT"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/spocs/**").access(allOf("DELETE", "SPOC_DIRECTORY"))
                     // a file on a profile: whoever may attach it may take it off again
                     // personal documents (ID, passport...): only with their own permission, reading included
                     .requestMatchers("/api/employees/*/documents", "/api/employees/*/documents/**").hasAnyAuthority("PERM_PERSONAL_DOCS", "PERM_ADMIN")
@@ -124,12 +130,18 @@ public class SecurityConfig {
                     // withdrawing: whoever sent it or an approver (checked in BlacklistService)
                     .requestMatchers(HttpMethod.DELETE, "/api/rehire-requests/*").authenticated()
                     // the resume a candidate was added from, kept as their caliber CV (Add candidate)
-                    .requestMatchers(HttpMethod.POST, "/api/employees/*/attachments/resume-cv").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEES_EDIT")
-                    .requestMatchers(HttpMethod.DELETE, "/api/employees/*/attachments/*", "/api/employees/*/attachments/*/cv").hasAuthority("PERM_EMPLOYEES_EDIT")
-                    .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES_EDIT"))
+                    .requestMatchers(HttpMethod.POST, "/api/employees/*/attachments/resume-cv").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEE_FILES", "PERM_ADMIN")
+                    // files on a profile: adding, renaming, choosing the CV and removing them
+                    .requestMatchers(HttpMethod.POST, "/api/employees/*/attachments", "/api/employees/*/attachments/**").hasAnyAuthority("PERM_EMPLOYEE_FILES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/attachments/**").hasAnyAuthority("PERM_EMPLOYEE_FILES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/*/attachments/**").hasAnyAuthority("PERM_EMPLOYEE_FILES", "PERM_ADMIN")
+                    // past PO work and rewards: their own permissions (removing one also needs "Delete Records")
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/*/past-assignments/*").access(allOf("DELETE", "PAST_PO_WORK"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/*/rewards/*").access(allOf("DELETE", "REWARDS_EDIT"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EDIT_NAME_ID"))
                     // merging removes one of the two records
-                    .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES_EDIT"))
-                    .requestMatchers(HttpMethod.POST, "/api/purchase-orders/merge").access(allOf("DELETE", "POS"))
+                    .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EDIT_NAME_ID"))
+                    .requestMatchers(HttpMethod.POST, "/api/purchase-orders/merge").access(allOf("DELETE", "PO_EDIT"))
                     .requestMatchers(HttpMethod.POST, "/api/projects/merge").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").access(allOf("DELETE", "INVOICES"))
                     .requestMatchers(HttpMethod.DELETE, "/api/**").denyAll()
@@ -141,10 +153,18 @@ public class SecurityConfig {
                     .requestMatchers("/api/vacancies/*/links").hasAnyAuthority("PERM_VACANCY_LINKS", "PERM_ADMIN")
                     // the team of a position: its own permission
                     .requestMatchers("/api/vacancies/*/team").hasAnyAuthority("PERM_TEAMS", "PERM_ADMIN")
-                    .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**", "/api/spocs", "/api/spocs/**").hasAuthority("PERM_POS")
+                    // POs and positions, by what is being done
+                    .requestMatchers(HttpMethod.PUT, "/api/vacancies/*/po").hasAnyAuthority("PERM_POSITION_PO", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/vacancies").hasAnyAuthority("PERM_POSITIONS", "PERM_ADMIN")
+                    .requestMatchers("/api/vacancies/**").hasAnyAuthority("PERM_POSITIONS", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/vacancies/*/rate", "/api/purchase-orders/*/assignments/*/start-date", "/api/purchase-orders/*/assignments/*/period")
+                        .hasAnyAuthority("PERM_PO_PRICES", "PERM_ADMIN")
+                    .requestMatchers("/api/purchase-orders/*/line-items", "/api/purchase-orders/*/line-items/**").hasAnyAuthority("PERM_PO_LINES", "PERM_ADMIN")
+                    .requestMatchers("/api/purchase-orders/spoc", "/api/spocs", "/api/spocs/**").hasAnyAuthority("PERM_SPOC_DIRECTORY", "PERM_ADMIN")
+                    .requestMatchers("/api/purchase-orders", "/api/purchase-orders/**").hasAnyAuthority("PERM_PO_EDIT", "PERM_ADMIN")
                     // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
                     // the hiring date of a position filled before it was known: whoever fills positions, edits profiles or is reminded about it
-                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/hire-date").hasAnyAuthority("PERM_EMPLOYEES_EDIT", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEES_ADD", "PERM_NOTIFY_HIRE_DATE", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/hire-date").hasAnyAuthority("PERM_EDIT_HR", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEES_ADD", "PERM_NOTIFY_HIRE_DATE", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/*/resign").hasAnyAuthority("PERM_MARK_RESIGNED", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/employees/*/rehire").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_ADMIN")
@@ -155,7 +175,16 @@ public class SecurityConfig {
                     .requestMatchers("/api/employees/*/cost-splits", "/api/employees/*/cost-splits/**").hasAnyAuthority("PERM_COST_SPLIT", "PERM_ADMIN")
                     // recording who replaces whom closes the leaver's vacancy: like filling it
                     .requestMatchers("/api/employees/*/replaces", "/api/employees/*/replacement-position").hasAuthority("PERM_EMPLOYEES_FILL")
-                    .requestMatchers("/api/employees/**").hasAuthority("PERM_EMPLOYEES_EDIT")
+                    // bulk edit, past PO work, rewards, salary changes and the Employee ID: each its own permission
+                    .requestMatchers(HttpMethod.POST, "/api/employees/bulk/edit").hasAnyAuthority("PERM_BULK_EDIT", "PERM_ADMIN")
+                    .requestMatchers("/api/employees/*/past-assignments", "/api/employees/*/past-assignments/**", "/api/employees/*/assignments/*")
+                        .hasAnyAuthority("PERM_PAST_PO_WORK", "PERM_ADMIN")
+                    .requestMatchers("/api/employees/*/rewards", "/api/employees/*/rewards/**").hasAnyAuthority("PERM_REWARDS_EDIT", "PERM_ADMIN")
+                    .requestMatchers("/api/employees/*/salary-changes", "/api/employees/*/salary-changes/**").hasAnyAuthority("PERM_EDIT_SALARY", "PERM_ADMIN")
+                    .requestMatchers("/api/employees/*/confirm-employee-id").hasAnyAuthority("PERM_EDIT_NAME_ID", "PERM_ADMIN")
+                    // the profile itself: any of the field permissions (each changed field is checked in EmployeeService.update)
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*").hasAnyAuthority(Permission.PROFILE_EDITS.stream().map(Permission::authority).toArray(String[]::new))
+                    .requestMatchers("/api/employees/**").hasAnyAuthority("PERM_ADMIN")
                     .requestMatchers("/api/invoices/**").hasAuthority("PERM_INVOICES")
                     .requestMatchers("/api/**").denyAll()
                     .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").authenticated()

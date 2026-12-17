@@ -9,6 +9,7 @@ import SystemDateBar from './components/SystemDateBar'
 import { NotificationBell } from './components/ActionCenter'
 import LwdReminders from './components/LwdReminders'
 import HireDateReminders from './components/HireDateReminders'
+import { ActingBar } from './components/Delegation'
 import BrandMark from './components/BrandMark'
 import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
 import { Spinner } from './components/ui'
@@ -191,8 +192,9 @@ function Shell() {
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
-      {/* Utility strip */}
-      <header className="sticky top-0 z-30 flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-[#080f1d]/85 print:hidden sm:px-6">
+      {/* Utility strip, and under it "Acting for …" while someone uses a delegation (both stay on screen) */}
+      <div className="sticky top-0 z-30 print:hidden">
+      <header className="flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-[#080f1d]/85 print:hidden sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
           <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
           <SystemDateBar />
@@ -212,6 +214,8 @@ function Shell() {
           <UserMenu />
         </div>
       </header>
+      <ActingBar />
+      </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} groups={groups} />
 
       <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-8 lg:px-12 lg:py-8">

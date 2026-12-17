@@ -43,7 +43,7 @@ class AttachmentIntegrationTest {
         }
     }
 
-    static final RequestPostProcessor EDITOR = user("hr-editor").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"), new SimpleGrantedAuthority("PERM_EMPLOYEES_EDIT"));
+    static final RequestPostProcessor EDITOR = user("hr-editor").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"), new SimpleGrantedAuthority("PERM_EDIT_NAME_ID"), new SimpleGrantedAuthority("PERM_EDIT_CONTACTS"), new SimpleGrantedAuthority("PERM_EDIT_HR"), new SimpleGrantedAuthority("PERM_EDIT_SKILLS"), new SimpleGrantedAuthority("PERM_EDIT_SALARY"), new SimpleGrantedAuthority("PERM_EDIT_BUDGET"), new SimpleGrantedAuthority("PERM_BULK_EDIT"), new SimpleGrantedAuthority("PERM_EMPLOYEE_FILES"), new SimpleGrantedAuthority("PERM_PAST_PO_WORK"), new SimpleGrantedAuthority("PERM_REWARDS_EDIT"));
     static final RequestPostProcessor VIEWER = user("viewer").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"));
 
     private MockMvc mvc() { return MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }

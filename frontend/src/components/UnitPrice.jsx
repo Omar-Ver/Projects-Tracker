@@ -26,7 +26,7 @@ export function UnitPriceInfo({ emp, cur, onChanged }) {
   const { can } = useAuth()
   const [open, setOpen] = useState(false)
   const special = isSpecialPrice(cur.monthlyRate, cur.linePrice)
-  const mayChange = cur.active ? can.pos : can.ratePast
+  const mayChange = cur.active ? can.po.prices : can.ratePast
   return (
     <div className="min-w-0">
       <p className="label">Unit price</p>

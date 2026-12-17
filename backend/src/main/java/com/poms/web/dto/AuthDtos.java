@@ -71,7 +71,8 @@ public final class AuthDtos {
 
     /** kind: SECTION (pages they can open), FIELD (sensitive fields they can see) or CHANGE (what they may change). */
     public record PermissionInfo(String key, String label, String description, String kind,
-                                 /* notifications: the sections that let someone get it (any one) */ List<String> visibleWith) {}
+                                 /* notifications: the sections that let someone get it (any one) */ List<String> visibleWith,
+                                 /* change permissions: their area, and the fields they are pointless without */ String area, List<String> needs) {}
     public record RoleInfo(String key, String label, List<String> permissions) {}
     /** roles = legacy presets; appRoles = the roles an administrator manages (assign these to users). */
     public record Catalog(List<RoleInfo> roles, List<PermissionInfo> permissions, List<RoleDto> appRoles) {}

@@ -107,7 +107,7 @@ class CostSplitIntegrationTest {
         send(post(base), Map.of("fromMonth", "2026-05", "toMonth", "2026-06", "shares", List.of(share(lineA, 10000))), 422);
         send(post(base), Map.of("fromMonth", "2026-01", "toMonth", "2026-06", "shares", List.of(share(lineA, 6000), share(lineB, 4000))), 422);
         // without "Split cost across PO lines": forbidden, even with every employee permission
-        send(as("qa-no-split", UserRole.CUSTOM, EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_EDIT, Permission.EMPLOYEES_MOVE)),
+        send(as("qa-no-split", UserRole.CUSTOM, EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EDIT_NAME_ID, Permission.EDIT_CONTACTS, Permission.EDIT_HR, Permission.EDIT_SKILLS, Permission.EDIT_SALARY, Permission.EDIT_BUDGET, Permission.BULK_EDIT, Permission.EMPLOYEE_FILES, Permission.PAST_PO_WORK, Permission.REWARDS_EDIT, Permission.EMPLOYEES_MOVE)),
                 post(base), Map.of("fromMonth", "2026-05", "toMonth", "2026-06", "shares", List.of(share(lineA, 6000), share(lineB, 4000))), 403);
 
         // May and June: 6,000 stays on PO-A, 4,000 goes to PO-B

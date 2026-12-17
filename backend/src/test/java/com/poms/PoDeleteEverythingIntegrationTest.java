@@ -49,7 +49,7 @@ class PoDeleteEverythingIntegrationTest {
             if (!users.existsByUsername(u)) {
                 boolean full = u.equals("qa-purge-admin");
                 AppUser a = new AppUser(u, "QA", encoder.encode("qa-pass-123"), full ? UserRole.ADMIN : UserRole.CUSTOM);
-                if (!full) a.setPermissionSet(java.util.EnumSet.of(com.poms.domain.Permission.POS, com.poms.domain.Permission.DELETE, com.poms.domain.Permission.SEE_POS));
+                if (!full) a.setPermissionSet(java.util.EnumSet.of(com.poms.domain.Permission.PO_EDIT, com.poms.domain.Permission.PO_LINES, com.poms.domain.Permission.PO_PRICES, com.poms.domain.Permission.POSITIONS, com.poms.domain.Permission.POSITION_PO, com.poms.domain.Permission.SPOC_DIRECTORY, com.poms.domain.Permission.DELETE, com.poms.domain.Permission.SEE_POS));
                 a.setMustChangePassword(false);
                 users.save(a);
             }
@@ -58,7 +58,7 @@ class PoDeleteEverythingIntegrationTest {
                 .defaultRequest(get("/").with(csrf()).with(user("qa-purge-admin").authorities(new SimpleGrantedAuthority("PERM_ADMIN")))).build();
         // may delete POs the normal way, but not with everything on them
         deleter = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).defaultRequest(get("/").with(csrf())
-                .with(user("qa-purge-deleter").authorities(new SimpleGrantedAuthority("PERM_POS"), new SimpleGrantedAuthority("PERM_DELETE"),
+                .with(user("qa-purge-deleter").authorities(new SimpleGrantedAuthority("PERM_PO_EDIT"), new SimpleGrantedAuthority("PERM_PO_LINES"), new SimpleGrantedAuthority("PERM_PO_PRICES"), new SimpleGrantedAuthority("PERM_POSITIONS"), new SimpleGrantedAuthority("PERM_POSITION_PO"), new SimpleGrantedAuthority("PERM_SPOC_DIRECTORY"), new SimpleGrantedAuthority("PERM_DELETE"),
                         new SimpleGrantedAuthority("PERM_SEE_POS")))).build();
     }
 

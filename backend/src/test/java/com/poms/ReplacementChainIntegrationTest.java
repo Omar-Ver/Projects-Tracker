@@ -183,7 +183,7 @@ class ReplacementChainIntegrationTest {
         String body = json.writeValueAsString(Map.of("vacatedByEmployeeId", a));
 
         // filling positions and editing POs / vacancies is not enough
-        as("qa-no-links", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_FILL, Permission.POS))
+        as("qa-no-links", EnumSet.of(Permission.SEE_EMPLOYEES, Permission.EMPLOYEES_FILL, Permission.PO_EDIT, Permission.PO_LINES, Permission.PO_PRICES, Permission.POSITIONS, Permission.POSITION_PO, Permission.SPOC_DIRECTORY))
                 .perform(put("/api/vacancies/" + vac + "/links").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
         // with "Vacancy replacing / filled by" it works

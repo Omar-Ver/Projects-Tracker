@@ -46,7 +46,7 @@ export default function Rewards() {
   return (
     <div>
       <PageHeader title="Rewards" subtitle="Every one-time reward granted by the client. Click a row to open the person's profile and history."
-        actions={can.emp.edit && <button className="btn-primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add reward</button>} />
+        actions={can.rewards && <button className="btn-primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add reward</button>} />
       {adding && <RewardModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh() }} />}
       <div className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 lg:flex-row lg:items-center">

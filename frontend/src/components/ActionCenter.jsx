@@ -148,7 +148,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                       </p>
                       <p className="mt-1 text-xs text-slate-500">Joined {fmtDate(n.hireDate)} · {n.role}{n.projectName ? ` · ${n.projectName}` : ''}{n.poNumber ? ` · PO ${n.poNumber}` : ''}</p>
                     </div>
-                    {can.emp.edit && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:shrink-0">
+                    {can.edit.nameId && <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:shrink-0">
                       <Link to={`/employees/${n.employeePk}?setId=1`} onClick={onClose} className="btn-primary flex-1 whitespace-nowrap px-3 py-1.5 text-xs sm:flex-none">Set Employee ID</Link>
                       <button className="btn-secondary flex-1 whitespace-nowrap px-3 py-1.5 text-xs sm:flex-none" disabled={busy} onClick={() => keepId(n)}>Keep this ID</button>
                     </div>}
@@ -174,7 +174,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                         {n.availableFrom ? ` · needed from ${fmtDate(n.availableFrom)}` : ''}{n.notes ? ` · ${n.notes}` : ''}
                       </p>
                     </div>
-                    {can.pos && <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => setAssigning(n)}><Link2 className="h-3.5 w-3.5" />Assign PO</button>}
+                    {can.po.assign && <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => setAssigning(n)}><Link2 className="h-3.5 w-3.5" />Assign PO</button>}
                   </li>
                 ))}
               </ul>
@@ -216,7 +216,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
                           <LogOut className="h-3.5 w-3.5" />Set last working day
                         </button>
                       </>}
-                      {i.kind === 'VACANCY' && can.pos && (
+                      {i.kind === 'VACANCY' && can.po.positions && (
                         <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={busy} onClick={() => cancelVacancy(i)}><Ban className="h-3.5 w-3.5" />Cancel vacancy</button>
                       )}
                       {i.kind === 'EMPLOYEE' && (

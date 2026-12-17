@@ -214,12 +214,12 @@ class SalaryIncreaseIntegrationTest {
         admin.perform(post("/api/employees/" + pk + "/salary-changes").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().is(422));
         if (!users.existsByUsername("qa-salary-editor")) {
             AppUser u = new AppUser("qa-salary-editor", "QA", encoder.encode("qa-pass-123"), UserRole.CUSTOM);
-            u.setPermissionSet(java.util.EnumSet.of(com.poms.domain.Permission.SEE_EMPLOYEES, com.poms.domain.Permission.EMPLOYEES_EDIT));
+            u.setPermissionSet(java.util.EnumSet.of(com.poms.domain.Permission.SEE_EMPLOYEES, com.poms.domain.Permission.EDIT_NAME_ID, com.poms.domain.Permission.EDIT_CONTACTS, com.poms.domain.Permission.EDIT_HR, com.poms.domain.Permission.EDIT_SKILLS, com.poms.domain.Permission.EDIT_SALARY, com.poms.domain.Permission.EDIT_BUDGET, com.poms.domain.Permission.BULK_EDIT, com.poms.domain.Permission.EMPLOYEE_FILES, com.poms.domain.Permission.PAST_PO_WORK, com.poms.domain.Permission.REWARDS_EDIT));
             u.setMustChangePassword(false);
             users.save(u);
         }
         MockMvc editor = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).defaultRequest(get("/").with(csrf())
-                .with(user("qa-salary-editor").authorities(new SimpleGrantedAuthority("PERM_SEE_EMPLOYEES"), new SimpleGrantedAuthority("PERM_EMPLOYEES_EDIT")))).build();
+                .with(user("qa-salary-editor").authorities(new SimpleGrantedAuthority("PERM_SEE_EMPLOYEES"), new SimpleGrantedAuthority("PERM_EDIT_NAME_ID"), new SimpleGrantedAuthority("PERM_EDIT_CONTACTS"), new SimpleGrantedAuthority("PERM_EDIT_HR"), new SimpleGrantedAuthority("PERM_EDIT_SKILLS"), new SimpleGrantedAuthority("PERM_EDIT_SALARY"), new SimpleGrantedAuthority("PERM_EDIT_BUDGET"), new SimpleGrantedAuthority("PERM_BULK_EDIT"), new SimpleGrantedAuthority("PERM_EMPLOYEE_FILES"), new SimpleGrantedAuthority("PERM_PAST_PO_WORK"), new SimpleGrantedAuthority("PERM_REWARDS_EDIT")))).build();
         editor.perform(post("/api/employees/" + pk + "/salary-changes").contentType(MediaType.APPLICATION_JSON).content(body.replace(from.plusDays(9).toString(), from.plusMonths(1).toString()))).andExpect(status().isForbidden());
 
         // the month arrives: exactly the amount entered

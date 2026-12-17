@@ -168,9 +168,9 @@ export default function Dashboard() {
       <PageHeader
         title="PO & Project Dashboard"
         subtitle={data ? `Budget position as of ${fmtDate(data.systemDate)} · utilized = consumed to date, remaining = value − utilized` : 'Loading…'}
-        actions={(can.projects || can.pos) && <>
+        actions={(can.projects || can.po.edit) && <>
           {can.projects && <button className="btn-secondary" onClick={() => setShowProject(true)}><FolderKanban className="h-4 w-4" />New project</button>}
-          {can.pos && <button className="btn-primary" onClick={() => setShowPo(true)}><Plus className="h-4 w-4" />New PO</button>}
+          {can.po.edit && <button className="btn-primary" onClick={() => setShowPo(true)}><Plus className="h-4 w-4" />New PO</button>}
         </>}
       />
 

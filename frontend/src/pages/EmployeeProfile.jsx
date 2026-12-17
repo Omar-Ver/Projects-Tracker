@@ -83,6 +83,8 @@ export default function EmployeeProfile() {
   const replacedBy = chainAt >= 0 ? emp.replacementChain[chainAt + 1] : null
   // a "+" next to an empty field fills just that field (same rights as the Edit button)
   const quick = can.emp.edit && (!resigned || can.admin)
+  // each "+" only where that group of fields may be changed
+  const quickFor = (group) => can.edit[group] && (!resigned || can.admin)
   const quickSaved = (d) => { if (d) setEmp(d); refresh() }
   const missingLwd = emp.status === 'RESIGNING' && !emp.lastWorkingDay   // marked resigned, date still to set
   const canMarkResigned = can.markResigned
@@ -193,7 +195,7 @@ export default function EmployeeProfile() {
 
       {emp.blacklisted && <BlacklistBanner emp={emp} requests={requests} canUnblacklist={can.blacklist} onChanged={refresh} />}
 
-      {emp.hireDatePending && !resigned && <HireDatePendingBanner emp={emp} canSet={can.emp.edit || can.emp.fill || can.emp.add} onSet={refresh} />}
+      {emp.hireDatePending && !resigned && <HireDatePendingBanner emp={emp} canSet={can.edit.hr || can.emp.fill || can.emp.add} onSet={refresh} />}
 
       {emp.systemEmployeeId && !emp.hireDatePending && !resigned && (joinsLater ? (
         <div className="mb-6 flex items-start gap-3 rounded-xl border border-sky-300/60 bg-sky-50 p-4 text-sm text-sky-900 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-200">
@@ -204,7 +206,7 @@ export default function EmployeeProfile() {
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <IdCard className="h-5 w-5 shrink-0" />
           <p className="min-w-0 flex-1">Joined on <b>{fmtDate(emp.hireDate)}</b> with a temporary Employee ID (<span className="font-mono">{emp.employeeId}</span>). Replace it with the HR code they were given.</p>
-          {can.emp.edit && <div className="flex gap-2">
+          {can.edit.nameId && <div className="flex gap-2">
             <button className="btn-primary" onClick={() => { setFocusId(true); setEditOpen(true) }}>Set Employee ID</button>
             <button className="btn-secondary" onClick={keepId} title="This ID is the real one">Keep this ID</button>
           </div>}
@@ -271,7 +273,7 @@ export default function EmployeeProfile() {
             )}
           </section>
 
-          <AttachmentsSection emp={emp} canEdit={can.emp.edit}
+          <AttachmentsSection emp={emp} canEdit={can.files}
             onResumeApply={quick ? async (changes) => { const d = await api.put(`/api/employees/${emp.id}`, updateBody(emp, changes)); setEmp(d); refresh() } : undefined} />
           {/* ID, passport...: only people given "Personal documents" see this card */}
 
@@ -283,7 +285,7 @@ export default function EmployeeProfile() {
           <section className="card overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 p-5 pb-3">
               <h2 className="flex flex-1 items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />PO history log</h2>
-              {can.emp.edit && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setPastOpen(true)} title="Record PO work that wasn't entered at the time"><Plus className="h-3.5 w-3.5" />Add past PO</button>}
+              {can.pastWork && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setPastOpen(true)} title="Record PO work that wasn't entered at the time"><Plus className="h-3.5 w-3.5" />Add past PO</button>}
             </div>
             {emp.poHistory.length ? (
               <div className="overflow-x-auto">
@@ -297,8 +299,8 @@ export default function EmployeeProfile() {
                         <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}<SpecialPriceTag price={a.monthlyRate} linePrice={a.linePrice} currency={a.currency} className="ml-1" /></td>
                         <td className="td">
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason === 'LEFT' ? 'Left' : a.endReason || '—'}</span>
-                          {can.emp.edit && <button className="ml-2 text-xs font-medium text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => setFixing(a)} title="Fix this entry: PO, line, dates or rate">Edit</button>}
-                          {can.del.employees && <button className="ml-2 text-xs text-rose-600 hover:underline" onClick={() => removePast(a)} title="Remove this entry (entered by mistake)">Remove</button>}
+                          {can.pastWork && <button className="ml-2 text-xs font-medium text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => setFixing(a)} title="Fix this entry: PO, line, dates or rate">Edit</button>}
+                          {can.del.pastWork && <button className="ml-2 text-xs text-rose-600 hover:underline" onClick={() => removePast(a)} title="Remove this entry (entered by mistake)">Remove</button>}
                         </td>
                       </tr>
                     ))}
@@ -342,9 +344,9 @@ export default function EmployeeProfile() {
             <h2 className="flex items-center gap-2 font-semibold"><Mail className="h-4 w-4 text-indigo-500" />Contact</h2>
             {can.see.contacts ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
               <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} updated={upd.email}
-                add={!emp.email && quick && <QuickAdd emp={emp} field="email" label="email" type="email" onSaved={quickSaved} />} />
+                add={!emp.email && quickFor('contacts') && <QuickAdd emp={emp} field="email" label="email" type="email" onSaved={quickSaved} />} />
               <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} updated={upd.phone}
-                add={!emp.phone && quick && <QuickAdd emp={emp} field="phone" label="phone" type="tel" onSaved={quickSaved} />} />
+                add={!emp.phone && quickFor('contacts') && <QuickAdd emp={emp} field="phone" label="phone" type="tel" onSaved={quickSaved} />} />
             </div> : <Info icon={Lock} label="Email & phone" value="Hidden by your role" />}
           </section>
 
@@ -353,11 +355,11 @@ export default function EmployeeProfile() {
             <h2 className="flex items-center gap-2 font-semibold"><IdCard className="h-4 w-4 text-indigo-500" />Role & team</h2>
             <div className="grid grid-cols-2 gap-4">
               <div className="col-span-2"><Info label="Title / role" value={emp.role} strong updated={upd.role} /></div>
-              {(emp.seniority || quick) ? <Info label="Seniority" value={<SeniorityBadge value={emp.seniority} size="md" />} updated={upd.seniority}
-                add={quick && <SeniorityPicker emp={emp} onSaved={quickSaved} />} /> : <Info label="Seniority" value="—" />}
+              {(emp.seniority || quickFor('hr')) ? <Info label="Seniority" value={<SeniorityBadge value={emp.seniority} size="md" />} updated={upd.seniority}
+                add={quickFor('hr') && <SeniorityPicker emp={emp} onSaved={quickSaved} />} /> : <Info label="Seniority" value="—" />}
               {(emp.team || (quick && can.teams)) ? <Info icon={Users} label="Team" value={emp.team} updated={upd.team}
                 add={!emp.team && <QuickAdd emp={emp} field="team" label="team" onSaved={quickSaved} />} /> : <Info icon={Users} label="Team" value="—" />}
-              {(emp.experienceYears != null || quick) && <div className="col-span-2"><Info label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears}
+              {(emp.experienceYears != null || quickFor('skills')) && <div className="col-span-2"><Info label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears}
                 add={emp.experienceYears == null && <QuickAdd emp={emp} field="experienceYears" label="years of experience" type="number" placeholder="Years" onSaved={quickSaved} />} /></div>}
             </div>
             {emp.skills && (
@@ -366,19 +368,19 @@ export default function EmployeeProfile() {
                 <div className="flex flex-wrap gap-1.5">{emp.skills.split(',').map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{s.trim()}</span>)}</div>
               </div>
             )}
-            {!emp.skills && quick && <Info label="Skills" add={<QuickAdd emp={emp} field="skills" label="skills" placeholder="Comma-separated, e.g. Java, SQL" onSaved={quickSaved} />} />}
+            {!emp.skills && quickFor('skills') && <Info label="Skills" add={<QuickAdd emp={emp} field="skills" label="skills" placeholder="Comma-separated, e.g. Java, SQL" onSaved={quickSaved} />} />}
           </section>
 
           {/* Every date in order: hired, contract end / resignation, last working day */}
-          <KeyDates emp={emp} upd={upd} today={today} quick={quick} quickSaved={quickSaved} />
+          <KeyDates emp={emp} upd={upd} today={today} quick={quickFor('hr')} quickSaved={quickSaved} />
 
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><StickyNote className="h-4 w-4 text-indigo-500" />Notes<UpdatedTag u={upd.notes} className="ml-auto" /></h2>
             {emp.notes && (
                 <p className="whitespace-pre-line text-sm text-slate-600 dark:text-slate-400">{emp.notes}</p>
             )}
-            {!emp.notes && quick && <QuickAdd emp={emp} field="notes" label="a note" onSaved={quickSaved} />}
-            {!emp.notes && !quick && <p className="text-sm text-slate-500">No notes.</p>}
+            {!emp.notes && quickFor('skills') && <QuickAdd emp={emp} field="notes" label="a note" onSaved={quickSaved} />}
+            {!emp.notes && !quickFor('skills') && <p className="text-sm text-slate-500">No notes.</p>}
           </section>
 
           <section className="card space-y-4 p-5">
@@ -386,12 +388,12 @@ export default function EmployeeProfile() {
             <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
             {/* each sensitive field follows its own permission; margins come from the server */}
             {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} updated={upd.positionBudget}
-              add={emp.positionBudget == null && quick && <QuickAdd emp={emp} field="positionBudget" label="position budget" type="number" placeholder={cur?.currency ? `Amount in ${cur.currency}` : 'Amount'} onSaved={quickSaved} />} />}
+              add={emp.positionBudget == null && quickFor('budget') && <QuickAdd emp={emp} field="positionBudget" label="position budget" type="number" placeholder={cur?.currency ? `Amount in ${cur.currency}` : 'Amount'} onSaved={quickSaved} />} />}
             {can.see.margins && <Info label="Margin (unit price − budget)" value={pctMargin(emp.marginOnBudget)} />}
             {can.see.salary && <Info label="Current salary" value={emp.monthlySalary != null ? money(emp.monthlySalary, cur?.currency) : '—'} updated={upd.monthlySalary}
-              add={emp.monthlySalary == null && quick && <QuickAdd emp={emp} field="monthlySalary" label="current salary" type="number" placeholder={cur?.currency ? `Monthly, in ${cur.currency}` : 'Monthly amount'} onSaved={quickSaved} />} />}
+              add={emp.monthlySalary == null && quickFor('salary') && <QuickAdd emp={emp} field="monthlySalary" label="current salary" type="number" placeholder={cur?.currency ? `Monthly, in ${cur.currency}` : 'Monthly amount'} onSaved={quickSaved} />} />}
             {can.see.margins && <Info label="Margin after net (unit price − salary)" value={pctMargin(emp.marginOnSalary)} />}
-            {can.see.increases && <SalaryChanges emp={emp} currency={cur?.currency} canSchedule={can.emp.edit && can.see.salary && !resigned} />}
+            {can.see.increases && <SalaryChanges emp={emp} currency={cur?.currency} canSchedule={can.edit.salary && can.see.salary && !resigned} />}
             {!(can.see.budget && can.see.salary && can.see.margins && can.see.increases) && (
               <Info icon={Lock} label="Hidden by your role" value={[!can.see.salary && 'salary', !can.see.budget && 'position budget', !can.see.margins && 'margins', !can.see.increases && 'salary increases'].filter(Boolean).join(', ')} />
             )}
@@ -735,36 +737,39 @@ function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   return (
     <Modal open={open} onClose={onClose} title={`Edit ${emp.employeeId}`} width="max-w-3xl"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save}>Save changes</button></>}>
+      {Object.values(can.edit).some((v) => !v) && (
+        <p className="mb-3 text-xs text-slate-500">Greyed-out fields need another permission (Administration → the user's role).</p>
+      )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} autoFocus={focusId} onFocus={(e) => focusId && e.target.select()} /></Field>
-        <Field label="Full name" required error={errors.fullName} className="sm:col-span-2"><input className="input" value={f.fullName} onChange={set('fullName')} /></Field>
-        <Field label="Short name"><input className="input" value={f.shortName} onChange={set('shortName')} /></Field>
+        <fieldset disabled={!can.edit.nameId} className="contents"><Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} autoFocus={focusId} onFocus={(e) => focusId && e.target.select()} /></Field></fieldset>
+        <fieldset disabled={!can.edit.nameId} className="contents"><Field label="Full name" required error={errors.fullName} className="sm:col-span-2"><input className="input" value={f.fullName} onChange={set('fullName')} /></Field></fieldset>
+        <fieldset disabled={!can.edit.nameId} className="contents"><Field label="Short name"><input className="input" value={f.shortName} onChange={set('shortName')} /></Field></fieldset>
         {can.see.contacts && <>
-          <Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field>
-          <Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field>
+          <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field></fieldset>
+          <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field></fieldset>
         </>}
-        <Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field>
+        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field></fieldset>
         <Field label="Team"><TeamInput value={f.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => set('team')({ target: { value: v } })} /></Field>
-        <Field label="Hire date" required={!emp.hireDatePending} error={errors.hireDate} hint={emp.hireDatePending && !f.hireDate ? 'Not known yet: enter it once it is, and they go on the PO line from that day' : undefined}>
-          <input type="date" className="input" value={f.hireDate ?? ''} onChange={setHire} /></Field>
-        <Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
+        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Hire date" required={!emp.hireDatePending} error={errors.hireDate} hint={emp.hireDatePending && !f.hireDate ? 'Not known yet: enter it once it is, and they go on the PO line from that day' : undefined}>
+          <input type="date" className="input" value={f.hireDate ?? ''} onChange={setHire} /></Field></fieldset>
+        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
           <input type="date" className={`input ${endChanged ? 'border-cyan-400 ring-2 ring-cyan-400/20' : ''}`} value={f.contractEndDate} onChange={setEnd} />
-        </Field>
-        {can.see.salary && <Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field>}
-        {can.see.budget && <Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field>}
-        <Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field>
-        <Field label="Seniority"><SeniorityInput value={f.seniority} onChange={(v) => set('seniority')({ target: { value: v } })} /></Field>
-        <Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field>
-        <Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field>
-        <Field label="Resignation date" hint={withdrawn
+        </Field></fieldset>
+        {can.see.salary && <fieldset disabled={!can.edit.salary} className="contents"><Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field></fieldset>}
+        {can.see.budget && <fieldset disabled={!can.edit.budget} className="contents"><Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field></fieldset>}
+        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field></fieldset>
+        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Seniority"><SeniorityInput value={f.seniority} onChange={(v) => set('seniority')({ target: { value: v } })} /></Field></fieldset>
+        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field></fieldset>
+        <fieldset disabled={!can.edit.skills} className="contents"><Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field></fieldset>
+        <fieldset disabled={!can.edit.resign} className="contents"><Field label="Resignation date" hint={withdrawn
           ? 'Removed: saving puts them back to Hired as a working employee (back on their PO line)'
           : 'The last working day: Resigned once it has passed (Resigning until then); the contract ends on it. Clear it to undo the resignation.'}>
           <input type="date" className="input" min={f.hireDate || undefined} value={f.resignedOn}
             onChange={(e) => { const d = e.target.value; if (d) { setEndFollows(false); setEndChanged(false) } setF({ ...f, resignedOn: d, contractEndDate: d || f.contractEndDate }) }} />
-        </Field>
-        <Field label="Resignation reason" className="sm:col-span-2"><input className="input" value={f.resignationReason} onChange={set('resignationReason')} /></Field>
-        <Field label="Skills" className="sm:col-span-3"><input className="input" value={f.skills} onChange={set('skills')} /></Field>
-        <Field label="Notes" className="sm:col-span-3"><textarea rows={3} className="input" value={f.notes} onChange={set('notes')} /></Field>
+        </Field></fieldset>
+        <fieldset disabled={!can.edit.resign} className="contents"><Field label="Resignation reason" className="sm:col-span-2"><input className="input" value={f.resignationReason} onChange={set('resignationReason')} /></Field></fieldset>
+        <fieldset disabled={!can.edit.skills} className="contents"><Field label="Skills" className="sm:col-span-3"><input className="input" value={f.skills} onChange={set('skills')} /></Field></fieldset>
+        <fieldset disabled={!can.edit.skills} className="contents"><Field label="Notes" className="sm:col-span-3"><textarea rows={3} className="input" value={f.notes} onChange={set('notes')} /></Field></fieldset>
       </div>
     </Modal>
   )

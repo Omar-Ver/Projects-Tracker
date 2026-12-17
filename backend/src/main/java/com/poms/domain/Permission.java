@@ -14,31 +14,58 @@ import java.util.Set;
  * Administrators can always see everything.
  */
 public enum Permission {
-    // ---- what they may change
-    PROJECTS(Kind.CHANGE, "Projects", "Create and edit projects"),
-    POS(Kind.CHANGE, "POs & Vacancies", "Create and edit purchase orders, line items and vacancies"),
-    EMPLOYEES_ADD(Kind.CHANGE, "Add new candidates", "Onboard someone on a free PO line slot (and record people who already left)"),
-    EMPLOYEES_FILL(Kind.CHANGE, "Fill vacant positions", "Onboard someone into an open vacancy, or as the replacement for a leaver"),
-    EMPLOYEES_EDIT(Kind.CHANGE, "Edit employee profiles", "Edit details and HR fields, bulk edit, add past PO work, rewards"),
-    EMPLOYEES_RESIGN(Kind.CHANGE, "Resignations & renewals", "Set or change last working days, renew or end contracts"),
-    EMPLOYEES_MOVE(Kind.CHANGE, "Re-allocate employees", "Assign or move someone to another PO line"),
-    COST_SPLIT(Kind.CHANGE, "Split cost across PO lines", "From a candidate's profile, bill their unit price across several POs / line items for a month or a period"),
-    VACANCY_LINKS(Kind.CHANGE, "Vacancy replacing / filled by", "Set or change whom a vacant position replaces and who filled it (closes or re-opens it and links both people)"),
-    HIRE_WITHOUT_PO(Kind.CHANGE, "Onboard without a PO", "Onboard a candidate into a vacant position that has no PO yet; they go on the PO line when it is assigned to the position"),
-    TEAMS(Kind.CHANGE, "Teams", "Set or change the team of employees and vacant positions"),
-    PROJECT_SPOC(Kind.CHANGE, "Client SPOC", "Set or change the client SPOC of a project, also before it has a PO"),
-    RATE_PAST(Kind.CHANGE, "Rates of past allocations", "Change the monthly rate on a PO line for people who resigned, were moved or whose allocation ended (for the whole allocation or from a date)"),
-    LINE_CHARGES(Kind.CHANGE, "PO line charges", "Add charges or adjustments on a PO line without a candidate (with a reason), billed like a person on that line for a month or set dates"),
-    MARK_RESIGNED(Kind.CHANGE, "Mark as resigned", "Use the Resign button on a candidate's profile to mark them as resigned before their last working day is known (they are reminded until it is set)"),
-    INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
-    DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
-    PO_DELETE_ALL(Kind.CHANGE, "Delete a PO with everything on it", "Delete a PO added by mistake together with its assignments, invoices, cost splits, line charges and rewards. People on it stay and are flagged as needing a PO; its open positions stay without a PO"),
-    AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),
-    PERSONAL_DOCS(Kind.CHANGE, "Personal documents", "See, add and remove candidates' personal documents (national ID, passport, military status...). Hidden from everyone else"),
-    BLACKLIST(Kind.CHANGE, "Blacklist candidates", "Blacklist people (candidates and former employees) or take them off the blacklist. Blacklisted people can't be added again or re-hired without an approved request"),
-    BLACKLIST_APPROVE(Kind.CHANGE, "Approve blacklisted re-hires", "Approve or decline requests to add or re-hire a blacklisted person; these requests come to their bell"),
-    EXPORT_EXCEL(Kind.CHANGE, "Excel exports", "Download Excel sheets of employees, vacant positions and upcoming renewals (all, by project or the selected rows)"),
-    ADMIN(Kind.CHANGE, "Administration", "Manage users, roles, permissions, company settings and the system date"),
+    // ---- what they may change, by area (each can be given on its own)
+    // projects & clients
+    PROJECTS(Kind.CHANGE, Area.PROJECTS, "Projects", "Create and edit projects"),
+    PROJECT_SPOC(Kind.CHANGE, Area.PROJECTS, "Project's client SPOC", "Set or change the client SPOC of a project, also before it has a PO"),
+    SPOC_DIRECTORY(Kind.CHANGE, Area.PROJECTS, "Client SPOC profiles", "Create and edit client SPOC profiles (phone, job title, notes) and the SPOC named on POs"),
+
+    // POs & positions
+    PO_EDIT(Kind.CHANGE, Area.POS, "Create & edit POs", "Create purchase orders (also from a file), change their number, dates, currency, client and status"),
+    PO_LINES(Kind.CHANGE, Area.POS, "PO line items", "Add and edit line items on a PO: description, monthly rate, headcount, position budget"),
+    PO_PRICES(Kind.CHANGE, Area.POS, "Unit prices & billing dates", "A special unit price for a person, the rate of current allocations and open positions, and when billing on a PO line starts or ends"),
+    POSITIONS(Kind.CHANGE, Area.POS, "Open & manage positions", "Open vacant positions, edit them, put them on hold, resume or cancel them"),
+    POSITION_PO(Kind.CHANGE, Area.POS, "Assign a PO to a position", "Put a position (or someone hired before their PO arrived) on a PO line"),
+    VACANCY_LINKS(Kind.CHANGE, Area.POS, "Vacancy replacing / filled by", "Set or change whom a vacant position replaces and who filled it (closes or re-opens it and links both people)"),
+    RATE_PAST(Kind.CHANGE, Area.POS, "Rates of past allocations", "Change the monthly rate on a PO line for people who resigned, were moved or whose allocation ended (for the whole allocation or from a date)"),
+    LINE_CHARGES(Kind.CHANGE, Area.POS, "PO line charges", "Add charges or adjustments on a PO line without a candidate (with a reason), billed like a person on that line for a month or set dates"),
+    PO_DELETE_ALL(Kind.CHANGE, Area.POS, "Delete a PO with everything on it", "Delete a PO added by mistake together with its assignments, invoices, cost splits, line charges and rewards. People on it stay and are flagged as needing a PO; its open positions stay without a PO"),
+
+    // hiring, moves & leaving
+    EMPLOYEES_ADD(Kind.CHANGE, Area.HIRING, "Add new candidates", "Onboard someone on a free PO line slot (and record people who already left)"),
+    EMPLOYEES_FILL(Kind.CHANGE, Area.HIRING, "Fill vacant positions", "Onboard someone into an open vacancy, or as the replacement for a leaver"),
+    HIRE_WITHOUT_PO(Kind.CHANGE, Area.HIRING, "Onboard without a PO", "Onboard a candidate into a vacant position that has no PO yet; they go on the PO line when it is assigned to the position"),
+    EMPLOYEES_MOVE(Kind.CHANGE, Area.HIRING, "Re-allocate employees", "Assign or move someone to another PO line"),
+    COST_SPLIT(Kind.CHANGE, Area.HIRING, "Split cost across PO lines", "From a candidate's profile, bill their unit price across several POs / line items for a month or a period"),
+    EMPLOYEES_RESIGN(Kind.CHANGE, Area.HIRING, "Resignations & renewals", "Set or change last working days, resignation dates and reasons, renew or end contracts"),
+    MARK_RESIGNED(Kind.CHANGE, Area.HIRING, "Mark as resigned", "Use the Resign button on a candidate's profile to mark them as resigned before their last working day is known (they are reminded until it is set)"),
+    BLACKLIST(Kind.CHANGE, Area.HIRING, "Blacklist candidates", "Blacklist people (candidates and former employees) or take them off the blacklist. Blacklisted people can't be added again or re-hired without an approved request"),
+    BLACKLIST_APPROVE(Kind.CHANGE, Area.HIRING, "Approve blacklisted re-hires", "Approve or decline requests to add or re-hire a blacklisted person; these requests come to their bell"),
+
+    // candidate profiles: each group of fields on its own, so HR can edit HR details without touching anything else
+    EDIT_NAME_ID(Kind.CHANGE, Area.PROFILES, "Name & Employee ID", "Full name, short name and the Employee ID (HR code), including confirming a temporary one"),
+    EDIT_CONTACTS(Kind.CHANGE, Area.PROFILES, "Contact details", "Email address and phone number"),
+    EDIT_HR(Kind.CHANGE, Area.PROFILES, "HR details", "Job title, seniority, hire date, contract end date, recruiter and notice period"),
+    EDIT_SKILLS(Kind.CHANGE, Area.PROFILES, "Skills, experience & notes", "Skills, years of experience and notes"),
+    EDIT_SALARY(Kind.CHANGE, Area.PROFILES, "Salary", "Change the current salary and schedule salary changes"),
+    EDIT_BUDGET(Kind.CHANGE, Area.PROFILES, "Position budget of a person", "Change the position budget on a candidate's profile"),
+    TEAMS(Kind.CHANGE, Area.PROFILES, "Teams", "Set or change the team of employees and vacant positions"),
+    BULK_EDIT(Kind.CHANGE, Area.PROFILES, "Bulk edit", "Change fields for many people at once from the Employees list (each field still needs its own permission above)"),
+    EMPLOYEE_FILES(Kind.CHANGE, Area.PROFILES, "Files & CVs", "Attach, rename and remove files on profiles (CVs, offers, e-mails) and choose the CV"),
+    PERSONAL_DOCS(Kind.CHANGE, Area.PROFILES, "Personal documents", "See, add and remove candidates' personal documents (national ID, passport, military status...). Hidden from everyone else"),
+    PAST_PO_WORK(Kind.CHANGE, Area.PROFILES, "Past PO work", "Record PO work that wasn't entered at the time, and correct those entries"),
+    REWARDS_EDIT(Kind.CHANGE, Area.PROFILES, "Rewards", "Add one-time rewards to people"),
+
+    // billing
+    INVOICES(Kind.CHANGE, Area.BILLING, "Invoices", "Issue invoices"),
+
+    // records & administration
+    DELETE(Kind.CHANGE, Area.ADMIN, "Delete Records", "Permanently delete records in the areas they may change"),
+    EXPORT_EXCEL(Kind.CHANGE, Area.ADMIN, "Excel exports", "Download Excel sheets of employees, vacant positions and upcoming renewals (all, by project or the selected rows)"),
+    AUDIT(Kind.CHANGE, Area.ADMIN, "Audit Log", "View the global audit log"),
+    SIMULATE_DATE(Kind.CHANGE, Area.ADMIN, "Simulate the system date", "Move the system date and run the daily job from the top bar, while the simulator is on (Settings). The date changes for everyone"),
+    DELEGATE(Kind.CHANGE, Area.ADMIN, "Delegate my permissions", "From their own profile, lend some of their permissions to another user for a period (e.g. while on leave). What that user does with them is recorded as on their behalf"),
+    ADMIN(Kind.CHANGE, Area.ADMIN, "Administration", "Manage users, roles, permissions, company settings and the system date"),
 
     // ---- sections they can open
     SEE_DASHBOARD(Kind.SECTION, "Dashboard", "KPIs, PO and project overview, revenue and the dashboard filters"),
@@ -73,6 +100,28 @@ public enum Permission {
 
     public enum Kind { CHANGE, SECTION, FIELD, NOTIFY }
 
+    /** Where a change permission belongs, to list them by area. */
+    public enum Area {
+        PROJECTS("Projects & clients"), POS("POs & positions"), HIRING("Hiring, moves & leaving"),
+        PROFILES("Candidate profiles"), BILLING("Billing"), ADMIN("Records & administration");
+        private final String label;
+        Area(String label) { this.label = label; }
+        public String label() { return label; }
+    }
+
+    /** The profile permissions: any one of them opens the Edit window (each field is then checked on its own). */
+    public static final Set<Permission> PROFILE_EDITS = EnumSet.of(EDIT_NAME_ID, EDIT_CONTACTS, EDIT_HR, EDIT_SKILLS, EDIT_SALARY, EDIT_BUDGET, TEAMS);
+
+    /** A change permission that does nothing without a field: e.g. changing the salary needs seeing it. */
+    public Set<Permission> needs() {
+        return switch (this) {
+            case EDIT_SALARY -> EnumSet.of(SEE_SALARY);
+            case EDIT_CONTACTS -> EnumSet.of(SEE_CONTACTS);
+            case EDIT_BUDGET -> EnumSet.of(SEE_POSITION_BUDGET);
+            default -> EnumSet.noneOf(Permission.class);
+        };
+    }
+
     /** For a notification: the sections that let someone receive it (any one of them). Empty for everything else. */
     public Set<Permission> visibleWith() {
         return switch (this) {
@@ -91,12 +140,16 @@ public enum Permission {
     }
 
     private final Kind kind;
+    private final Area area;
     private final String label;
     private final String description;
 
-    Permission(Kind kind, String label, String description) { this.kind = kind; this.label = label; this.description = description; }
+    Permission(Kind kind, String label, String description) { this(kind, null, label, description); }
+    Permission(Kind kind, Area area, String label, String description) { this.kind = kind; this.area = area; this.label = label; this.description = description; }
 
     public Kind kind() { return kind; }
+    /** For a change permission: its area; null for sections, fields and notifications. */
+    public Area area() { return area; }
     public String label() { return label; }
     public String description() { return description; }
     public String authority() { return "PERM_" + name(); }

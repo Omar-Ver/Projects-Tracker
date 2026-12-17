@@ -462,12 +462,12 @@ public class PurchaseOrderService {
         PoAssignment a = assignments.findById(assignmentId)
                 .filter(x -> x.getLineItem().getPurchaseOrder().getId().equals(poId))
                 .orElseThrow(() -> ApiException.notFound("Assignment " + assignmentId + " not found on PO " + po.getPoNumber() + "."));
-        // a finished allocation (resigned, moved or ended) needs its own permission; a current one needs "POs & Vacancies"
+        // a finished allocation (resigned, moved or ended) needs its own permission; a current one needs "Unit prices & billing dates"
         if (!a.isActive() && !com.poms.security.Access.can(Permission.RATE_PAST))
             throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Only a current allocation's rate can be changed. "
                     + "Changing the rate of someone who resigned or left this line needs the \"Rates of past allocations\" permission.", null);
-        if (a.isActive() && !com.poms.security.Access.can(Permission.POS))
-            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Changing a current allocation's rate needs the \"POs & Vacancies\" permission.", null);
+        if (a.isActive() && !com.poms.security.Access.can(Permission.PO_PRICES))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Changing a current allocation's rate needs the \"Unit prices & billing dates\" permission.", null);
         if (a.getMonthlyRate().compareTo(req.monthlyRate()) == 0) throw ApiException.rule("That is already the rate.", Map.of("monthlyRate", "Enter a different rate."));
         BigDecimal old = a.getMonthlyRate();
         Employee e = a.getEmployee();
