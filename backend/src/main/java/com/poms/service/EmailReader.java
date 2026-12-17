@@ -243,6 +243,10 @@ public final class EmailReader {
                 Matcher cs = Pattern.compile("(?i)charset=[\"']?([A-Za-z0-9_-]+)").matcher(head);
                 html = new String(htmlBytes, charset(cs.find() ? cs.group(1) : "UTF-8"));
             } else html = str(root, "1013");
+            // no HTML copy: Outlook may keep the HTML only inside the compressed RTF body
+            if (html == null) {
+                try { html = RtfHtml.html(RtfHtml.decompress(bin(root, "1009"))); } catch (RuntimeException ignored) { html = null; }
+            }
 
             List<Part> attachments = new ArrayList<>();
             Map<String, Part> byCid = new HashMap<>();

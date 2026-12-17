@@ -2,12 +2,13 @@ import { Suspense, lazy as reactLazy, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown, UserRound,
-  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3,
+  Pin, Gift, ChevronsLeft, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
 import { NotificationBell } from './components/ActionCenter'
 import LwdReminders from './components/LwdReminders'
+import HireDateReminders from './components/HireDateReminders'
 import BrandMark from './components/BrandMark'
 import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
 import { Spinner } from './components/ui'
@@ -186,11 +187,6 @@ function Shell() {
             {pinned ? <ChevronsLeft size={14} className="shrink-0" /> : <Pin size={14} className="shrink-0" />}
             <span className={`whitespace-nowrap ${fade}`}>{pinned ? 'Collapse' : 'Keep open'}</span>
           </button>
-          <a href="/swagger-ui.html" target="_blank" rel="noreferrer" title="API documentation"
-            className="flex items-center gap-2 overflow-hidden px-[18px] py-2 text-[13px] font-medium text-cyan-700 underline decoration-cyan-700/30 underline-offset-4 transition-colors hover:text-cyan-900 dark:text-cyan-300 dark:decoration-cyan-300/30 dark:hover:text-cyan-200">
-            <Code2 size={16} className="shrink-0" /><span className={`whitespace-nowrap ${fade}`}>API Documentation</span>
-            <span className={`ml-auto text-[11px] no-underline ${fade}`}>↗</span>
-          </a>
         </div>
       </aside>
       {open && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
@@ -209,6 +205,7 @@ function Shell() {
           <button className={`${iconBtn} xl:hidden`} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search"><Search size={18} /></button>
           <NotificationBell />
           <LwdReminders />
+          <HireDateReminders />
           <button onClick={toggle} className={`${iconBtn} hidden sm:inline-flex`} title={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Toggle theme">
             {dark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
@@ -217,7 +214,7 @@ function Shell() {
       </header>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} groups={groups} />
 
-      <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
+      <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-8 lg:px-12 lg:py-8">
         <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-6 w-6 text-indigo-500" /></div>}>
         <Routes>
           <Route path="/" element={<Navigate to={home} replace />} />
@@ -243,9 +240,8 @@ function Shell() {
           <Route path="*" element={<Navigate to={home} replace />} />
         </Routes>
         </Suspense>
-        <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 pb-4 text-xs text-slate-500 dark:text-slate-400 print:hidden">
+        <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 pb-3 text-xs text-slate-500 dark:text-slate-400 print:hidden">
           <span>Advansys ESC · Workforce &amp; Purchase Order Management</span>
-          <a href="/swagger-ui.html" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 transition hover:text-cyan-300"><Code2 size={12} /> API documentation <span>↗</span></a>
         </footer>
       </main>
     </div>

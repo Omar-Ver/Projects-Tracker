@@ -38,6 +38,13 @@ public class Invoice {
     }
 
     public void addLine(InvoiceLine line) { line.setInvoice(this); lines.add(line); }
+    /** Takes one PO's lines off (that PO was deleted) and re-totals; returns how many lines were removed. */
+    public int dropPo(String po) {
+        int before = lines.size();
+        lines.removeIf(l -> l.getPoNumber() != null && l.getPoNumber().equalsIgnoreCase(po));
+        totalAmount = lines.stream().map(InvoiceLine::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return before - lines.size();
+    }
 
     public Long getId() { return id; }
     public String getInvoiceNumber() { return invoiceNumber; }

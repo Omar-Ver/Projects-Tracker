@@ -53,6 +53,8 @@ export default function AddCandidate() {
   const [lineItemId, setLineItemId] = useState('')
   const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
   const [poStartDate, setPoStartDate] = useState('')
+  // the hiring date isn't known yet: the position is filled now, the date set later (with reminders)
+  const [hireUnknown, setHireUnknown] = useState(false)
   const [parsed, setParsed] = useState(null)
   const [resumeFile, setResumeFile] = useState(null)   // the resume parsed: saved as the caliber CV once they are added
   const [parsing, setParsing] = useState(false)
@@ -174,7 +176,7 @@ export default function AddCandidate() {
   const errorFor = (k) => (blMatch && (blMatch.fields || []).includes(k)
     ? `Belongs to ${blMatch.fullName} (${blMatch.employeeId}), who is blacklisted: adding needs approval.`
     : conflicts[k] || serverErrors[k])
-  const required = ['employeeId', 'fullName', 'role', 'hireDate']
+  const required = ['employeeId', 'fullName', 'role', ...(hireUnknown ? [] : ['hireDate'])]
   const missing = required.filter((k) => !String(form[k] || '').trim())
   const allocationMissing = !selected
   const hasConflicts = Object.keys(conflicts).some((k) => !blFields.includes(k))
@@ -184,6 +186,29 @@ export default function AddCandidate() {
     ? (occ?.people.find((p) => String(p.employeePk) === replaces)
       || (() => { const c = candidates.find((x) => String(x.employeePk) === replaces); return c && { ...c, name: c.fullName } })())
     : null
+  // a replacement takes over the role (and seniority) of the person replaced, or of the vacancy: filled in for them.
+  // What the user typed is kept; what we filled in is swapped when they pick someone else.
+  const takeOver = leaver ? { role: leaver.role, seniority: leaver.seniority, from: leaver.name }
+    : selected?.type === 'VACANCY' && (selected.role || selected.seniority)
+      ? { role: selected.role, seniority: selected.seniority, from: selected.vacatedByEmployeeId ? `the person who left (${selected.vacatedByEmployeeId})` : `vacancy #${selected.vacancyId}` }
+      : null
+  const autoRole = useRef({ role: null, seniority: null })
+  const takeOverKey = takeOver ? `${takeOver.role}|${takeOver.seniority}` : ''
+  useEffect(() => {
+    setForm((f) => {
+      const next = { ...f }
+      for (const k of ['role', 'seniority']) {
+        const untouched = !String(f[k] || '').trim() || f[k] === autoRole.current[k]
+        if (!untouched) continue
+        const v = takeOver?.[k] || (f[k] === autoRole.current[k] ? '' : f[k])
+        next[k] = v; autoRole.current[k] = v || null
+      }
+      return next
+    })
+  }, [takeOverKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const roleTaken = takeOver?.role && form.role === takeOver.role
+  const seniorityTaken = takeOver?.seniority && form.seniority === takeOver.seniority
+
   const answerMissing = (occupied && !replaces) || (leaver?.status === 'HIRED' && !leaverLwd)
   const canSubmit = !missing.length && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
 
@@ -207,7 +232,8 @@ export default function AddCandidate() {
     setParsed({ fileName: r.fileName, skills: r.skills || [], warnings: r.warnings || [], preview: r.textPreview })
     setForm((f) => ({
       ...f,
-      fullName: r.fullName || f.fullName, email: r.email || f.email, phone: r.phone || f.phone, role: r.role || f.role,
+      fullName: r.fullName || f.fullName, email: r.email || f.email, phone: r.phone || f.phone, // a replacement keeps the role of the person replaced, whatever the CV says
+      role: f.role && f.role === autoRole.current.role ? f.role : r.role || f.role,
       experienceYears: r.experienceYears ?? f.experienceYears, skills: (r.skills || []).join(', ') || f.skills,
     }))
     setConflicts(r.conflicts || {})
@@ -273,7 +299,9 @@ export default function AddCandidate() {
         experienceYears: form.experienceYears === '' ? null : Number(form.experienceYears),
         lineItemId: allocMode === 'line' ? Number(lineItemId) : null,
         vacancyId: allocMode === 'vacancy' ? Number(vacancyId) : null,
-        poStartDate: poStartDate || null,
+        hireDate: hireUnknown ? null : form.hireDate,
+        hireDatePending: hireUnknown || null,
+        poStartDate: hireUnknown ? null : poStartDate || null,
         unitPrice: unitPrice === '' || !selected?.poNumber ? null : Number(unitPrice),
         replacesEmployeeId: leaver ? leaver.employeePk : null,
         replacedLastWorkingDay: leaver?.status === 'HIRED' ? leaverLwd || null : null,
@@ -283,8 +311,9 @@ export default function AddCandidate() {
         extra: {
           shortName: form.shortName, team: form.team, recruiter: form.recruiter, seniority: form.seniority, noticePeriod: form.noticePeriod,
           positionBudget: form.positionBudget === '' ? null : Number(form.positionBudget),
-          contractEndDate: form.contractEndDate || null,
-          resignedOn: form.resignedOn || null,
+          // with no hiring date the contract end is worked out once it is set (unless typed by hand)
+          contractEndDate: hireUnknown && !endByHand.current ? null : form.contractEndDate || null,
+          resignedOn: hireUnknown ? null : form.resignedOn || null,
         },
       }
       ;['shortName', 'team', 'recruiter', 'seniority', 'noticePeriod', 'positionBudget', 'contractEndDate', 'resignedOn'].forEach((k) => delete body[k])
@@ -323,9 +352,9 @@ export default function AddCandidate() {
       {blDialog && blMatch && <BlacklistedAddDialog match={blMatch} busy={blSending} onSend={sendBlacklisted}
         onCancel={() => { setBlDialog(false); if (blMatch.canRequest) { reset(); toast.info('Not added', `${blMatch.fullName} was not added.`) } }} />}
 
-      <div className="grid gap-6 lg:grid-cols-5">
+      <div className="grid gap-7 lg:grid-cols-5">
         {/* Left column: resume + presets */}
-        <div className="space-y-6 lg:col-span-2">
+        <div className="space-y-7 lg:col-span-2">
           <div
             onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
             onDragLeave={() => setDragOver(false)}
@@ -391,11 +420,18 @@ export default function AddCandidate() {
               </div>
             </Field>
             <Field label="Full name" required error={errorFor('fullName')}><input className={`input ${errorFor('fullName') ? 'input-error' : ''}`} value={form.fullName} onChange={set('fullName')} /></Field>
-            <Field label="Role" required error={errorFor('role')}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Java Developer, Frontend (seniority goes in its own field)" /></Field>
+            <Field label="Role" required error={errorFor('role')} hint={roleTaken ? `Same as ${takeOver.from}` : undefined}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Java Developer, Frontend (seniority goes in its own field)" /></Field>
             <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
             <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
-            <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate}
-              onChange={(e) => { const hireDate = e.target.value; setForm((f) => ({ ...f, hireDate, ...(endByHand.current || !hireDate ? {} : { contractEndDate: contractEndFromHire(hireDate, date?.systemDate) }) })) }} /></Field>
+            <Field label="Hire date" required={!hireUnknown} error={errorFor('hireDate')}
+              hint={hireUnknown ? 'Set it later: they hold the position but go on the PO line (and are billed) only from that date. You are reminded every 2 days.' : undefined}>
+              <input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={hireUnknown ? '' : form.hireDate} disabled={hireUnknown}
+                onChange={(e) => { const hireDate = e.target.value; setForm((f) => ({ ...f, hireDate, ...(endByHand.current || !hireDate ? {} : { contractEndDate: contractEndFromHire(hireDate, date?.systemDate) }) })) }} />
+              <label className="mt-1.5 inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                <input type="checkbox" className="h-3.5 w-3.5" checked={hireUnknown} onChange={(e) => { setHireUnknown(e.target.checked); if (e.target.checked) { setPoStartDate(''); setShowPoStart(false); if (!endByHand.current) setForm((f) => ({ ...f, contractEndDate: '' })) } }} />
+                Not known yet
+              </label>
+            </Field>
             <Field label="Contract end date" error={errorFor('contractEndDate')}
               hint={contractEnded ? `Already passed: added as Resigned, with ${fmtDate(form.hireDate)} → ${fmtDate(form.contractEndDate)} as their history on the PO line`
                 : endByHand.current ? 'Set by hand. A date that has already passed adds them as Resigned (history)' : 'Follows the hire date (one year from joining); change it if needed'}>
@@ -413,14 +449,15 @@ export default function AddCandidate() {
             <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
             <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy #${selected.vacancyId}` : undefined}>
               <TeamInput value={form.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => setForm((f) => ({ ...f, team: v }))} /></Field>
-            <Field label="Seniority"><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
+            <Field label="Seniority" hint={seniorityTaken ? `Same as ${takeOver.from}` : undefined}><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
             <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>
             <Field label="Notice period (days)"><input className="input" value={form.noticePeriod} onChange={set('noticePeriod')} /></Field>
             <Field label="Resignation date" hint="Only for someone leaving or already gone: Resigned once it has passed; the contract ends on it">
               <input type="date" className="input" min={form.hireDate || undefined} value={form.resignedOn}
                 onChange={(e) => { const d = e.target.value; if (d) endByHand.current = true; setForm((f) => ({ ...f, resignedOn: d, contractEndDate: d || f.contractEndDate })) }} />
             </Field>
-            <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} /></Field>
+            <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} />
+              {parsed?.experienceNote && <p className="mt-1 text-[11px] leading-snug text-slate-500" title="Worked out from the jobs in the CV">From the CV: {parsed.experienceNote}</p>}</Field>
             <Field label="Skills"><input className="input" value={form.skills} onChange={set('skills')} placeholder="Comma separated" /></Field>
           </div>
 
@@ -523,7 +560,9 @@ export default function AddCandidate() {
                 useVacancy={can.emp.fill && ((v) => { setAllocMode('vacancy'); setVacProject(''); setVacancyId(String(v)) })} />
             )}
             {/* billing starts on the hire date; only open this when the PO start is later */}
-            {selected && !selected.poNumber ? null : showPoStart || poStartDate ? (
+            {selected && !selected.poNumber ? null : hireUnknown ? (
+              <p className="mt-3 text-xs text-slate-500">Billing on this PO starts once the hiring date is set.</p>
+            ) : showPoStart || poStartDate ? (
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Start date on this PO" error={errorFor('poStartDate')} hint="Invoices bill this PO from this date instead of the hire date.">
                   <div className="flex gap-2">

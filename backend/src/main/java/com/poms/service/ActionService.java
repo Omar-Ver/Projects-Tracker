@@ -133,7 +133,7 @@ public class ActionService {
         java.util.Map<Long, PoAssignment> current = new java.util.HashMap<>();
         for (PoAssignment a : assignments.findAllWithDetails()) if (a.isActive()) current.putIfAbsent(a.getEmployee().getId(), a);
         return employees.findAll().stream()
-                .filter(e -> e.isSystemEmployeeId() && e.getStatus() != EmployeeStatus.RESIGNED && !e.getHireDate().isAfter(today))
+                .filter(e -> e.isSystemEmployeeId() && !e.isHireDatePending() && e.getStatus() != EmployeeStatus.RESIGNED && !e.getHireDate().isAfter(today))
                 .sorted(Comparator.comparing(Employee::getHireDate).thenComparing(Employee::getFullName))
                 .map(e -> {
                     PoAssignment a = current.get(e.getId());

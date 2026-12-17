@@ -19,6 +19,7 @@ public interface PoAssignmentRepository extends JpaRepository<PoAssignment, Long
     long countByLineItemIdAndActiveTrue(Long lineItemId);
     long countByLineItemId(Long lineItemId);
     long countByLineItemPurchaseOrderId(Long purchaseOrderId);
+    List<PoAssignment> findByLineItemPurchaseOrderId(Long purchaseOrderId);
     List<PoAssignment> findByLineItemIdAndActiveTrue(Long lineItemId);
 
     /** Everything needed for dashboard + invoicing in a single query. */

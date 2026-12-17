@@ -26,6 +26,9 @@ public class SalaryChange {
     @Column(length = 100) private String createdBy;
     @Column(nullable = false) private Instant createdAt = Instant.now();
     private Instant appliedAt;
+    /** The exact new salary, when one was entered (otherwise the percentage is applied). */
+    @Column(name = "target_salary", precision = 14, scale = 2) private BigDecimal targetSalary;
+    @Column(length = 300) private String note;
 
     protected SalaryChange() {}
     public SalaryChange(Employee employee, String batchId, LocalDate effectiveDate, BigDecimal increasePct, String sourceFile, String createdBy) {
@@ -39,6 +42,10 @@ public class SalaryChange {
     /** Undo an application (system date moved back before the effective date). */
     public void markScheduled() { this.status = Status.SCHEDULED; this.appliedAt = null; this.oldSalary = null; this.newSalary = null; }
     public void cancel() { this.status = Status.CANCELLED; }
+
+    public BigDecimal getTargetSalary() { return targetSalary; }
+    public String getNote() { return note; }
+    public void setTarget(BigDecimal targetSalary, String note) { this.targetSalary = targetSalary; this.note = note; }
 
     public Long getId() { return id; }
     public Employee getEmployee() { return employee; }

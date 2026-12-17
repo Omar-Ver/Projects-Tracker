@@ -197,4 +197,41 @@ class SalaryIncreaseIntegrationTest {
         }
         assertThat(checked).isTrue();
     }
+
+    @Test
+    void aSalaryChangeIsScheduledFromAMonthOnTheProfile() throws Exception {
+        long pk = 2;   // working, with a salary (someone leaving before the month is refused)
+        BigDecimal before = salary(pk);
+        LocalDate today = LocalDate.parse(fetch("/api/system/date").get("systemDate").asText());
+        LocalDate from = today.plusMonths(2).withDayOfMonth(1);
+        String body = "{\"effectiveDate\":\"" + from.plusDays(9) + "\",\"newSalary\":" + before.add(new BigDecimal("1234")) + ",\"note\":\"Promotion\"}";
+        JsonNode ch = json.readTree(admin.perform(post("/api/employees/" + pk + "/salary-changes").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(ch.get("effectiveDate").asText()).isEqualTo(from.toString());        // the first of the month
+        assertThat(ch.get("status").asText()).isEqualTo("SCHEDULED");
+        assertThat(salary(pk)).isEqualByComparingTo(before);                              // not yet
+        // the same month twice is refused; someone without the salary permissions can't
+        admin.perform(post("/api/employees/" + pk + "/salary-changes").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().is(422));
+        if (!users.existsByUsername("qa-salary-editor")) {
+            AppUser u = new AppUser("qa-salary-editor", "QA", encoder.encode("qa-pass-123"), UserRole.CUSTOM);
+            u.setPermissionSet(java.util.EnumSet.of(com.poms.domain.Permission.SEE_EMPLOYEES, com.poms.domain.Permission.EMPLOYEES_EDIT));
+            u.setMustChangePassword(false);
+            users.save(u);
+        }
+        MockMvc editor = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).defaultRequest(get("/").with(csrf())
+                .with(user("qa-salary-editor").authorities(new SimpleGrantedAuthority("PERM_SEE_EMPLOYEES"), new SimpleGrantedAuthority("PERM_EMPLOYEES_EDIT")))).build();
+        editor.perform(post("/api/employees/" + pk + "/salary-changes").contentType(MediaType.APPLICATION_JSON).content(body.replace(from.plusDays(9).toString(), from.plusMonths(1).toString()))).andExpect(status().isForbidden());
+
+        // the month arrives: exactly the amount entered
+        admin.perform(put("/api/system/date").contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"" + from + "\"}")).andExpect(status().isOk());
+        assertThat(salary(pk)).isEqualByComparingTo(before.add(new BigDecimal("1234")));
+        admin.perform(delete("/api/system/date")).andExpect(status().isOk());
+        assertThat(salary(pk)).isEqualByComparingTo(before);
+
+        // cancelled, it never applies
+        admin.perform(post("/api/employees/" + pk + "/salary-changes/" + ch.get("id").asLong() + "/cancel")).andExpect(status().isOk());
+        admin.perform(put("/api/system/date").contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"" + from + "\"}")).andExpect(status().isOk());
+        assertThat(salary(pk)).isEqualByComparingTo(before);
+        admin.perform(delete("/api/system/date")).andExpect(status().isOk());
+    }
 }

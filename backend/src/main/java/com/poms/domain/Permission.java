@@ -32,6 +32,7 @@ public enum Permission {
     MARK_RESIGNED(Kind.CHANGE, "Mark as resigned", "Use the Resign button on a candidate's profile to mark them as resigned before their last working day is known (they are reminded until it is set)"),
     INVOICES(Kind.CHANGE, "Invoices", "Issue invoices"),
     DELETE(Kind.CHANGE, "Delete Records", "Permanently delete records in the areas above"),
+    PO_DELETE_ALL(Kind.CHANGE, "Delete a PO with everything on it", "Delete a PO added by mistake together with its assignments, invoices, cost splits, line charges and rewards. People on it stay and are flagged as needing a PO; its open positions stay without a PO"),
     AUDIT(Kind.CHANGE, "Audit Log", "View the global audit log"),
     PERSONAL_DOCS(Kind.CHANGE, "Personal documents", "See, add and remove candidates' personal documents (national ID, passport, military status...). Hidden from everyone else"),
     BLACKLIST(Kind.CHANGE, "Blacklist candidates", "Blacklist people (candidates and former employees) or take them off the blacklist. Blacklisted people can't be added again or re-hired without an approved request"),
@@ -66,6 +67,7 @@ public enum Permission {
     NOTIFY_VACANCY_FILLED(Kind.NOTIFY, "Position filled", "A vacant position was filled by a candidate. For information only: it disappears once read"),
     NOTIFY_EMPLOYEE_CHANGES(Kind.NOTIFY, "Candidate changes", "Someone else changed a candidate's profile (details, dates, PO, resignation...). For information only: it disappears once read"),
     NOTIFY_PROJECT_CHANGES(Kind.NOTIFY, "Project changes", "Someone else changed a project (details, SPOC, positions...). For information only: it disappears once read"),
+    NOTIFY_HIRE_DATE(Kind.NOTIFY, "Hiring date to set", "Positions filled before the hiring date was known: a reminder every 2 days until it is set (or later, if they ask)"),
     NOTIFY_MISSING_LWD(Kind.NOTIFY, "Resigned without a last working day", "Candidates marked as resigned whose last working day still has to be set"),
     NOTIFY_LINE_OVER_LIMIT(Kind.NOTIFY, "PO line over its limit", "A PO line has billed more than its budget (also under a simulated date). Tick it for the people who must be told");
 
@@ -79,6 +81,7 @@ public enum Permission {
             case NOTIFY_LINE_OVER_LIMIT -> EnumSet.of(SEE_POS);
             case NOTIFY_TEMP_IDS -> EnumSet.of(SEE_EMPLOYEES);
             case NOTIFY_MISSING_LWD -> EnumSet.of(SEE_EMPLOYEES);
+            case NOTIFY_HIRE_DATE -> EnumSet.of(SEE_EMPLOYEES);
             case NOTIFY_NO_PO -> EnumSet.of(SEE_POS, SEE_PROJECTS);
             case NOTIFY_VACANCY_FILLED -> EnumSet.of(SEE_EMPLOYEES, SEE_POS, SEE_PROJECTS);
             case NOTIFY_EMPLOYEE_CHANGES -> EnumSet.of(SEE_EMPLOYEES);

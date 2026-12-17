@@ -47,4 +47,12 @@ public class SalaryIncreaseController {
 
     @GetMapping("/employees/{id}/salary-changes")
     public List<ChangeDto> forEmployee(@PathVariable Long id) { return service.forEmployee(id); }
+
+    /** Schedule a salary change on the profile: a new salary or a percentage, from the first day of a month. */
+    @PostMapping("/employees/{id}/salary-changes")
+    public ChangeDto schedule(@PathVariable Long id, @RequestBody com.poms.service.SalaryIncreaseService.ScheduleRequest req) { return service.schedule(id, req); }
+
+    /** Cancel one of their scheduled (not yet applied) changes. */
+    @PostMapping("/employees/{id}/salary-changes/{changeId}/cancel")
+    public Map<String, Boolean> cancelOne(@PathVariable Long id, @PathVariable Long changeId) { service.cancelFor(id, changeId); return Map.of("cancelled", true); }
 }

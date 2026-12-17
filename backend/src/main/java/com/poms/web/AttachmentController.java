@@ -23,12 +23,24 @@ public class AttachmentController {
     private final AttachmentService service;
     private final com.poms.service.ResumeParserService resumes;
 
-    public AttachmentController(AttachmentService service, com.poms.service.ResumeParserService resumes) { this.service = service; this.resumes = resumes; }
+    private final com.poms.service.OfficePdfService office;
+
+    public AttachmentController(AttachmentService service, com.poms.service.ResumeParserService resumes, com.poms.service.OfficePdfService office) { this.service = service; this.resumes = resumes; this.office = office; }
 
     /** Add candidate: the resume they were parsed from becomes their caliber CV (only while they have none). */
     @PostMapping(value = "/resume-cv", consumes = "multipart/form-data")
     public AttachmentDto resumeCv(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file) throws IOException {
         return service.addResumeCv(employeeId, file.getOriginalFilename(), file.getBytes());
+    }
+
+    /** A Word file as PDF made by LibreOffice: looks the same as in Word. 404 where LibreOffice isn't installed. */
+    @GetMapping("/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable Long employeeId, @PathVariable Long id) {
+        AttachmentService.FileOut f = service.file(employeeId, id);
+        byte[] pdf = office.toPdf("a" + id + ":" + java.util.Arrays.hashCode(f.data()), f.fileName(), f.data());
+        if (pdf == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header("Content-Disposition", "inline").header("Cache-Control", "private, no-store").body(pdf);
     }
 
     /** A Word (.docx) file as HTML, to read it here without downloading. */
@@ -47,6 +59,19 @@ public class AttachmentController {
 
     @GetMapping
     public List<AttachmentDto> list(@PathVariable Long employeeId) { return service.list(employeeId, false); }
+
+    /** An e-mail dropped on the card: what it holds, so the person picks what to keep (nothing is saved yet). */
+    @PostMapping(value = "/email-preview", consumes = "multipart/form-data")
+    public AttachmentService.EmailPeek emailPreview(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file) throws IOException {
+        return service.peekEmail(employeeId, file.getOriginalFilename(), file.getBytes(), false);
+    }
+
+    /** Keeps the chosen attachments of the dropped e-mail, each as if attached by hand. */
+    @PostMapping(value = "/from-email", consumes = "multipart/form-data")
+    public List<AttachmentDto> fromEmail(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file,
+                                         @RequestParam List<Integer> indexes) throws IOException {
+        return service.addFromEmail(employeeId, file.getOriginalFilename(), file.getBytes(), indexes, null, false);
+    }
 
     @PostMapping(consumes = "multipart/form-data")
     public AttachmentDto add(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file,

@@ -20,5 +20,6 @@ public final class SystemDtos {
 
     public record ParsedResume(String fileName, String fullName, String email, String phone, String role,
                                Integer experienceYears, List<String> skills, String textPreview,
-                               Map<String, String> conflicts, List<String> warnings) {}
+                               Map<String, String> conflicts, List<String> warnings,
+                               /** how the years of experience were worked out (jobs added up, internships left out) */ String experienceNote) {}
 }

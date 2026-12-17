@@ -3,6 +3,12 @@
 # The full from-source Dockerfile is still used by Render, GitHub Actions and docker compose.
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
+# LibreOffice (Writer only) turns Word files into PDF so they can be viewed exactly as written, plus fonts that match
+# Word's (Carlito = Calibri, Liberation = Arial / Times New Roman / Courier New) and Arabic. The company proxy re-signs
+# HTTPS, so the Alpine mirror is read over HTTP (apk still checks every package's signature).
+RUN sed -i 's#https://#http://#' /etc/apk/repositories \
+ && apk add --no-cache libreoffice-writer font-carlito font-liberation font-dejavu font-noto-arabic \
+ && sed -i 's#http://#https://#' /etc/apk/repositories
 RUN addgroup -S poms && adduser -S poms -G poms \
  && mkdir /data && chown poms:poms /data
 COPY docker-local/app.jar app.jar

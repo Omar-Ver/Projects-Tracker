@@ -74,6 +74,11 @@ public class PurchaseOrderService {
             long[] c = acc.computeIfAbsent(v.getLineItem().getId(), k -> new long[3]);
             c[1]++; c[2]++;
         }
+        // filled by someone whose hiring date isn't known yet: not on the line (nor billed) yet, but the slot is theirs
+        for (VacantPosition v : vacancies.findAllWithDetails()) {
+            if (v.getStatus() != VacancyStatus.FILLED || !v.hasPo() || v.getFilledBy() == null || !v.getFilledBy().isHireDatePending()) continue;
+            acc.computeIfAbsent(v.getLineItem().getId(), k -> new long[3])[2]++;
+        }
         Map<Long, SlotUsage> out = new HashMap<>();
         acc.forEach((k, c) -> out.put(k, new SlotUsage(c[0], c[1], c[2])));
         return out;
@@ -304,6 +309,112 @@ public class PurchaseOrderService {
         audit.record("PO_DELETED", "PurchaseOrder", id, po.getPoNumber(), po.getProject().getName() + ", value " + po.getTotalValue());
     }
 
+
+    // ================================================================== delete a PO with everything on it
+
+    /** Someone on the PO: whether they're on it now (or about to join) and so will be flagged as needing a PO. */
+    public record PurgePerson(Long id, String employeeId, String name, String status, boolean joiningSoon, boolean needsPo) {}
+    public record PurgeImpact(Long poId, String poNumber, String projectName, int lineItems, List<PurgePerson> people,
+                              int allocations, List<String> invoicesDeleted, List<String> invoicesChanged, int openPositions,
+                              int costSplits, int lineCharges, int rewards) {}
+
+    /** What deleting this PO with everything on it would remove, and who would be flagged as needing a PO. */
+    @Transactional(readOnly = true)
+    public PurgeImpact purgeImpact(Long id) { return purge(find(id), false); }
+
+    /**
+     * Deletes a PO added by mistake with everything recorded on it: allocations, invoices (an invoice that also bills
+     * other POs only loses this PO's lines), cost splits, line charges and rewards. Nobody is deleted: people on it now
+     * or about to join stay hired and get the "needs a PO" notification, ready to be put on the right PO; its vacant
+     * positions stay too, without a PO. Needs its own permission and the PO number typed to confirm.
+     */
+    @Transactional
+    public PurgeImpact deleteWithEverything(Long id, String confirmPoNumber) {
+        PurchaseOrder po = find(id);
+        if (confirmPoNumber == null || !confirmPoNumber.trim().equalsIgnoreCase(po.getPoNumber()))
+            throw ApiException.rule("Type the PO number to confirm.", Map.of("confirm", "Type " + po.getPoNumber() + " exactly."));
+        return purge(po, true);
+    }
+
+    private PurgeImpact purge(PurchaseOrder po, boolean apply) {
+        Long id = po.getId();
+        java.time.LocalDate today = clock.today();
+        Project project = po.getProject();
+        List<PoAssignment> onPo = assignments.findByLineItemPurchaseOrderId(id);
+        List<VacantPosition> positions = vacancies.findByLineItemPurchaseOrderId(id);
+        List<CostSplit> splits = costSplits.findTouchingPo(id);
+        List<PoLineCharge> charges = lineCharges.findByLineItemPurchaseOrderIdOrderByStartDateDescIdDesc(id);
+        List<EmployeeReward> poRewards = rewards.findByLineItemPurchaseOrderId(id);
+        List<Invoice> touched = invoices.findTouchingPo(po.getPoNumber());
+        List<String> deleted = new ArrayList<>(), changed = new ArrayList<>();
+        for (Invoice inv : touched) {
+            boolean onlyThis = inv.getLines().stream().allMatch(l -> l.getPoNumber() == null || l.getPoNumber().equalsIgnoreCase(po.getPoNumber()));
+            (onlyThis ? deleted : changed).add(inv.getInvoiceNumber());
+        }
+
+        // people: those on it now (or starting later) with no allocation elsewhere get flagged as needing a PO
+        Map<Long, PurgePerson> people = new LinkedHashMap<>();
+        Map<Employee, PoAssignment> flag = new LinkedHashMap<>();
+        for (PoAssignment a : onPo) {
+            Employee e = a.getEmployee();
+            boolean current = a.isActive() && e.getStatus() != EmployeeStatus.RESIGNED;
+            boolean elsewhere = assignments.findByEmployeeIdOrderByStartDateDesc(e.getId()).stream()
+                    .anyMatch(o -> o.isActive() && !o.getLineItem().getPurchaseOrder().getId().equals(id));
+            boolean needs = current && !elsewhere;
+            if (needs) flag.merge(e, a, (x, y) -> x.getStartDate().isBefore(y.getStartDate()) ? x : y);
+            boolean joining = (e.getHireDate() != null && e.getHireDate().isAfter(today)) || a.getStartDate().isAfter(today);
+            PurgePerson prev = people.get(e.getId());
+            people.put(e.getId(), new PurgePerson(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(),
+                    joining || (prev != null && prev.joiningSoon()), needs || (prev != null && prev.needsPo())));
+        }
+        long live = positions.stream().filter(v -> v.getStatus().isLive()).count();
+        PurgeImpact impact = new PurgeImpact(id, po.getPoNumber(), project == null ? null : project.getName(), po.getLineItems().size(),
+                new ArrayList<>(people.values()), onPo.size(), deleted, changed, (int) live, splits.size(), charges.size(), poRewards.size());
+        if (!apply) return impact;
+
+        // 1. invoices: whole ones for this PO go; mixed ones lose this PO's lines
+        for (Invoice inv : touched) {
+            if (deleted.contains(inv.getInvoiceNumber())) invoices.delete(inv);
+            else inv.dropPo(po.getPoNumber());
+        }
+        // 2. billing records on its lines
+        costSplits.deleteAll(splits);
+        lineCharges.deleteAll(charges);
+        rewards.deleteAll(poRewards);
+        // 3. positions stay, without a PO (an open one shows as waiting for a PO)
+        for (VacantPosition v : positions) {
+            if (v.getProject() == null) v.setProject(project);
+            v.setLineItem(null);
+        }
+        // 4. people on it now: a filled position without a PO puts them in "needs a PO", the same as onboarding before
+        //    the PO arrives; assigning the right PO line to it puts them on that line from their start
+        for (var en : flag.entrySet()) {
+            Employee e = en.getKey(); PoAssignment a = en.getValue();
+            VacantPosition held = positions.stream().filter(v -> v.getStatus() == VacancyStatus.FILLED && v.getFilledBy() != null
+                    && v.getFilledBy().getId().equals(e.getId())).findFirst().orElse(null);
+            if (held == null) {
+                held = new VacantPosition(null, a.getMonthlyRate(), e.getRole() != null ? e.getRole() : a.getLineItem().getDescription(), null, a.getStartDate());
+                held.setProject(project);
+                held.setTeam(e.getTeam());
+                held.setPositionBudget(e.getPositionBudget());
+                held.setNotes("Was on PO " + po.getPoNumber() + " line " + a.getLineItem().getLineNumber() + ", deleted by mistake; assign the right PO line");
+                held.fill(e, a.getStartDate());
+                vacancies.save(held);
+            }
+            audit.record("EMPLOYEE_NEEDS_PO", "Employee", e.getId(), e.getEmployeeId(),
+                    "PO " + po.getPoNumber() + " was deleted: needs a PO line (position #" + held.getId() + ")");
+        }
+        // 5. allocations, then the PO and its lines
+        assignments.deleteAll(onPo);
+        assignments.flush();
+        orders.delete(po);
+        audit.record("PO_DELETED_WITH_EVERYTHING", "PurchaseOrder", id, po.getPoNumber(),
+                (project == null ? "" : project.getName() + ": ") + onPo.size() + " allocation(s), " + deleted.size() + " invoice(s) deleted"
+                        + (changed.isEmpty() ? "" : ", lines removed from " + String.join(", ", changed)) + ", " + splits.size() + " cost split(s), "
+                        + charges.size() + " line charge(s), " + poRewards.size() + " reward(s); " + flag.size() + " person(s) now need a PO, "
+                        + positions.size() + " position(s) kept without a PO");
+        return impact;
+    }
     @Transactional
     public PurchaseOrderDto updateLineItem(Long poId, Long lineId, LineItemUpdateRequest req) {
         PurchaseOrder po = find(poId);
@@ -701,8 +812,10 @@ public class PurchaseOrderService {
         VacantPosition v = vacancies.findById(vacancyId).orElseThrow(() -> ApiException.notFound("Vacancy " + vacancyId + " not found."));
         // filled before its PO arrived (onboarded without a PO): the person moves onto the line with it
         Employee hiredWithoutPo = v.getStatus() == VacancyStatus.FILLED && !v.hasPo() && v.getFilledBy() != null
+                && !v.getFilledBy().isHireDatePending()
                 && assignments.findFirstByEmployeeIdAndActiveTrue(v.getFilledBy().getId()).isEmpty() ? v.getFilledBy() : null;
-        if (!v.getStatus().isLive() && hiredWithoutPo == null) throw ApiException.rule("Only an open position can be put on a PO.");
+        boolean waitingForDate = v.getStatus() == VacancyStatus.FILLED && v.getFilledBy() != null && v.getFilledBy().isHireDatePending();
+        if (!v.getStatus().isLive() && hiredWithoutPo == null && !waitingForDate) throw ApiException.rule("Only an open position can be put on a PO.");
         if (v.hasPo()) throw ApiException.rule("This position is already on PO " + v.getLineItem().getPurchaseOrder().getPoNumber() + ".");
         PoLineItem li = usableLine(req.lineItemId(), "lineItemId");
         if (v.getProject() == null) v.setProject(li.getPurchaseOrder().getProject());
@@ -756,7 +869,7 @@ public class PurchaseOrderService {
             String replacedBy = mine.stream().filter(v -> v.getStatus() == VacancyStatus.FILLED && v.getFilledBy() != null)
                     .map(v -> v.getFilledBy().getEmployeeId() + " " + v.getFilledBy().getFullName()).findFirst().orElse(null);
             people.add(new com.poms.web.dto.PoDtos.LineOccupant(e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(),
-                    a.getStartDate(), e.getLastWorkingDay(), e.getReplacementRequested(), openId, replacedBy));
+                    a.getStartDate(), e.getLastWorkingDay(), e.getReplacementRequested(), openId, replacedBy, e.getRole(), e.getSeniority()));
         }
         List<com.poms.web.dto.PoDtos.LineVacancy> open = all.stream().filter(v -> v.getStatus().isLive())
                 .map(v -> new com.poms.web.dto.PoDtos.LineVacancy(v.getId(), v.getRole(),
@@ -800,7 +913,7 @@ public class PurchaseOrderService {
                 Project p = v.effectiveProject();
                 out.add(new AllocationOption("VACANCY", null, v.getId(), null, p == null ? null : p.getName(), null, null,
                         v.getMonthlyRate(), 1, v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), null,
-                        budgetIfSeen(v.getPositionBudget()), v.getRole(), v.getTeam()));
+                        budgetIfSeen(v.getPositionBudget()), v.getRole(), v.getTeam(), takenRole(v), takenSeniority(v)));
             }
         }
         return out;
@@ -814,7 +927,7 @@ public class PurchaseOrderService {
                 for (PoLineItem li : po.getLineItems())
                     all.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
                             li.getDescription(), li.getMonthlyRate(), available(li, usage), null, null, po.getCurrency(), budgetIfSeen(li.getPositionBudget()),
-                            li.getDescription() + switch (po.displayStatus(clock.today())) { case "ACTIVE" -> ""; case "ENDED" -> " (PO ended)"; default -> " (PO closed)"; }, null));
+                            li.getDescription() + switch (po.displayStatus(clock.today())) { case "ACTIVE" -> ""; case "ENDED" -> " (PO ended)"; default -> " (PO closed)"; }, null, null, null));
             return all;
         }
         Map<Long, SlotUsage> usage = slotUsage();
@@ -829,7 +942,7 @@ public class PurchaseOrderService {
                     v.getVacatedBy() == null ? null : v.getVacatedBy().getEmployeeId(), v.getAvailableFrom(), po.getCurrency(),
                     budgetIfSeen(firstSet(v.getPositionBudget(), li.getPositionBudget(),
                             v.getVacatedBy() == null ? null : v.getVacatedBy().getPositionBudget(), peopleBudget.get(li.getId()))),
-                    v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription(), v.getTeam()));
+                    v.getRole() != null && !v.getRole().isBlank() ? v.getRole() : li.getDescription(), v.getTeam(), takenRole(v), takenSeniority(v)));
         }
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             if (po.getStatus() != PoStatus.ACTIVE) continue;
@@ -837,7 +950,7 @@ public class PurchaseOrderService {
                 long free = available(li, usage);
                 if (free > 0 || (includeFull && assignments.countByLineItemIdAndActiveTrue(li.getId()) > 0)) out.add(new AllocationOption("LINE_ITEM", li.getId(), null, po.getPoNumber(),
                         po.getProject().getName(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(),
-                        free, null, null, po.getCurrency(), budgetIfSeen(firstSet(li.getPositionBudget(), peopleBudget.get(li.getId()))), li.getDescription(), null));
+                        free, null, null, po.getCurrency(), budgetIfSeen(firstSet(li.getPositionBudget(), peopleBudget.get(li.getId()))), li.getDescription(), null, null, null));
             }
         }
         return out;
@@ -938,4 +1051,16 @@ public class PurchaseOrderService {
                 po.getStartDate(), po.getEndDate(), po.getCurrency(), po.displayStatus(clock.today()), po.getTotalValue(), lines,
                 new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()), po.getSpocName(), po.getSpocEmail());
     }
+
+    /** The role a hire into this vacancy takes over: the vacancy's own, else that of the person who left it. */
+    private static String takenRole(VacantPosition v) {
+        if (v.getRole() != null && !v.getRole().isBlank()) return v.getRole();
+        return v.getVacatedBy() == null ? null : v.getVacatedBy().getRole();
+    }
+
+    /** The seniority of the person who left this vacancy (a replacement comes in at the same level). */
+    private static String takenSeniority(VacantPosition v) {
+        return v.getVacatedBy() == null ? null : v.getVacatedBy().getSeniority();
+    }
+
 }

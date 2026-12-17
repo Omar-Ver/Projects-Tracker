@@ -99,6 +99,16 @@ public class PurchaseOrderController {
     @Operation(summary = "Delete a PO that was never staffed or invoiced (otherwise close it)")
     public void deleteOrder(@PathVariable Long id) { service.deleteOrder(id); }
 
+    @GetMapping("/purchase-orders/{id}/delete-everything")
+    @Operation(summary = "What deleting this PO with everything on it would remove, and who would need a PO")
+    public PurchaseOrderService.PurgeImpact purgeImpact(@PathVariable Long id) { return service.purgeImpact(id); }
+
+    @PostMapping("/purchase-orders/{id}/delete-everything")
+    @Operation(summary = "Delete a PO added by mistake with its allocations, invoices, splits, charges and rewards (people stay, flagged as needing a PO)")
+    public PurchaseOrderService.PurgeImpact deleteEverything(@PathVariable Long id, @RequestBody java.util.Map<String, String> body) {
+        return service.deleteWithEverything(id, body == null ? null : body.get("confirm"));
+    }
+
     @PutMapping("/purchase-orders/{id}/line-items/{lineId}")
     @Operation(summary = "Edit a line item (rate, headcount, budget...)")
     public PurchaseOrderDto updateLine(@PathVariable Long id, @PathVariable Long lineId, @Valid @RequestBody LineItemUpdateRequest req) {

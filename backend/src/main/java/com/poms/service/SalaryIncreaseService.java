@@ -2,6 +2,8 @@ package com.poms.service;
 
 import com.poms.common.ApiException;
 import com.poms.domain.Employee;
+import com.poms.domain.Permission;
+import com.poms.security.Access;
 import com.poms.domain.EmployeeStatus;
 import com.poms.domain.SalaryChange;
 import com.poms.domain.SalaryChange.Status;
@@ -43,7 +45,10 @@ public class SalaryIncreaseService {
     public record ChangeDto(Long id, String batchId, Long employeePk, String employeeId, String employeeName,
                             LocalDate effectiveDate, BigDecimal increasePct, BigDecimal oldSalary, BigDecimal newSalary,
                             BigDecimal projectedSalary, String status, String sourceFile, String createdBy, Instant createdAt,
-                            Instant appliedAt) {}
+                            Instant appliedAt, BigDecimal targetSalary, String note) {}
+
+    /** A change scheduled on a profile: from the first day of a month, a new salary or a percentage. */
+    public record ScheduleRequest(LocalDate effectiveDate, BigDecimal newSalary, BigDecimal increasePct, String note) {}
 
     private final SalaryChangeRepository changes;
     private final EmployeeRepository employees;
@@ -153,7 +158,7 @@ public class SalaryIncreaseService {
             Employee e = ch.getEmployee();
             if (e.getMonthlySalary() == null) continue;
             BigDecimal old = e.getMonthlySalary();
-            BigDecimal neu = raise(old, ch.getIncreasePct());
+            BigDecimal neu = ch.getTargetSalary() != null ? ch.getTargetSalary() : raise(old, ch.getIncreasePct());
             e.setMonthlySalary(neu);
             ch.markApplied(old, neu);
             out.add(e.getEmployeeId() + " salary " + old.toPlainString() + " → " + neu.toPlainString() + " (+" + ch.getIncreasePct().stripTrailingZeros().toPlainString() + "%)");
@@ -208,6 +213,65 @@ public class SalaryIncreaseService {
         return n;
     }
 
+    // ================================================================== one person, from their profile
+
+    /**
+     * Schedules a salary change for one person from the first day of a month: a new salary, or a percentage (a cut is
+     * allowed, e.g. a correction). The daily job applies it on that day; a month already started applies straight away.
+     */
+    @Transactional
+    public ChangeDto schedule(Long employeePk, ScheduleRequest req) {
+        if (!Access.can(Permission.SEE_SALARY) || !Access.can(Permission.SEE_SALARY_INCREASES))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Scheduling a salary change needs the salary and salary-increase permissions.", null);
+        Employee e = employees.findById(employeePk).orElseThrow(() -> ApiException.notFound("Employee not found."));
+        if (e.getMonthlySalary() == null) throw ApiException.rule("Enter their current salary first.", Map.of("newSalary", "The profile has no current salary to change from."));
+        if (req.effectiveDate() == null) throw ApiException.rule("Choose the month it starts.", Map.of("effectiveDate", "Pick a month."));
+        LocalDate today = clock.today();
+        LocalDate from = req.effectiveDate().withDayOfMonth(1);
+        if (from.isBefore(today.withDayOfMonth(1)) || from.isAfter(today.plusYears(2)))
+            throw ApiException.rule("Month out of range.", Map.of("effectiveDate", "Choose this month or a month within the next two years."));
+        if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(from))
+            throw ApiException.rule("They leave before then.", Map.of("effectiveDate", "Their last working day is " + e.getLastWorkingDay() + "."));
+        boolean byAmount = req.newSalary() != null;
+        if (byAmount == (req.increasePct() != null)) throw ApiException.rule("Enter either the new salary or the percentage.", Map.of("newSalary", "One of the two."));
+        if (changes.findByEmployeeIdOrderByEffectiveDateDescIdDesc(e.getId()).stream()
+                .anyMatch(c -> c.getStatus() == Status.SCHEDULED && c.getEffectiveDate().equals(from)))
+            throw ApiException.rule("A change is already scheduled for that month.", Map.of("effectiveDate", "Cancel that one first, or pick another month."));
+        BigDecimal base = projectedSalary(e, from);
+        BigDecimal pct, target = null;
+        if (byAmount) {
+            if (req.newSalary().signum() <= 0) throw ApiException.rule("Enter the new salary.", Map.of("newSalary", "Must be more than zero."));
+            target = req.newSalary().setScale(2, RoundingMode.HALF_UP);
+            if (target.compareTo(base) == 0) throw ApiException.rule("That is already their salary then.", Map.of("newSalary", "Enter a different amount."));
+            pct = target.divide(base, 6, RoundingMode.HALF_UP).subtract(BigDecimal.ONE).movePointRight(2).setScale(3, RoundingMode.HALF_UP);
+        } else {
+            pct = req.increasePct().setScale(3, RoundingMode.HALF_UP);
+            if (pct.signum() == 0 || pct.compareTo(BigDecimal.valueOf(-50)) < 0 || pct.compareTo(BigDecimal.valueOf(200)) > 0)
+                throw ApiException.rule("Check the percentage.", Map.of("increasePct", "Between -50% and +200%, not zero."));
+        }
+        if (pct.abs().compareTo(new BigDecimal("9999")) > 0) throw ApiException.rule("Check the new salary.");
+        String note = req.note() == null || req.note().isBlank() ? null : req.note().trim().substring(0, Math.min(300, req.note().trim().length()));
+        String batch = "ADJ-" + from.toString().substring(0, 7).replace("-", "") + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        SalaryChange ch = new SalaryChange(e, batch, from, pct, "Profile", AuditService.currentUser());
+        ch.setTarget(target, note);
+        changes.save(ch);
+        BigDecimal after = target != null ? target : raise(base, pct);
+        audit.record("SALARY_CHANGE_SCHEDULED", "Employee", e.getId(), e.getEmployeeId(),
+                "Salary " + base.toPlainString() + " → " + after.toPlainString() + " from " + from + (note == null ? "" : " (" + note + ")"));
+        if (!from.isAfter(today)) applyDue(today);   // this month: now
+        return dto(ch);
+    }
+
+    /** Cancels one of this person's scheduled changes. */
+    @Transactional
+    public void cancelFor(Long employeePk, Long changeId) {
+        SalaryChange ch = changes.findById(changeId).filter(c -> c.getEmployee().getId().equals(employeePk))
+                .orElseThrow(() -> ApiException.notFound("Salary change not found."));
+        if (!Access.can(Permission.SEE_SALARY) || !Access.can(Permission.SEE_SALARY_INCREASES))
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Cancelling a salary change needs the salary and salary-increase permissions.", null);
+        cancel(ch.getId(), null);
+    }
+
     // ================================================================== helpers
 
     /** Salary on the effective date: current salary with any earlier scheduled increases applied. */
@@ -216,17 +280,17 @@ public class SalaryIncreaseService {
         List<SalaryChange> pending = new ArrayList<>(changes.findByEmployeeIdOrderByEffectiveDateDescIdDesc(e.getId()));
         pending.sort(Comparator.comparing(SalaryChange::getEffectiveDate));
         for (SalaryChange ch : pending)
-            if (ch.getStatus() == Status.SCHEDULED && ch.getEffectiveDate().isBefore(date)) s = raise(s, ch.getIncreasePct());
+            if (ch.getStatus() == Status.SCHEDULED && ch.getEffectiveDate().isBefore(date)) s = ch.getTargetSalary() != null ? ch.getTargetSalary() : raise(s, ch.getIncreasePct());
         return s;
     }
 
     private ChangeDto dto(SalaryChange ch) {
         Employee e = ch.getEmployee();
         BigDecimal projected = ch.getStatus() == Status.SCHEDULED && e.getMonthlySalary() != null
-                ? raise(projectedSalary(e, ch.getEffectiveDate()), ch.getIncreasePct()) : null;
+                ? (ch.getTargetSalary() != null ? ch.getTargetSalary() : raise(projectedSalary(e, ch.getEffectiveDate()), ch.getIncreasePct())) : null;
         return new ChangeDto(ch.getId(), ch.getBatchId(), e.getId(), e.getEmployeeId(), e.getFullName(), ch.getEffectiveDate(),
                 ch.getIncreasePct(), ch.getOldSalary(), ch.getNewSalary(), projected, ch.getStatus().name(), ch.getSourceFile(),
-                ch.getCreatedBy(), ch.getCreatedAt(), ch.getAppliedAt());
+                ch.getCreatedBy(), ch.getCreatedAt(), ch.getAppliedAt(), ch.getTargetSalary(), ch.getNote());
     }
 
     static BigDecimal raise(BigDecimal salary, BigDecimal pct) {

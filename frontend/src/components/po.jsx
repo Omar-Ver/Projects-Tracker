@@ -13,6 +13,7 @@ import { PositionModal } from './Positions'
 import PastWorkModal from './PastWork'
 import PoConsumption from './PoConsumption'
 import PoFileUpdate from './PoFileUpdate'
+import { PoPurgeDialog } from './PoPurge'
 
 export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const { can } = useAuth()
@@ -62,6 +63,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   const [charges, setCharges] = useState([])
   const [chargeLine, setChargeLine] = useState(null) // the line a charge is being added to
   const [chargeDelete, setChargeDelete] = useState(null)
+  const [purging, setPurging] = useState(false) // deleting it with everything on it
   const loadCharges = () => api.get(`/api/purchase-orders/${po.poId}/line-charges`).then(setCharges).catch(() => setCharges([]))
   useEffect(() => { if (expanded) loadCharges() }, [expanded, po.poId]) // eslint-disable-line react-hooks/exhaustive-deps
   const m = po.metrics
@@ -143,7 +145,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
           </>}
           <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setConsumptionOpen(true)} title="Month-by-month consumption summary"><BarChart3 className="h-3.5 w-3.5" />Consumption</button>
           <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setHistoryOpen(true)}><HistoryIcon className="h-3.5 w-3.5" />History</button>
-          {can.del.pos && <button className="btn-ghost ml-auto px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400" onClick={() => setConfirm({ kind: 'po' })}><Trash2 className="h-3.5 w-3.5" />Delete PO</button>}
+          {can.poDeleteAll && <button className={`btn-ghost px-2.5 py-1.5 text-xs text-rose-700 dark:text-rose-400 ml-auto`} onClick={() => setPurging(true)} title="For a PO added by mistake: deletes it with its allocations, invoices, splits, charges and rewards. People on it stay and are flagged as needing a PO."><Trash2 className="h-3.5 w-3.5" />Delete with everything</button>}
+          {can.del.pos && <button className={`btn-ghost px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400 ${can.poDeleteAll ? '' : 'ml-auto'}`} onClick={() => setConfirm({ kind: 'po' })}><Trash2 className="h-3.5 w-3.5" />Delete PO</button>}
         </div>
       )}
       <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title={`Change history · ${po.poNumber}`} width="max-w-2xl">
@@ -288,6 +291,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
 
       {fullPo && <EditPoModal open={editing} onClose={() => setEditing(false)} po={fullPo} projects={projects} onSaved={onChanged} />}
       {fullPo && <LineModal open={!!lineModal} onClose={() => setLineModal(null)} po={fullPo} line={lineModal?.line} onSaved={onChanged} />}
+      {purging && <PoPurgeDialog po={po} onClose={() => setPurging(false)} onDone={() => { setPurging(false); onChanged() }} />}
       <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} onConfirm={onConfirm} busy={busy}
         danger={confirm?.kind !== 'status'}
         title={confirm?.kind === 'po' ? 'Delete purchase order?' : confirm?.kind === 'line' ? 'Delete line item?' : closed ? 'Reopen PO?' : 'Close PO?'}

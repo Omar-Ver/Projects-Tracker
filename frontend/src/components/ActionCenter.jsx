@@ -125,7 +125,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
             <p>{poNumber ? `Nobody is left on ${poNumber} and its lines have budget for the coming months.` : 'No one is on a closed, ended or soon-ending PO, and every PO line has budget for the coming months.'}</p>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-7">
           <ApprovalNotices items={approvals} onOpen={onClose} />
           {decisions.length > 0 && <DecisionNotices items={decisions} onOpen={onClose} />}
           {filled.length > 0 && <FilledNotices items={filled} onOpen={onClose} />}

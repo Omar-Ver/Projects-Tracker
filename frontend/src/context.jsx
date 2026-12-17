@@ -18,16 +18,16 @@ export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([])
   const idRef = useRef(0)
   const dismiss = useCallback((id) => setToasts((t) => t.filter((x) => x.id !== id)), [])
-  const push = useCallback((type, title, message) => {
+  const push = useCallback((type, title, message, ms) => {
     const id = ++idRef.current
     setToasts((t) => [...t.slice(-4), { id, type, title, message }])
-    setTimeout(() => dismiss(id), type === 'error' ? 7000 : 5000)
+    setTimeout(() => dismiss(id), ms || (type === 'error' ? 7000 : 5000))
   }, [dismiss])
   const value = useMemo(() => ({
     success: (t, m) => push('success', t, m),
     error: (t, m) => push('error', t, m),
     warning: (t, m) => push('warning', t, m),
-    info: (t, m) => push('info', t, m),
+    info: (t, m, ms) => push('info', t, m, ms),
   }), [push])
 
   return (
@@ -148,6 +148,8 @@ export function AuthProvider({ children }) {
         ['netRevenue', 'SEE_NET_REVENUE'], ['netPeople', 'SEE_NET_REVENUE_PEOPLE'],
       ].map(([k, perm]) => [k, has('ADMIN') || has(perm)])),
       // deleting needs "Delete Records" plus the permission for that area
+      // a PO added by mistake, deleted with everything on it (granted in Administration)
+      poDeleteAll: has('ADMIN') || has('PO_DELETE_ALL'),
       del: {
         projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('POS'),
         employees: has('DELETE') && has('EMPLOYEES_EDIT'), invoices: has('DELETE') && has('INVOICES'),

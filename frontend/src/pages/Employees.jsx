@@ -14,7 +14,7 @@ import { AssignPoModal, PoMissingBadge, PositionModal } from '../components/Posi
 import { BulkBar } from '../components/BulkActions'
 import { ExcelExportButton } from '../components/ExcelExport'
 import { CancelVacancyModal, HoldVacancyModal, VacancyLinksModal } from '../components/VacancyEdit'
-import { TeamFilter, TeamInput, teamMatches, useTeams } from '../components/Teams'
+import { NO_TEAM, TeamFilter, TeamInput, teamMatches } from '../components/Teams'
 import { HrCode } from '../components/FieldUpdates'
 import { SpecialPriceTag } from '../components/UnitPrice'
 
@@ -138,13 +138,23 @@ function SortHeader({ k, sort, onSort, sorts, children, className = '' }) {
 }
 /** Tick one or several positions (roles); nothing ticked = all. */
 function PositionFilter({ rows, value, onChange }) {
-  const options = useMemo(() => {
-    const seen = new Map()
-    ;(rows || []).forEach((r) => { const t = (r.role || '').trim(); if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t) })
-    return [...seen.values()].sort(byText).map((t) => ({ value: t, label: t }))
-  }, [rows])
+  // what is ticked stays listed even when the other filters leave nobody in it (so it can be unticked)
+  const options = useMemo(() => uniqueText([...(rows || []).map((r) => r.role), ...value]).map((t) => ({ value: t, label: t })), [rows, value])
   return <MultiSelect options={options} value={value} onChange={onChange} allLabel="All positions" noun="positions" icon={Briefcase} ariaLabel="Position" />
 }
+/** Text values once each (case and spaces ignored), A–Z. */
+const uniqueText = (list) => {
+  const seen = new Map()
+  list.forEach((t) => { const x = (t || '').trim(); if (x && !seen.has(x.toLowerCase())) seen.set(x.toLowerCase(), x) })
+  return [...seen.values()].sort(byText)
+}
+/**
+ * Each filter lists only what the other filters leave: tick "Vacant" and the projects, teams and positions on offer are
+ * those that have a vacant position; pick a project too and they narrow to that project. tests: { name: row => bool }.
+ */
+const facetRows = (rows, tests, skip) => (rows || []).filter((r) => Object.entries(tests).every(([k, t]) => k === skip || t(r)))
+/** The choices of a single-pick filter, with the picked one kept even when nothing is left in it. */
+const facetOptions = (values, picked, ignore) => uniqueText([...values, picked && picked !== ignore ? picked : null])
 const positionMatches = (role, picked) => !picked.length || picked.some((p) => sameText(p, role))
 
 const EMPLOYEE_STATUS_ORDER = { WAITING_TO_JOIN: 0, HIRED: 1, RESIGNING: 2, RESIGNED: 3 }
@@ -162,7 +172,7 @@ const EMPLOYEE_SORTS = [
 
 /** Profile details the server reports as still empty (only those the viewer may see), in this order. */
 const MISSING_FIELDS = [
-  ['EMPLOYEE_ID', 'Employee ID (temporary)'], ['SALARY', 'Current salary'], ['POSITION_BUDGET', 'Position budget'], ['EMAIL', 'Email'],
+  ['EMPLOYEE_ID', 'Employee ID (temporary)'], ['HIRE_DATE', 'Hiring date'], ['SALARY', 'Current salary'], ['POSITION_BUDGET', 'Position budget'], ['EMAIL', 'Email'],
   ['PHONE', 'Phone'], ['CONTRACT_END', 'Contract end'], ['TEAM', 'Team'],
 ]
 const MISSING_LABEL = Object.fromEntries(MISSING_FIELDS)
@@ -207,8 +217,6 @@ function EmployeeTable() {
   }, [dq, status, field, version])
 
   const [team, setTeam] = useState('')
-  const teams = useTeams()
-  const projects = useMemo(() => [...new Set((rows || []).map((e) => e.projectName).filter(Boolean))].sort(), [rows])
   const [positions, setPositions] = useState([])
   const [sort, setSort] = useState('')
   const [missingPicked, setMissingPicked] = useState([])   // "Missing info" filter: field keys, or ANY
@@ -216,14 +224,25 @@ function EmployeeTable() {
   const chips = showMissing || missingPicked.length > 0
   // Missing info sorts by how many of the picked fields (all, when none) each person is missing
   const sorts = useMemo(() => [...EMPLOYEE_SORTS, { key: 'missing', label: 'Missing info', get: (e) => missingCount(e, missingPicked), type: 'count' }], [missingPicked])
-  const shown = useMemo(() => sortRows((rows || []).filter((e) => (!project || e.projectName === project) && teamMatches(e.team, team)
-    && positionMatches(e.role, positions) && missingMatches(e, missingPicked)), sorts, sort), [rows, project, team, positions, sort, missingPicked, sorts])
-  // the Missing info choices, each with how many people (in the list) miss it
+  // the filters narrow each other: each one lists only what the others leave
+  const tests = useMemo(() => ({
+    project: (e) => !project || e.projectName === project,
+    team: (e) => teamMatches(e.team, team),
+    position: (e) => positionMatches(e.role, positions),
+    missing: (e) => missingMatches(e, missingPicked),
+  }), [project, team, positions, missingPicked])
+  const shown = useMemo(() => sortRows(facetRows(rows, tests), sorts, sort), [rows, tests, sort, sorts])
+  const projects = useMemo(() => facetOptions(facetRows(rows, tests, 'project').map((e) => e.projectName), project), [rows, tests, project])
+  const teamRows = useMemo(() => facetRows(rows, tests, 'team'), [rows, tests])
+  const teamChoices = useMemo(() => facetOptions(teamRows.map((e) => e.team), team, NO_TEAM), [teamRows, team])
+  const positionRows = useMemo(() => facetRows(rows, tests, 'position'), [rows, tests])
+  // the Missing info choices, each with how many people (left by the other filters) miss it
   const missingOptions = useMemo(() => {
-    const n = (k) => (rows || []).filter((e) => (e.missing || []).includes(k)).length
-    const any = (rows || []).filter((e) => (e.missing || []).length).length
-    return [{ value: 'ANY', label: `Anything missing (${any})` }, ...MISSING_FIELDS.filter(([k]) => n(k) > 0).map(([k, l]) => ({ value: k, label: `${l} (${n(k)})` }))]
-  }, [rows])
+    const left = facetRows(rows, tests, 'missing')
+    const n = (k) => left.filter((e) => (e.missing || []).includes(k)).length
+    const any = left.filter((e) => (e.missing || []).length).length
+    return [{ value: 'ANY', label: `Anything missing (${any})` }, ...MISSING_FIELDS.filter(([k]) => n(k) > 0 || missingPicked.includes(k)).map(([k, l]) => ({ value: k, label: `${l} (${n(k)})` }))]
+  }, [rows, tests, missingPicked])
   const today = date?.systemDate || ''
 
   // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
@@ -277,8 +296,8 @@ function EmployeeTable() {
           <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
             <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
           </select>
-          <TeamFilter value={team} onChange={setTeam} teams={teams} className="w-full" />
-          <PositionFilter rows={rows} value={positions} onChange={setPositions} />
+          <TeamFilter value={team} onChange={setTeam} teams={teamChoices} noTeam={team === NO_TEAM || teamRows.some((e) => !e.team?.trim())} className="w-full" />
+          <PositionFilter rows={positionRows} value={positions} onChange={setPositions} />
           <MultiSelect options={missingOptions} value={missingPicked} onChange={setMissingPicked} allLabel="Missing info: any or none" noun="missing fields" icon={AlertCircle} ariaLabel="Missing info" />
           <SortPicker value={sort} onChange={setSort} sorts={sorts} />
         </div>
@@ -438,7 +457,6 @@ export function VacancyTable() {
   const [q, setQ] = useState('')
   const [project, setProject] = useState('')
   const [team, setTeam] = useState('')
-  const teams = useTeams()
   const dq = useDebounced(q, 200)
   const [rows, setRows] = useState(null)
   const [assigning, setAssigning] = useState(null)
@@ -453,19 +471,30 @@ export function VacancyTable() {
     api.get('/api/vacancies').then((r) => setRows(r.filter((v) => v.status !== 'FILLED'))).catch(() => setRows([]))
   }, [version])
 
-  const projects = useMemo(() => [...new Set((rows || []).map((v) => v.projectName).filter(Boolean))].sort(), [rows])
-  // Same idea as the employee search: role, recruiting notes, PO, line, project, who it replaces or who filled it, #id
-  const matching = useMemo(() => {
+  // the filters narrow each other: each one (status chips included) lists only what all the others leave, so ticking
+  // "Vacant" offers only projects, teams and positions that have a vacant one, and combining them narrows further.
+  // Same search as for employees: role, recruiting notes, PO, line, project, who it replaces or who filled it, #id
+  const tests = useMemo(() => {
     const needle = dq.trim().toLowerCase()
-    return (rows || []).filter((v) => (!project || v.projectName === project) && teamMatches(v.team, team) && positionMatches(v.role, positions) && (!needle || [
-      v.role, v.team, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
-      v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, `#${v.id}`, String(v.id),
-    ].some((x) => x && String(x).toLowerCase().includes(needle))))
-  }, [rows, dq, project, team, positions])
+    return {
+      search: (v) => !needle || [
+        v.role, v.team, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
+        v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, `#${v.id}`, String(v.id),
+      ].some((x) => x && String(x).toLowerCase().includes(needle)),
+      status: (v) => !statuses.length || statuses.includes(positionKind(v)),
+      project: (v) => !project || v.projectName === project,
+      team: (v) => teamMatches(v.team, team),
+      position: (v) => positionMatches(v.role, positions),
+    }
+  }, [dq, statuses, project, team, positions])
   // the chips count what the other filters leave, so the numbers always add up to what you'd see
+  const matching = useMemo(() => facetRows(rows, tests, 'status'), [rows, tests])
   const counts = useMemo(() => Object.fromEntries(VACANCY_STATUSES.map(([k]) => [k, matching.filter((v) => positionKind(v) === k).length])), [matching])
-  const shown = useMemo(() => sortRows(matching.filter((v) => !statuses.length || statuses.includes(positionKind(v))), VACANCY_SORTS, sort),
-    [matching, statuses, sort])
+  const shown = useMemo(() => sortRows(facetRows(rows, tests), VACANCY_SORTS, sort), [rows, tests, sort])
+  const projects = useMemo(() => facetOptions(facetRows(rows, tests, 'project').map((v) => v.projectName), project), [rows, tests, project])
+  const teamRows = useMemo(() => facetRows(rows, tests, 'team'), [rows, tests])
+  const teamChoices = useMemo(() => facetOptions(teamRows.map((v) => v.team), team, NO_TEAM), [teamRows, team])
+  const positionRows = useMemo(() => facetRows(rows, tests, 'position'), [rows, tests])
   const toggleStatus = (k) => setStatuses((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
   const allStatuses = !statuses.length || statuses.length === VACANCY_STATUSES.length
 
@@ -509,8 +538,8 @@ export function VacancyTable() {
           <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
             <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
           </select>
-          <TeamFilter value={team} onChange={setTeam} teams={teams} className="w-full" />
-          <PositionFilter rows={rows} value={positions} onChange={setPositions} />
+          <TeamFilter value={team} onChange={setTeam} teams={teamChoices} noTeam={team === NO_TEAM || teamRows.some((v) => !v.team?.trim())} className="w-full" />
+          <PositionFilter rows={positionRows} value={positions} onChange={setPositions} />
           <SortPicker value={sort} onChange={setSort} sorts={VACANCY_SORTS} />
         </div>
         {/* status: tick one or several; "All" ticks every one */}

@@ -28,9 +28,11 @@ public class ActionController {
     private final ActionService actions;
     private final SavedFilterRepository saved;
     private final com.poms.service.LwdReminderService lwdReminders;
+    private final com.poms.service.HireDateReminderService hireDateReminders;
 
-    public ActionController(ActionService actions, SavedFilterRepository saved, com.poms.service.LwdReminderService lwdReminders) {
-        this.actions = actions; this.saved = saved; this.lwdReminders = lwdReminders;
+    public ActionController(ActionService actions, SavedFilterRepository saved, com.poms.service.LwdReminderService lwdReminders,
+                            com.poms.service.HireDateReminderService hireDateReminders) {
+        this.actions = actions; this.saved = saved; this.lwdReminders = lwdReminders; this.hireDateReminders = hireDateReminders;
     }
 
     /** People resigned without a last working day that the signed-in user is due to be reminded about (the pop-up). */
@@ -43,6 +45,15 @@ public class ActionController {
     @PostMapping("/actions/lwd-reminders/snooze")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void snooze(@Valid @RequestBody SnoozeRequest req) { lwdReminders.snooze(req.employeeIds(), req.remindOn()); }
+
+    /** Positions filled before the hiring date was known that the signed-in user is due to be reminded about (the pop-up). */
+    @GetMapping("/actions/hire-date-reminders")
+    public List<com.poms.service.HireDateReminderService.DueReminder> hireDateReminders() { return hireDateReminders.due(); }
+
+    /** Remind me again on a date, or in 2 days when no date is given. */
+    @PostMapping("/actions/hire-date-reminders/snooze")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void snoozeHireDate(@Valid @RequestBody SnoozeRequest req) { hireDateReminders.snooze(req.employeeIds(), req.remindOn()); }
 
     /** People and vacancies on closed / expired / soon-ending POs; poId narrows it to one PO. */
     @GetMapping("/actions")

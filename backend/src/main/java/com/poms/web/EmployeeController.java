@@ -12,6 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -59,6 +60,12 @@ public class EmployeeController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Onboard a candidate (PO line item or open vacancy is mandatory)")
     public EmployeeDetail create(@Valid @RequestBody CreateEmployeeRequest req) { return service.create(req); }
+
+    public record HireDateRequest(LocalDate hireDate) {}
+
+    @PutMapping("/employees/{id}/hire-date")
+    @Operation(summary = "Set the hiring date of a position filled before it was known (puts them on the PO line from that day)")
+    public EmployeeDetail setHireDate(@PathVariable Long id, @RequestBody HireDateRequest req) { return service.setHireDate(id, req.hireDate()); }
 
     @PutMapping("/employees/{id}")
     @Operation(summary = "Update personal / financial details")

@@ -10,4 +10,5 @@ public interface EmployeeRewardRepository extends JpaRepository<EmployeeReward, 
     List<EmployeeReward> findByBillingYearAndBillingMonth(int year, int month);
     long countByLineItemId(Long lineItemId);
     long countByLineItemPurchaseOrderId(Long purchaseOrderId);
+    List<EmployeeReward> findByLineItemPurchaseOrderId(Long purchaseOrderId);
 }

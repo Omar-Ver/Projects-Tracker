@@ -21,7 +21,9 @@ public class PersonalDocumentController {
 
     private final AttachmentService service;
 
-    public PersonalDocumentController(AttachmentService service) { this.service = service; }
+    private final com.poms.service.OfficePdfService office;
+
+    public PersonalDocumentController(AttachmentService service, com.poms.service.OfficePdfService office) { this.service = service; this.office = office; }
 
     @GetMapping
     public List<AttachmentDto> list(@PathVariable Long employeeId) { return service.list(employeeId, true); }
@@ -30,10 +32,33 @@ public class PersonalDocumentController {
     @GetMapping("/types")
     public List<String> types() { return AttachmentService.DOC_TYPES; }
 
+    /** An e-mail dropped on the card: what it holds, so the person picks what to keep (nothing is saved yet). */
+    @PostMapping(value = "/email-preview", consumes = "multipart/form-data")
+    public AttachmentService.EmailPeek emailPreview(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file) throws IOException {
+        return service.peekEmail(employeeId, file.getOriginalFilename(), file.getBytes(), true);
+    }
+
+    /** Keeps the chosen attachments of the dropped e-mail, each as if attached by hand. */
+    @PostMapping(value = "/from-email", consumes = "multipart/form-data")
+    public List<AttachmentDto> fromEmail(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file,
+                                         @RequestParam List<Integer> indexes, @RequestParam(required = false) List<String> docTypes) throws IOException {
+        return service.addFromEmail(employeeId, file.getOriginalFilename(), file.getBytes(), indexes, docTypes, true);
+    }
+
     @PostMapping(consumes = "multipart/form-data")
     public AttachmentDto add(@PathVariable Long employeeId, @RequestParam("file") MultipartFile file,
                              @RequestParam(required = false) String docType, @RequestParam(required = false) String note) throws IOException {
         return service.add(employeeId, file.getOriginalFilename(), file.getBytes(), note, true, docType);
+    }
+
+    /** A Word file as PDF made by LibreOffice: looks the same as in Word. 404 where LibreOffice isn't installed. */
+    @GetMapping("/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable Long employeeId, @PathVariable Long id) {
+        AttachmentService.FileOut f = service.file(employeeId, id, true);
+        byte[] pdf = office.toPdf("p" + id + ":" + java.util.Arrays.hashCode(f.data()), f.fileName(), f.data());
+        if (pdf == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok().contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header("Content-Disposition", "inline").header("Cache-Control", "private, no-store").body(pdf);
     }
 
     /** A Word (.docx) document as HTML, to read it here. */

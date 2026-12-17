@@ -29,7 +29,6 @@ public class ResumeParserService {
 
     private static final Pattern EMAIL = Pattern.compile("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
     private static final Pattern PHONE = Pattern.compile("(?<![\\w])(\\+?\\(?\\d[\\d \\t().-]{6,18}\\d)(?![\\w])");
-    private static final Pattern YEARS = Pattern.compile("(\\d{1,2})\\s*\\+?\\s*(?:years|yrs|year)", Pattern.CASE_INSENSITIVE);
     private static final Pattern LABELLED_NAME = Pattern.compile("^\\s*(?:full\\s*)?name\\s*[:\\-]\\s*(.+)$", Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern LABELLED_ROLE = Pattern.compile("^\\s*(?:title|role|position|designation|current\\s+role|job\\s+title)\\s*[:\\-]\\s*(.+)$", Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     private static final Pattern SKILLS_LINE = Pattern.compile("^\\s*(?:technical\\s+)?skills?\\s*[:\\-]\\s*(.+)$", Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
@@ -47,8 +46,9 @@ public class ResumeParserService {
             "Snowflake", "Databricks", "Machine Learning", "TensorFlow", "PyTorch", "Agile", "Scrum", "Jira", "Figma");
 
     private final EmployeeService employeeService;
+    private final ClockService clock;
 
-    public ResumeParserService(EmployeeService employeeService) { this.employeeService = employeeService; }
+    public ResumeParserService(EmployeeService employeeService, ClockService clock) { this.employeeService = employeeService; this.clock = clock; }
 
     public ParsedResume parse(MultipartFile file) {
         if (file == null || file.isEmpty()) throw ApiException.rule("Please upload a resume file.");
@@ -75,7 +75,8 @@ public class ResumeParserService {
         String phone = findPhone(normalized);
         String fullName = extractName(normalized, lines, email);
         String role = extractRole(normalized, lines, fullName);
-        Integer years = extractYears(normalized);
+        ExperienceCalculator.Result exp = ExperienceCalculator.calculate(normalized, clock == null ? java.time.LocalDate.now() : clock.today());
+        Integer years = exp.years();
         List<String> skills = extractSkills(normalized);
 
         if (email == null) warnings.add("No email address found - please enter it manually.");
@@ -85,7 +86,7 @@ public class ResumeParserService {
 
         UniquenessResult u = employeeService.checkUnique(null, email, phone, excludeId);
         String preview = normalized.length() > 600 ? normalized.substring(0, 600) + "..." : normalized;
-        return new ParsedResume(fileName, fullName, email, phone, role, years, skills, preview, u.conflicts(), warnings);
+        return new ParsedResume(fileName, fullName, email, phone, role, years, skills, preview, u.conflicts(), warnings, exp.note());
     }
 
     // ------------------------------------------------------------------ extraction
@@ -159,16 +160,6 @@ public class ResumeParserService {
             }
         }
         return null;
-    }
-
-    private static Integer extractYears(String text) {
-        Matcher m = YEARS.matcher(text);
-        int best = -1;
-        while (m.find()) {
-            int v = Integer.parseInt(m.group(1));
-            if (v <= 50) best = Math.max(best, v);
-        }
-        return best < 0 ? null : best;
     }
 
     private static List<String> extractSkills(String text) {

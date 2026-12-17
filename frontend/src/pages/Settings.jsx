@@ -97,7 +97,7 @@ function PreferencesForm({ tab }) {
 
 function Section({ title, description, children }) {
   return (
-    <section className="card grid gap-6 p-5 md:grid-cols-3">
+    <section className="card grid gap-7 p-5 md:grid-cols-3">
       <div>
         <h2 className="font-semibold">{title}</h2>
         {description && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{description}</p>}

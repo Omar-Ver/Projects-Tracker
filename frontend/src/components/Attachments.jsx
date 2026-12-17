@@ -8,7 +8,16 @@ import { fmtDateTime } from '../format'
 import { ConfirmDialog, Modal, Spinner } from './ui'
 
 const ACCEPT = '.eml,.msg,.pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp'
-const ACCEPT_PERSONAL = '.pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp'
+const ACCEPT_PERSONAL = '.pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp,.eml,.msg'
+const isEmail = (f) => /\.(eml|msg)$/i.test(f.name)
+// a first guess at the kind of personal document, from its file name (you can change it before saving)
+const GUESS = [
+  [/national|(^|[^a-z])(n?id)([^a-z]|$)|بطاقة|رقم قومي/i, 'National ID'], [/passport|جواز/i, 'Passport'],
+  [/military|army|tagneed|تجنيد|عسكري/i, 'Military status'], [/birth|ميلاد/i, 'Birth certificate'],
+  [/graduat|degree|diploma|certificate of|تخرج|مؤهل/i, 'Graduation certificate'], [/criminal|feesh|fish|فيش|جنائي/i, 'Criminal record'],
+  [/insurance|تأمين/i, 'Social insurance'], [/bank|iban|بنك/i, 'Bank account letter'],
+]
+export const guessDocType = (name, fallback = 'Other') => (GUESS.find(([re]) => re.test(name)) || [null, fallback])[1]
 // the kinds of personal document (the server keeps the same list)
 export const DOC_TYPES = ['National ID', 'Passport', 'Military status', 'Birth certificate', 'Graduation certificate', 'Criminal record', 'Social insurance', 'Bank account letter', 'Other']
 const MAX = 25 * 1024 * 1024
@@ -41,7 +50,9 @@ export function AttachmentsSection({ emp, canEdit, personal = false, onResumeApp
   const [email, setEmail] = useState(null)         // an e-mail being read
   const [removing, setRemoving] = useState(null)
   const [editing, setEditing] = useState(null)     // { id, note, docType }
-  const [docType, setDocType] = useState(DOC_TYPES[0])   // personal: what the next upload is
+  const [types, setTypes] = useState([])           // personal: the kinds shown (none chosen = all)
+  const [sorting, setSorting] = useState(null)     // personal: files waiting for their kind before they are saved
+  const [dropped, setDropped] = useState([])       // e-mails dropped: choose what to keep from each
   const [reading, setReading] = useState(null)     // the caliber CV being read as a resume
   const [word, setWord] = useState(null)           // a Word file being read here
   const input = useRef(null)
@@ -51,15 +62,24 @@ export function AttachmentsSection({ emp, canEdit, personal = false, onResumeApp
   const load = () => api.get(base).then(setList).catch(() => setList([]))
   useEffect(() => { load() }, [emp.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const upload = async (files) => {
-    const ok = [...files].filter((f) => {
+  // e-mails: choose what to keep; personal documents: say what each one is; anything else is attached straight away
+  const upload = (files) => {
+    const all = [...files].filter((f) => {
       if (f.size > MAX) { toast.error(`${f.name} is too large`, 'Files can be up to 25 MB.'); return false }
       return true
     })
+    const mails = all.filter(isEmail), rest = all.filter((f) => !isEmail(f))
+    if (mails.length) setDropped((d) => [...d, ...mails])
+    if (!rest.length) return
+    const fallback = types.length === 1 ? types[0] : 'Other'
+    if (personal) setSorting(rest.map((f) => ({ file: f, docType: guessDocType(f.name, fallback) })))
+    else save(rest.map((f) => ({ file: f })))
+  }
+  const save = async (ok) => {
     if (!ok.length) return
     setUploading((n) => n + ok.length)
     const done = []
-    for (const f of ok) {
+    for (const { file: f, docType } of ok) {
       const fd = new FormData(); fd.append('file', f); if (personal) fd.append('docType', docType)
       try { await api.form(base, fd); done.push(f.name) } catch (e) { toast.error(`Could not attach ${f.name}`, errorText(e)) } finally { setUploading((n) => n - 1) }
     }
@@ -91,7 +111,10 @@ export function AttachmentsSection({ emp, canEdit, personal = false, onResumeApp
     try { await api.del(`${base}/${removing.id}`); toast.success('File removed', removing.fileName); setRemoving(null); load() } catch (e) { toast.error('Could not remove', errorText(e)) }
   }
 
-  const shown = (list || []).filter((a) => filter === 'ALL' || a.kind === filter)
+  const shown = (list || []).filter((a) => personal ? !types.length || types.includes(a.docType) : filter === 'ALL' || a.kind === filter)
+  const typeCount = (t) => (list || []).filter((a) => a.docType === t).length
+  const listedTypes = [...new Set([...DOC_TYPES, ...(list || []).map((a) => a.docType)].filter((t) => t && typeCount(t)))]
+  const toggleType = (t) => setTypes((ts) => ts.includes(t) ? ts.filter((x) => x !== t) : [...ts, t])
   // once a file is the caliber CV, the tick shows only on it (untick it to choose another)
   const hasCv = (list || []).some((a) => a.cv)
   const count = (k) => (list || []).filter((a) => a.kind === k).length
@@ -107,16 +130,28 @@ export function AttachmentsSection({ emp, canEdit, personal = false, onResumeApp
         </h2>
         {uploading > 0 && <span className="flex items-center gap-1.5 text-xs text-slate-500"><Spinner className="h-3.5 w-3.5" />Uploading {uploading}…</span>}
         {canEdit && <>
-          {personal && (
-            <select className="input h-8 w-auto py-0 text-xs" value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="Kind of document to attach">
-              {DOC_TYPES.map((t) => <option key={t}>{t}</option>)}
-            </select>
-          )}
-          <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => input.current?.click()}><Upload className="h-3.5 w-3.5" />Attach{personal ? ` ${docType}` : ''}</button>
+          <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => input.current?.click()}><Upload className="h-3.5 w-3.5" />{personal ? 'Attach documents' : 'Attach'}</button>
           <input ref={input} type="file" multiple accept={personal ? ACCEPT_PERSONAL : ACCEPT} className="hidden" onChange={(e) => { upload(e.target.files); e.target.value = '' }} />
         </>}
       </div>
       {personal && <p className="-mt-1 mb-3 flex items-center gap-1.5 text-xs text-slate-500"><ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />Only people allowed to see personal documents can see this card.</p>}
+
+      {personal && list && list.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-1.5" aria-label="Show documents of these kinds">
+          <button onClick={() => setTypes([])} aria-pressed={!types.length}
+            className={`rounded-full px-2.5 py-1 text-xs font-medium ${!types.length ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>All {list.length}</button>
+          {listedTypes.map((t) => {
+            const on = types.includes(t)
+            return (
+              <button key={t} onClick={() => toggleType(t)} aria-pressed={on}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${on ? 'bg-rose-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'}`}>
+                {on && <Check className="h-3 w-3" />}{t} {typeCount(t)}
+              </button>
+            )
+          })}
+          {types.length > 0 && <span className="text-[11px] text-slate-400">Click more kinds to show them together.</span>}
+        </div>
+      )}
 
       {!personal && list && list.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-1.5" role="tablist">
@@ -134,12 +169,12 @@ export function AttachmentsSection({ emp, canEdit, personal = false, onResumeApp
           <button type="button" disabled={!canEdit} onClick={() => input.current?.click()}
             className="flex w-full flex-col items-center gap-1 rounded-xl border-2 border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500 enabled:hover:border-indigo-300 enabled:hover:bg-indigo-50/40 dark:border-slate-700 dark:enabled:hover:bg-indigo-500/5">
             <Paperclip className="h-5 w-5 text-slate-400" />
-            {canEdit ? <><span className="font-medium text-slate-700 dark:text-slate-200">{personal ? `Drop a scan here or click to attach a ${docType}` : 'Drop files here or click to attach'}</span>
-              <span className="text-xs">{personal ? 'ID, passport, military status… as PDFs, Word files or pictures' : 'E-mails (.eml, .msg), PDFs, Word files and pictures'} · up to 25 MB each</span></>
+            {canEdit ? <><span className="font-medium text-slate-700 dark:text-slate-200">{personal ? 'Drop scans here or click to attach' : 'Drop files here or click to attach'}</span>
+              <span className="text-xs">{personal ? 'ID, passport, military status… as PDFs, Word files or pictures, or an e-mail that has them attached. You say what each one is before it is saved.' : 'E-mails (.eml, .msg), PDFs, Word files and pictures'} · up to 25 MB each</span></>
               : personal ? 'No personal documents yet.' : 'No files yet.'}
           </button>
         ) : (
-          <ul className="space-y-1">
+          shown.length === 0 ? <p className="py-4 text-center text-sm text-slate-500">No {types.join(" or ")} documents yet.</p> : <ul className="space-y-1">
             {shown.map((a) => {
               const k = KIND[a.kind] || KIND.PDF
               return (
@@ -202,6 +237,9 @@ export function AttachmentsSection({ emp, canEdit, personal = false, onResumeApp
       </Modal>
       {email && <EmailViewer base={base} file={email} onClose={() => setEmail(null)} onOutlook={() => inOutlook(email)} />}
       {word && <WordViewer url={`${base}/${word.id}/word`} file={word} onClose={() => setWord(null)} onDownload={() => download(word, ['Word file downloaded', 'Open it from your downloads: it opens in Word.'])} />}
+      {sorting && <SortDocumentsDialog items={sorting} onClose={() => setSorting(null)} onSave={(items) => { setSorting(null); save(items) }} />}
+      {dropped[0] && <EmailDropDialog key={`${dropped[0].name}-${dropped.length}`} base={base} file={dropped[0]} personal={personal} fallbackType={types.length === 1 ? types[0] : 'Other'}
+        onClose={() => setDropped((d) => d.slice(1))} onSaved={() => { setDropped((d) => d.slice(1)); load() }} />}
       {reading && <ResumeApplyDialog emp={emp} url={`${base}/${reading.id}/resume`} file={reading} onApply={onResumeApply} onClose={() => setReading(null)} />}
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} onConfirm={remove} title={personal ? 'Remove this document?' : 'Remove this file?'} confirmLabel={personal ? 'Remove document' : 'Remove file'}>
         <p><b>{removing?.fileName}</b> is removed from {emp.fullName}'s profile. This can't be undone.</p>
@@ -284,7 +322,7 @@ function ResumeApplyDialog({ emp, url, file, onApply, onClose }) {
   const added = (r?.skills || []).filter((s) => !current.some((c) => sameSkill(c, s)))
   const rows = r ? [
     added.length > 0 && { key: 'skills', label: 'Skills', from: current.length ? current.join(', ') : '—', to: [...current, ...added].join(', '), note: `adds ${added.join(', ')}` },
-    r.experienceYears != null && r.experienceYears !== emp.experienceYears && { key: 'experienceYears', label: 'Experience', from: emp.experienceYears != null ? `${emp.experienceYears} years` : '—', to: `${r.experienceYears} years` },
+    r.experienceYears != null && r.experienceYears !== emp.experienceYears && { key: 'experienceYears', label: 'Experience', from: emp.experienceYears != null ? `${emp.experienceYears} years` : '—', to: `${r.experienceYears} years`, note: r.experienceNote },
     r.role && r.role !== emp.role && { key: 'role', label: 'Title / role', from: emp.role || '—', to: r.role },
   ].filter(Boolean) : []
   const chosen = rows.filter((x) => pick[x.key])
@@ -349,19 +387,135 @@ const WORD_STYLE = '<style>body{font:14px/1.55 Calibri,Segoe UI,Arial,sans-serif
 
 /** A Word file read here (converted to simple HTML; the layout may differ a little from Word). */
 function WordViewer({ url, file, onClose, onDownload }) {
+  // first the exact look (the server turns the file into a PDF with LibreOffice), else the simple HTML preview
+  const [pdf, setPdf] = useState(null)
   const [html, setHtml] = useState(null)
   const [error, setError] = useState(null)
-  useEffect(() => { api.get(url).then((r) => setHtml(r.html)).catch((e) => setError(errorText(e))) }, [url])
+  useEffect(() => {
+    let gone = false, blobUrl = null
+    fetch(url.replace(/\/word$/, '/pdf'), { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.blob() : null))
+      .catch(() => null)
+      .then((b) => {
+        if (gone) return
+        if (b) { blobUrl = URL.createObjectURL(b); setPdf(blobUrl); return }
+        api.get(url).then((r) => !gone && setHtml(r.html)).catch((e) => !gone && setError(errorText(e)))
+      })
+    return () => { gone = true; if (blobUrl) URL.revokeObjectURL(blobUrl) }
+  }, [url])
   return (
-    <Modal open onClose={onClose} title={file.fileName} width="max-w-4xl"
+    <Modal open onClose={onClose} title={file.fileName} width="max-w-5xl"
       footer={<>
-        <span className="mr-auto text-xs text-slate-500">A preview: the layout may differ a little from Word.</span>
+        <span className="mr-auto text-xs text-slate-500">{pdf ? 'Shown as it looks in Word.' : html != null ? 'A simple preview: the layout may differ a little from Word.' : ''}</span>
+        {pdf && <button className="btn-secondary" onClick={() => window.open(pdf, '_blank', 'noopener')}><ExternalLink className="h-4 w-4" />Open in a new tab</button>}
         <button className="btn-secondary" onClick={onDownload}><Download className="h-4 w-4" />Download to open in Word</button>
         <button className="btn-primary" onClick={onClose}>Close</button>
       </>}>
       {error ? <p className="text-sm text-rose-600">{error}</p>
-        : html == null ? <div className="flex justify-center p-8"><Spinner /></div>
+        : pdf ? <iframe title="Word document" src={`${pdf}#view=FitH&navpanes=0`} className="h-[75vh] w-full rounded-lg border border-slate-200 bg-white dark:border-slate-700" />
+        : html == null ? <div className="flex flex-col items-center gap-2 p-8 text-xs text-slate-500"><Spinner />Preparing the document…</div>
         : <iframe title="Word document" sandbox="" srcDoc={FRAME_HEAD + WORD_STYLE + html} className="h-[70vh] w-full rounded-lg border border-slate-200 bg-white dark:border-slate-700" />}
+    </Modal>
+  )
+}
+
+/** Personal documents: say what each file is (a first guess comes from its name) before it is saved. */
+function SortDocumentsDialog({ items, onClose, onSave }) {
+  const [rows, setRows] = useState(items)
+  const set = (i, docType) => setRows((r) => r.map((x, j) => (j === i ? { ...x, docType } : x)))
+  return (
+    <Modal open onClose={onClose} title={rows.length === 1 ? 'What is this document?' : `What are these ${rows.length} documents?`} width="max-w-xl"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-primary" onClick={() => onSave(rows)}><Upload className="h-4 w-4" />Attach {rows.length === 1 ? 'it' : `all ${rows.length}`}</button></>}>
+      <p className="mb-3 text-sm text-slate-500">Guessed from the file name: check each one and change it if needed.</p>
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        {rows.map((r, i) => (
+          <li key={i} className="flex items-center gap-3 py-2">
+            <FileText className="h-4 w-4 shrink-0 text-slate-400" />
+            <span className="min-w-0 flex-1 truncate text-sm" title={r.file.name}>{r.file.name}<span className="ml-1 text-xs text-slate-400">({size(r.file.size)})</span></span>
+            <select className="input h-8 w-48 py-0 text-xs" value={r.docType} onChange={(e) => set(i, e.target.value)} aria-label={`Kind of document for ${r.file.name}`}>
+              {DOC_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </select>
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  )
+}
+
+/**
+ * An e-mail dropped on the card: lists its attachments to keep, each saved as if attached by hand. On the Files card
+ * the e-mail itself can be kept too (or only it); personal documents keep attachments only, each with its kind.
+ */
+function EmailDropDialog({ base, file, personal, fallbackType, onClose, onSaved }) {
+  const toast = useToast()
+  const [peek, setPeek] = useState(null)
+  const [error, setError] = useState(null)
+  const [picked, setPicked] = useState({})        // index -> docType ('' on the Files card)
+  const [keepMail, setKeepMail] = useState(!personal)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    const fd = new FormData(); fd.append('file', file)
+    api.form(`${base}/email-preview`, fd).then((p) => {
+      setPeek(p)
+      const pick = {}
+      p.attachments.filter((a) => a.supported).forEach((a) => { pick[a.index] = personal ? guessDocType(a.name, fallbackType) : '' })
+      setPicked(pick)
+    }).catch((e) => setError(errorText(e)))
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = Object.keys(picked).map(Number)
+  const toggle = (a) => setPicked((p) => { const n = { ...p }; if (a.index in n) delete n[a.index]; else n[a.index] = personal ? guessDocType(a.name, fallbackType) : ''; return n })
+  const nothing = !chosen.length && !keepMail
+  const keep = async () => {
+    setBusy(true)
+    try {
+      const kept = []
+      if (keepMail) { const fd = new FormData(); fd.append('file', file); await api.form(base, fd); kept.push('the e-mail') }
+      if (chosen.length) {
+        const fd = new FormData(); fd.append('file', file)
+        chosen.forEach((i) => { fd.append('indexes', i); if (personal) fd.append('docTypes', picked[i]) })
+        const added = await api.form(`${base}/from-email`, fd)
+        kept.push(added.length === 1 ? added[0].fileName : `${added.length} attachments`)
+      }
+      toast.success('Attached', `Kept ${kept.join(' and ')} from ${file.name}.`)
+      onSaved()
+    } catch (e) { toast.error('Could not attach', errorText(e)); setBusy(false) }
+  }
+  const label = !chosen.length ? 'Keep the e-mail' : keepMail ? `Keep the e-mail and ${chosen.length} attachment${chosen.length > 1 ? 's' : ''}` : `Keep ${chosen.length} attachment${chosen.length > 1 ? 's' : ''} only`
+  return (
+    <Modal open onClose={onClose} title="What do you want to keep from this e-mail?" width="max-w-2xl"
+      footer={<><button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+        <button className="btn-primary" onClick={keep} disabled={busy || !peek || nothing}>{busy ? <Spinner className="h-4 w-4" /> : <Check className="h-4 w-4" />}{label}</button></>}>
+      <div className="mb-3 flex items-start gap-2 rounded-lg bg-sky-50 p-3 text-sm dark:bg-sky-500/10">
+        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
+        <div className="min-w-0"><p className="truncate font-medium">{peek?.subject || file.name}</p>{peek?.from && <p className="truncate text-xs text-slate-500">From {peek.from}</p>}</div>
+      </div>
+      {error ? <p className="text-sm text-rose-600">{error}</p>
+        : !peek ? <div className="flex justify-center p-6"><Spinner /></div>
+        : <>
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Its attachments</p>
+          {peek.attachments.length === 0 ? <p className="text-sm text-slate-500">This e-mail has no attachments.</p> : (
+            <ul className="mb-3 divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
+              {peek.attachments.map((a) => (
+                <li key={a.index} className={`flex items-center gap-3 px-3 py-2 ${a.supported ? '' : 'opacity-50'}`}>
+                  <input type="checkbox" className="h-4 w-4" checked={a.index in picked} disabled={!a.supported} onChange={() => toggle(a)} aria-label={`Keep ${a.name}`} />
+                  <span className="min-w-0 flex-1 truncate text-sm" title={a.name}>{a.name}<span className="ml-1 text-xs text-slate-400">({size(a.sizeBytes)}){!a.supported && ' · this kind of file can\'t be kept'}</span></span>
+                  {personal && a.index in picked && (
+                    <select className="input h-8 w-44 py-0 text-xs" value={picked[a.index]} onChange={(e) => setPicked({ ...picked, [a.index]: e.target.value })} aria-label={`Kind of document for ${a.name}`}>
+                      {DOC_TYPES.map((t) => <option key={t}>{t}</option>)}
+                    </select>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {personal ? <p className="text-xs text-slate-500">Each one is saved as a personal document of the kind chosen, as if you had attached it yourself. The e-mail itself isn't kept here.</p> : (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="h-4 w-4" checked={keepMail} onChange={(e) => setKeepMail(e.target.checked)} />
+              Keep the e-mail too <span className="text-xs text-slate-500">(untick to take the attachments only)</span>
+            </label>
+          )}
+        </>}
     </Modal>
   )
 }

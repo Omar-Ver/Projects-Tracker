@@ -23,7 +23,7 @@ public final class EmployeeDtos {
             @Email(message = "Invalid email address") String email,
             @Pattern(regexp = "^$|^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
             @NotBlank(message = "Role is required") String role,
-            @NotNull(message = "Hire date is required") LocalDate hireDate,
+            /* null only while the hiring date isn't known (hireDatePending) */ LocalDate hireDate,
             @PositiveOrZero BigDecimal monthlySalary,
             @Size(max = 2000) String skills,
             @Min(0) @Max(60) Integer experienceYears,
@@ -40,7 +40,9 @@ public final class EmployeeDtos {
             LocalDate replacedLastWorkingDay,
             Boolean additionalHeadcount,
             /* optional special unit price for this person (default: the vacancy's or the PO line's); needs "POs & Vacancies" */
-            @PositiveOrZero BigDecimal unitPrice) {}
+            @PositiveOrZero BigDecimal unitPrice,
+            /* the position is filled but the hiring date isn't known yet (hireDate empty): set later, with reminders */
+            Boolean hireDatePending) {}
 
     /** HR-sheet details shared by onboarding and editing (all optional). */
     public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
@@ -57,7 +59,7 @@ public final class EmployeeDtos {
             @Email(message = "Invalid email address") String email,
             @Pattern(regexp = "^$|^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
             @NotBlank(message = "Role is required") String role,
-            @NotNull(message = "Hire date is required") LocalDate hireDate,
+            /* null only while the hiring date isn't known (hireDatePending) */ LocalDate hireDate,
             @PositiveOrZero BigDecimal monthlySalary,
             @Size(max = 2000) String skills,
             @Min(0) @Max(60) Integer experienceYears,
@@ -157,7 +159,9 @@ public final class EmployeeDtos {
                                 /* the PO (for changing the price) and its line's own unit price: monthlyRate differs when they have a special price */
                                 Long poId, BigDecimal linePrice,
                                 /* entered for dates after its PO ended: billed past the PO end while the line has budget */
-                                boolean pastPoEnd) {}
+                                boolean pastPoEnd,
+                                /* the project's client (e.g. Vodafone) */
+                                String clientName) {}
 
     public record VacancyDto(Long id, String status, String role, BigDecimal monthlyRate, Long lineItemId,
                              String poNumber, String projectName, String lineNumber, String lineDescription,
@@ -231,7 +235,9 @@ public final class EmployeeDtos {
                                  /* who replaced whom, oldest first, with this person in it (self = true); empty if none */
                                  List<ReplacementStep> replacementChain, String exitType, String seniority,
                                  /* blacklisted, with why, by whom and when (the reason only for those dealing with the blacklist) */
-                                 boolean blacklisted, String blacklistReason, String blacklistedBy, LocalDate blacklistedOn) {}
+                                 boolean blacklisted, String blacklistReason, String blacklistedBy, LocalDate blacklistedOn,
+                                 /* the hiring date isn't known yet (hireDate is then empty) */
+                                 boolean hireDatePending) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 
@@ -248,7 +254,7 @@ public final class EmployeeDtos {
      */
     public record ReplacementCandidate(Long employeePk, String employeeId, String fullName, String role, String status,
                                        LocalDate lastWorkingDay, String projectName, String poNumber, String lineNumber,
-                                       Long openVacancyId, boolean onThisLine) {}
+                                       Long openVacancyId, boolean onThisLine, String seniority) {}
 
     /** Record that this person replaces {@code leaverId} (null removes the link). The leaver's last working day only if they have none. */
     public record ReplacesRequest(Long leaverId, LocalDate leaverLastWorkingDay) {}

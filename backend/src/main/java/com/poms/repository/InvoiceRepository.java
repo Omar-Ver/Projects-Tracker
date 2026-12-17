@@ -27,6 +27,10 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
             + "where upper(i.poNumber) = upper(:po) or upper(l.poNumber) = upper(:po) order by i.invoiceNumber")
     List<String> findNumbersByPoNumber(String po);
 
+    /** Invoices with any line on this PO (or issued for it). */
+    @Query("select distinct i from Invoice i left join i.lines l where upper(i.poNumber) = upper(:po) or upper(l.poNumber) = upper(:po) order by i.invoiceNumber")
+    List<Invoice> findTouchingPo(@org.springframework.data.repository.query.Param("po") String po);
+
     @Query("select i.invoiceNumber from Invoice i where i.invoiceNumber like concat(:prefix, '%')")
     List<String> findNumbersStartingWith(String prefix);
 }

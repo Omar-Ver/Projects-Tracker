@@ -66,6 +66,9 @@ public class Employee {
     /** The Employee ID was made up by the system (auto-generated / import placeholder) and still needs the real HR code. */
     @Column(nullable = false)
     private boolean systemEmployeeId;
+    /** The hiring date isn't known yet: hireDate holds a placeholder; they hold their position but aren't on the PO line. */
+    @Column(nullable = false)
+    private boolean hireDatePending;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EmployeeStatus status = EmployeeStatus.HIRED;
     @Column(precision = 14, scale = 2)
@@ -135,8 +138,10 @@ public class Employee {
     public void setReplacementRequested(Boolean v) { this.replacementRequested = v; }
     public boolean isSystemEmployeeId() { return systemEmployeeId; }
     public void setSystemEmployeeId(boolean v) { this.systemEmployeeId = v; }
+    public boolean isHireDatePending() { return hireDatePending; }
+    public void setHireDatePending(boolean v) { this.hireDatePending = v; }
     /** Hired but the hire date is still ahead. */
-    public boolean isWaitingToJoin(LocalDate today) { return status == EmployeeStatus.HIRED && hireDate != null && hireDate.isAfter(today); }
+    public boolean isWaitingToJoin(LocalDate today) { return status == EmployeeStatus.HIRED && (hireDatePending || (hireDate != null && hireDate.isAfter(today))); }
     /** Status shown to users: HIRED people whose hire date is ahead are WAITING_TO_JOIN. */
     public String displayStatus(LocalDate today) { return isWaitingToJoin(today) ? "WAITING_TO_JOIN" : status.name(); }
     public String getExitType() { return exitType; }

@@ -27,4 +27,8 @@ public interface CostSplitRepository extends JpaRepository<CostSplit, Long> {
 
     @Query("select count(sh) from CostSplitShare sh where sh.lineItem.purchaseOrder.id = :poId")
     long countSharesOnPo(@org.springframework.data.repository.query.Param("poId") Long poId);
+
+    /** Splits that bill part of someone on this PO, or that split the cost of someone whose allocation is on it. */
+    @Query("select distinct s from CostSplit s left join s.shares sh where sh.lineItem.purchaseOrder.id = :poId or s.assignment.lineItem.purchaseOrder.id = :poId")
+    List<CostSplit> findTouchingPo(@org.springframework.data.repository.query.Param("poId") Long poId);
 }

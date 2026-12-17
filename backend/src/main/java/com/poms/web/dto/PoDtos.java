@@ -129,7 +129,8 @@ public final class PoDtos {
 
     /** openVacancyId: their open replacement vacancy; replacedBy: who already filled their replacement vacancy. */
     public record LineOccupant(Long employeePk, String employeeId, String name, String status, LocalDate startDate,
-                               LocalDate lastWorkingDay, Boolean replacementRequested, Long openVacancyId, String replacedBy) {}
+                               LocalDate lastWorkingDay, Boolean replacementRequested, Long openVacancyId, String replacedBy,
+                               String role, String seniority) {}
 
     public record LineVacancy(Long id, String role, String vacatedByEmployeeId, String vacatedByName, LocalDate availableFrom) {}
 
@@ -159,5 +160,7 @@ public final class PoDtos {
                                    /* job title: the vacancy's role, or the line description for a free slot */
                                    String title,
                                    /* the vacancy's team (a new hire there joins it) */
-                                   String team) {}
+                                   String team,
+                                   /* a vacancy's role and seniority (from whoever left it when not set), taken over by the new hire */
+                                   String role, String seniority) {}
 }

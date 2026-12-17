@@ -156,7 +156,7 @@ export default function Projects() {
         {viewing && viewTab === 'positions' && <ProjectPositions rows={projectPositions(viewing, peopleOf(viewing), allVac)} onAssign={setAssigning} canAssign={can.pos} onEdit={can.pos ? setEditingPos : null} />}
         {viewing && viewTab === 'teams' &&<ProjectTeams people={peopleOf(viewing)} positions={livePositionsOf(viewing)} team={team} onTeam={setTeam} teams={teams} />}
         {viewing && viewTab === 'overview' && (
-          <div className="mt-4 space-y-6">
+          <div className="mt-4 space-y-7">
             <div className="grid gap-4 sm:grid-cols-2">
               <div><p className="label">Client</p><p className="text-sm">{viewing.clientName || '—'}</p></div>
               <div><p className="label">Client SPOC</p><p className="text-sm">{viewing.spocName

@@ -85,7 +85,7 @@ public class SecurityConfig {
                     // marking your own "position filled" notifications as read
                     .requestMatchers(HttpMethod.POST, "/api/actions/filled/read", "/api/actions/read").authenticated()
                     // the "last working day missing" pop-up: each user's own reminders (who gets them is checked in the service)
-                    .requestMatchers("/api/actions/lwd-reminders", "/api/actions/lwd-reminders/**").authenticated()
+                    .requestMatchers("/api/actions/lwd-reminders", "/api/actions/lwd-reminders/**", "/api/actions/hire-date-reminders", "/api/actions/hire-date-reminders/**").authenticated()
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
@@ -108,6 +108,8 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/*/line-charges/*").hasAnyAuthority("PERM_LINE_CHARGES", "PERM_ADMIN")
                     // a person's rate on a line: current allocations need "POs & Vacancies", past ones their own permission (checked in the service)
                     .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/assignments/*/rate").hasAnyAuthority("PERM_POS", "PERM_RATE_PAST", "PERM_ADMIN")
+                    // a PO added by mistake, deleted with everything on it: only with its own permission
+                    .requestMatchers("/api/purchase-orders/*/delete-everything").hasAnyAuthority("PERM_PO_DELETE_ALL", "PERM_ADMIN")
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
@@ -141,6 +143,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/vacancies/*/team").hasAnyAuthority("PERM_TEAMS", "PERM_ADMIN")
                     .requestMatchers("/api/purchase-orders/**", "/api/vacancies/**", "/api/spocs", "/api/spocs/**").hasAuthority("PERM_POS")
                     // employees, by what is being done (adding vs filling a vacancy is checked again in EmployeeService.create)
+                    // the hiring date of a position filled before it was known: whoever fills positions, edits profiles or is reminded about it
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/hire-date").hasAnyAuthority("PERM_EMPLOYEES_EDIT", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEES_ADD", "PERM_NOTIFY_HIRE_DATE", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/*/resign").hasAnyAuthority("PERM_MARK_RESIGNED", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/employees/*/rehire").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_ADMIN")

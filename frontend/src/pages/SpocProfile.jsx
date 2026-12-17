@@ -116,9 +116,9 @@ export default function SpocProfile() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-7 lg:grid-cols-3">
         {/* Details */}
-        <div className="space-y-6">
+        <div className="space-y-7">
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Contact className="h-4 w-4 text-indigo-500" />SPOC information</h2>
             <Info label="Email" icon={Mail} value={email ? <a href={`mailto:${email}`} className="text-indigo-600 hover:underline dark:text-indigo-400">{email}</a> : '—'} />

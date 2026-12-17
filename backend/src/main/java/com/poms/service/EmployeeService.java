@@ -17,6 +17,7 @@ public class EmployeeService {
 
     private final EmployeeRepository employees;
     private final LwdReminderRepository lwdReminders;
+    private final com.poms.repository.HireDateReminderRepository hireDateReminders;
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final PurchaseOrderService poService;
@@ -35,10 +36,11 @@ public class EmployeeService {
                            ClockService clock, InvoiceRepository invoices, SettingsService settings, AuditService audit,
                            ProjectRepository projects, EmployeeRewardRepository rewards,
                            SalaryChangeRepository salaryChanges, LwdReminderRepository lwdReminders,
+                           com.poms.repository.HireDateReminderRepository hireDateReminders,
                            com.poms.repository.CostSplitRepository costSplits,
                            org.springframework.beans.factory.ObjectProvider<InvoiceService> invoiceService) {
         this.costSplits = costSplits; this.invoiceService = invoiceService;
-        this.lwdReminders = lwdReminders;
+        this.lwdReminders = lwdReminders; this.hireDateReminders = hireDateReminders;
         this.projects = projects; this.rewards = rewards; this.salaryChanges = salaryChanges;
         this.employees = employees; this.assignments = assignments; this.vacancies = vacancies;
         this.poService = poService; this.clock = clock;
@@ -185,6 +187,18 @@ public class EmployeeService {
 
     @Transactional
     public EmployeeDetail create(CreateEmployeeRequest req) {
+        // The hiring date may not be known yet when the position is filled: a placeholder (today) is stored and
+        // flagged; they hold the position but go on the PO line only once the real date is set (HireDateService).
+        boolean pending = Boolean.TRUE.equals(req.hireDatePending());
+        if (req.hireDate() == null && !pending)
+            throw ApiException.rule("Hire date is required.", Map.of("hireDate", "Enter the hire date, or tick \"Not known yet\"."));
+        if (pending) {
+            if (req.poStartDate() != null || (req.extra() != null && (req.extra().resignedOn() != null
+                    || (req.extra().contractEndDate() != null && req.extra().contractEndDate().isBefore(clock.today())))))
+                throw ApiException.rule("Set the hiring date first.", Map.of("hireDate",
+                        "A PO start date, a resignation or a past contract end needs the hiring date: enter it, or leave those empty."));
+            if (req.hireDate() == null) req = withHireDate(req, clock.today());
+        }
         String code = Normalizer.isBlank(req.employeeId())
                 ? (req.autoGenerateId() ? nextEmployeeId().employeeId() : null)
                 : Normalizer.employeeId(req.employeeId());
@@ -307,9 +321,29 @@ public class EmployeeService {
         if (e.getPositionBudget() == null && vacancy != null) e.setPositionBudget(vacancy.getPositionBudget());
         if (vacancy != null && vacancy.getTeam() != null && e.getTeam() == null) e.setTeam(vacancy.getTeam());   // joins the position's team
         if (e.getPositionBudget() == null) e.setPositionBudget(lineItem.getPositionBudget());   // default from the line
-        if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));   // yearly contract
+        if (e.getContractEndDate() == null && !pending) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));   // yearly contract
         e.setStatus(EmployeeStatus.HIRED);
+        e.setHireDatePending(pending);
         employees.saveAndFlush(e);
+
+        if (pending) {
+            // holds the position (a filled vacancy on the line keeps the slot taken) but isn't on the line: nothing is
+            // billed until the hiring date is set, which puts them on it from that day
+            if (vacancy == null) {
+                vacancy = new VacantPosition(lineItem, rate, e.getRole(), null, clock.today());
+                vacancy.setProject(po.getProject());
+                vacancy.setTeam(e.getTeam());
+                vacancy.setPositionBudget(e.getPositionBudget());
+                vacancies.save(vacancy);
+            }
+            vacancy.setMonthlyRate(rate);
+            vacancy.fill(e, null);
+            if (linkLeaver != null) linkReplacement(e, find(linkLeaver), req.replacedLastWorkingDay(), poStart);
+            audit.record("EMPLOYEE_ONBOARDED", "Employee", e.getId(), code, e.getFullName() + " → " + po.getPoNumber() + " / line "
+                    + lineItem.getLineNumber() + ", hiring date not known yet (fills vacancy #" + vacancy.getId() + "); goes on the line once it is set");
+            recordOnVacancy(vacancy, "VACANCY_FILLED", "Filled by " + code + " " + e.getFullName() + "; hiring date to be set");
+            return detail(e);
+        }
 
         PoAssignment first = new PoAssignment(e, lineItem, poStart, rate);
         if (vacancy != null) first.setProject(vacancy.getProject());
@@ -347,10 +381,12 @@ public class EmployeeService {
         if (!com.poms.security.Access.seesSalary()) e.setMonthlySalary(null);
         if (e.getPositionBudget() == null) e.setPositionBudget(vacancy.getPositionBudget());
         if (vacancy.getTeam() != null && e.getTeam() == null) e.setTeam(vacancy.getTeam());
-        if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));
+        boolean pending = Boolean.TRUE.equals(req.hireDatePending());
+        if (e.getContractEndDate() == null && !pending) e.setContractEndDate(defaultContractEnd(e.getHireDate(), clock.today()));
+        e.setHireDatePending(pending);
         e.setStatus(EmployeeStatus.HIRED);
         employees.saveAndFlush(e);
-        vacancy.fill(e, req.hireDate());
+        vacancy.fill(e, pending ? null : req.hireDate());
         String project = vacancy.effectiveProject() == null ? "no project" : vacancy.effectiveProject().getName();
         audit.record("EMPLOYEE_ONBOARDED", "Employee", e.getId(), code, e.getFullName() + " → " + project
                 + " without a PO (fills vacancy #" + vacancy.getId() + "); goes on the PO line when one is assigned to the position");
@@ -582,6 +618,10 @@ public class EmployeeService {
     @Transactional
     public EmployeeDetail update(Long id, UpdateEmployeeRequest req) {
         Employee e = find(id);
+        // while the hiring date isn't known the placeholder stays; a date entered here is set as the real one (below)
+        LocalDate settingHire = e.isHireDatePending() ? req.hireDate() : null;
+        LocalDate hire = e.isHireDatePending() ? e.getHireDate() : req.hireDate();
+        if (hire == null) throw ApiException.rule("Hire date is required.", Map.of("hireDate", "Enter the hire date."));
         if (e.getStatus() == EmployeeStatus.RESIGNED && !com.poms.security.Access.can(Permission.ADMIN))
             throw ApiException.rule("Resigned profiles are read-only.", Map.of("employee",
                     e.getEmployeeId() + " has resigned: only an administrator can correct the profile."));
@@ -606,22 +646,23 @@ public class EmployeeService {
 
         UniquenessResult u = checkUnique(codeChanged ? newCode : null, email, phone, id);
         if (!u.available()) throw ApiException.conflict("Duplicate employee data detected.", u.conflicts());
-        if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(req.hireDate()))
+        if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(hire))
             throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
 
         LocalDate oldHire = e.getHireDate();
         LocalDate oldResigned = e.getResignedOn();
         if (codeChanged) { e.setEmployeeId(newCode); e.setSystemEmployeeId(false); }
-        apply(e, req.fullName(), email, phone, req.role(), req.hireDate(), salary,
+        apply(e, req.fullName(), email, phone, req.role(), hire, salary,
                 req.skills(), req.experienceYears());
         applyExtra(e, req.extra());
         if (!seesBudget) e.setPositionBudget(budget);
         // Keep the first assignment aligned with a corrected hire date.
-        if (!oldHire.equals(req.hireDate())) {
+        if (!oldHire.equals(hire)) {
             assignments.findByEmployeeIdOrderByStartDateDesc(id).stream()
                     .filter(a -> a.getStartDate().equals(oldHire)).findFirst()
-                    .ifPresent(a -> a.setStartDate(req.hireDate()));
+                    .ifPresent(a -> a.setStartDate(hire));
         }
+        if (settingHire != null) setHireDate(id, settingHire);
         audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(),
                 e.getFullName() + (codeChanged ? "; Employee ID " + oldCode + " → " + newCode : ""));
         // A resignation date entered (or changed) here is the last working day: Resigned once it has passed
@@ -631,6 +672,45 @@ public class EmployeeService {
         // the resignation date was removed: not leaving after all, back to Hired
         if (oldResigned != null && e.getResignedOn() == null && e.getStatus() != EmployeeStatus.HIRED)
             return withdrawResignation(id).employee();
+        return detail(e);
+    }
+
+    // ================================================================== a hiring date that wasn't known when the position was filled
+
+    /**
+     * Sets the hiring date of someone who filled a position before it was known: they go on the position's PO line
+     * from that day (billing starts then), the contract end defaults from it, and the reminders stop.
+     */
+    @Transactional
+    public EmployeeDetail setHireDate(Long id, LocalDate date) {
+        Employee e = find(id);
+        if (!e.isHireDatePending()) throw ApiException.rule("The hiring date is already set.", Map.of("hireDate", "Change it with Edit on the profile."));
+        if (date == null) throw ApiException.rule("Choose the hiring date.", Map.of("hireDate", "Pick a date."));
+        if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(date))
+            throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
+        VacantPosition held = vacancies.findByFilledById(e.getId()).stream()
+                .filter(v -> v.getStatus() == VacancyStatus.FILLED).findFirst().orElse(null);
+        String where = "";
+        if (held != null && held.hasPo() && assignments.findFirstByEmployeeIdAndActiveTrue(e.getId()).isEmpty()) {
+            PoLineItem li = held.getLineItem();
+            PurchaseOrder po = li.getPurchaseOrder();
+            LocalDate from = date.isBefore(po.getStartDate()) ? po.getStartDate() : date;
+            if (from.isAfter(po.getEndDate()))
+                throw ApiException.rule("Starts after the PO ends.", Map.of("hireDate", "PO " + po.getPoNumber() + " ends " + po.getEndDate()
+                        + ": extend it, or put the position on another PO first."));
+            PoAssignment a = new PoAssignment(e, li, from, held.getMonthlyRate() != null ? held.getMonthlyRate() : li.getMonthlyRate());
+            a.setProject(held.getProject());
+            assignments.save(a);
+            where = "; on " + po.getPoNumber() + " / line " + li.getLineNumber() + " from " + from;
+            audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
+                    e.getEmployeeId() + " " + e.getFullName() + " billed from " + from + " (hiring date set, vacancy #" + held.getId() + ")");
+        }
+        if (held != null) held.fill(e, date);
+        e.setHireDate(date);
+        e.setHireDatePending(false);
+        if (e.getContractEndDate() == null) e.setContractEndDate(defaultContractEnd(date, clock.today()));
+        hireDateReminders.deleteByEmployeeId(e.getId());
+        audit.record("HIRE_DATE_SET", "Employee", e.getId(), e.getEmployeeId(), e.getFullName() + ": hiring date " + date + where);
         return detail(e);
     }
 
@@ -1435,7 +1515,7 @@ public class EmployeeService {
             PoLineItem li = a.getLineItem();
             out.add(new ReplacementCandidate(x.getId(), x.getEmployeeId(), x.getFullName(), x.getRole(), x.displayStatus(today),
                     x.getLastWorkingDay(), a.effectiveProject().getName(), li.getPurchaseOrder().getPoNumber(), li.getLineNumber(),
-                    openVacancy.get(x.getId()), onLine));
+                    openVacancy.get(x.getId()), onLine, x.getSeniority()));
         }
         out.sort(Comparator.comparing((ReplacementCandidate c) -> !c.onThisLine())
                 .thenComparing(c -> c.openVacancyId() == null)
@@ -1685,6 +1765,13 @@ public class EmployeeService {
         audit.record("REPLACEMENT_RECORDED", "Employee", hire.getId(), hire.getEmployeeId(), "Replacing " + who(leaver) + where);
         audit.record("REPLACEMENT_RECORDED", "Employee", leaver.getId(), leaver.getEmployeeId(), "Replaced by " + who(hire) + where);
         return v;
+    }
+
+    /** The same request with a hire date (the placeholder used while the real one isn't known). */
+    private static CreateEmployeeRequest withHireDate(CreateEmployeeRequest r, LocalDate d) {
+        return new CreateEmployeeRequest(r.employeeId(), r.autoGenerateId(), r.fullName(), r.email(), r.phone(), r.role(), d,
+                r.monthlySalary(), r.skills(), r.experienceYears(), r.lineItemId(), r.vacancyId(), r.poStartDate(), r.extra(),
+                r.replacesEmployeeId(), r.replacedLastWorkingDay(), r.additionalHeadcount(), r.unitPrice(), r.hireDatePending());
     }
 
     private static void apply(Employee e, String name, String email, String phone, String role, LocalDate hire,

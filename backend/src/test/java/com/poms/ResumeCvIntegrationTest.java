@@ -86,12 +86,19 @@ class ResumeCvIntegrationTest {
 
         // read as a resume: what can be applied to the profile
         JsonNode r = body(admin.perform(get("/api/employees/3/attachments/" + id + "/resume")).andExpect(status().isOk()));
-        assertThat(r.get("experienceYears").asInt()).isEqualTo(8);
+        // no dated jobs under a heading: the one range (2019 - 2024) is added up, 5 years, rather than the "8 years" it states
+        assertThat(r.get("experienceYears").asInt()).isEqualTo(5);
+        assertThat(r.get("experienceNote").asText()).contains("5 years");
         assertThat(r.get("skills").toString()).contains("Python").contains("Airflow");
 
         // viewed as HTML (escaped), without downloading
         String html = body(admin.perform(get("/api/employees/3/attachments/" + id + "/word")).andExpect(status().isOk())).get("html").asText();
         assertThat(html).contains("<b>Hana Fathy</b>").contains("&lt;fast&gt;").contains("<table>").doesNotContain("<fast>");
+
+        // as PDF where LibreOffice is installed (the Docker image), otherwise 404 and the screen uses the HTML preview
+        var pdf = admin.perform(get("/api/employees/3/attachments/" + id + "/pdf")).andReturn().getResponse();
+        if (pdf.getStatus() == 200) assertThat(new String(pdf.getContentAsByteArray(), 0, 4)).isEqualTo("%PDF");
+        else assertThat(pdf.getStatus()).isEqualTo(404);
 
         // Add candidate: someone who only adds candidates keeps the resume as the caliber CV, once
         adder.perform(multipart("/api/employees/4/attachments").file(new MockMultipartFile("file", "x.docx", "application/octet-stream", docx)))
@@ -101,5 +108,36 @@ class ResumeCvIntegrationTest {
         assertThat(kept.get("cv").asBoolean()).isTrue();
         adder.perform(multipart("/api/employees/4/attachments/resume-cv")
                 .file(new MockMultipartFile("file", "again.docx", "application/octet-stream", docx))).andExpect(status().is(422));
+    }
+
+    @Test
+    void attachmentsAreTakenFromADroppedEmail() throws Exception {
+        MockMvc admin = as("qa-cv-admin");
+        String b64 = java.util.Base64.getMimeEncoder().encodeToString("%PDF-1.4\n%scan\n".getBytes());
+        byte[] eml = ("From: HR <hr@example.test>\r\nSubject: Documents\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n"
+                + "--b1\r\nContent-Type: text/plain\r\n\r\nPlease find attached.\r\n"
+                + "--b1\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"National ID.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64 + "\r\n"
+                + "--b1\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"tool.exe\"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVo=\r\n"
+                + "--b1--\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        MockMultipartFile mail = new MockMultipartFile("file", "docs.eml", "message/rfc822", eml);
+
+        JsonNode peek = body(admin.perform(multipart("/api/employees/5/attachments/email-preview").file(mail)).andExpect(status().isOk()));
+        assertThat(peek.get("subject").asText()).isEqualTo("Documents");
+        assertThat(peek.get("attachments").size()).isEqualTo(2);
+        assertThat(peek.get("attachments").get(0).get("supported").asBoolean()).isTrue();
+        assertThat(peek.get("attachments").get(1).get("supported").asBoolean()).isFalse();
+        int before = body(admin.perform(get("/api/employees/5/attachments"))).size();
+
+        // the attachment only, as if attached by hand
+        JsonNode added = body(admin.perform(multipart("/api/employees/5/attachments/from-email").file(mail).param("indexes", "0")).andExpect(status().isOk()));
+        assertThat(added.get(0).get("fileName").asText()).isEqualTo("National ID.pdf");
+        assertThat(added.get(0).get("kind").asText()).isEqualTo("PDF");
+        assertThat(body(admin.perform(get("/api/employees/5/attachments"))).size()).isEqualTo(before + 1);
+        // an .exe inside the e-mail is still refused
+        admin.perform(multipart("/api/employees/5/attachments/from-email").file(mail).param("indexes", "1")).andExpect(status().is(422));
+
+        // as a personal document, with its kind
+        JsonNode doc = body(admin.perform(multipart("/api/employees/5/documents/from-email").file(mail).param("indexes", "0").param("docTypes", "National ID")).andExpect(status().isOk()));
+        assertThat(doc.get(0).get("docType").asText()).isEqualTo("National ID");
     }
 }

@@ -193,6 +193,63 @@ public class AttachmentService {
                 .orElseThrow(() -> ApiException.notFound(personal ? "Document not found." : "File not found."));
     }
 
+    // ------------------------------------------------------------------ an e-mail dropped on the card: its attachments
+
+    /** One of a dropped e-mail's attachments: can it be kept (a PDF, Word file, picture or e-mail)? */
+    public record EmailPart(int index, String name, long sizeBytes, boolean supported) {}
+    public record EmailPeek(String subject, String from, List<EmailPart> attachments) {}
+
+    private static final java.util.Set<String> KEEPABLE = java.util.Set.of("pdf", "doc", "docx", "png", "jpg", "jpeg", "gif", "webp", "eml", "msg");
+
+    private static EmailReader.Mail readDropped(String fileName, byte[] data) {
+        String n = fileName == null ? "" : fileName.toLowerCase(Locale.ROOT);
+        if (data == null || data.length == 0 || !(n.endsWith(".eml") || n.endsWith(".msg"))) throw ApiException.rule("Drop an e-mail (.eml or .msg).");
+        if (data.length > MAX_BYTES) throw ApiException.rule("File too large (max 25 MB).");
+        try {
+            return EmailReader.read(data, n.endsWith(".msg"));
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.rule("This e-mail couldn't be read: save its attachments from Outlook and drop them instead.");
+        }
+    }
+
+    private static boolean keepable(String name, boolean personal) {
+        String n = cleanName(name).toLowerCase(Locale.ROOT);
+        String ext = n.contains(".") ? n.substring(n.lastIndexOf('.') + 1) : "";
+        return KEEPABLE.contains(ext) && !(personal && (ext.equals("eml") || ext.equals("msg")));
+    }
+
+    /** What a dropped e-mail holds, before anything is saved: the person decides what to keep. */
+    @Transactional(readOnly = true)
+    public EmailPeek peekEmail(Long employeeId, String fileName, byte[] data, boolean personal) {
+        employee(employeeId);
+        EmailReader.Mail m = readDropped(fileName, data);
+        List<EmailPart> parts = new java.util.ArrayList<>();
+        for (int i = 0; i < m.attachments().size(); i++) {
+            EmailReader.Part p = m.attachments().get(i);
+            parts.add(new EmailPart(i, cleanName(p.name()), p.data() == null ? 0 : p.data().length, keepable(p.name(), personal)));
+        }
+        return new EmailPeek(m.subject(), m.from(), parts);
+    }
+
+    /**
+     * Keeps the chosen attachments of a dropped e-mail as files of their own, exactly as if each had been attached by hand.
+     * docTypes (personal documents) goes with indexes, one each.
+     */
+    @Transactional
+    public List<AttachmentDto> addFromEmail(Long employeeId, String fileName, byte[] data, List<Integer> indexes, List<String> docTypes, boolean personal) {
+        EmailReader.Mail m = readDropped(fileName, data);
+        if (indexes == null || indexes.isEmpty()) throw ApiException.rule("Choose the attachments to keep.");
+        List<AttachmentDto> out = new java.util.ArrayList<>();
+        for (int i = 0; i < indexes.size(); i++) {
+            int index = indexes.get(i);
+            if (index < 0 || index >= m.attachments().size()) throw ApiException.notFound("Attachment not found.");
+            EmailReader.Part p = m.attachments().get(index);
+            String type = docTypes != null && i < docTypes.size() ? docTypes.get(i) : null;
+            out.add(add(employeeId, p.name(), p.data(), null, personal, type));
+        }
+        return out;
+    }
+
     /** The kinds of personal document offered; anything else is kept as typed (shortened). */
     public static final List<String> DOC_TYPES = List.of("National ID", "Passport", "Military status", "Birth certificate",
             "Graduation certificate", "Criminal record", "Social insurance", "Bank account letter", "Other");
