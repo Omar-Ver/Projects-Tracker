@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { FileSpreadsheet, Upload, AlertTriangle, CheckCircle2, Database } from 'lucide-react'
+import { FileSpreadsheet, Upload, AlertTriangle, CheckCircle2, Database, FileDown, UserCheck } from 'lucide-react'
+import PeopleSheetImport from './PeopleSheetImport'
 import { api, errorText } from '../api'
 import { useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
@@ -12,7 +13,7 @@ const COUNT_LABELS = [
 ]
 
 /** Admin > Data import: preview the HR Excel sheet, then replace all business data with it. */
-export default function ImportPanel() {
+function ReplaceImport() {
   const toast = useToast()
   const { refresh } = useSystem()
   const [file, setFile] = useState(null)
@@ -53,7 +54,13 @@ export default function ImportPanel() {
   return (
     <div className="space-y-5">
       <section className="card p-5">
-        <h2 className="mb-1 flex items-center gap-2 font-semibold"><FileSpreadsheet className="h-4 w-4 text-indigo-500" />Import from Excel</h2>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-semibold"><FileSpreadsheet className="h-4 w-4 text-indigo-500" />Import from Excel</h2>
+          <button className="btn-secondary px-3 py-1.5 text-xs" title="An empty HR tracking sheet with every accepted column, a Status drop-down and a How to fill tab"
+            onClick={() => api.download('/api/import/template?kind=full').catch((e) => toast.error('Download failed', errorText(e)))}>
+            <FileDown className="h-3.5 w-3.5" />Blank sheet
+          </button>
+        </div>
         <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
           Upload the HR tracking sheet (one row per position). Columns are matched by their header names: <i>Status, Project, Hired Date, HR Code, Full Name, Short Name,
           Phone Number, Email Address, Expected Salary, Position Budget, Title, Team, Line Item, PO, Line No., Unit Price</i> and more. Preview first; nothing changes until you confirm.
@@ -152,6 +159,30 @@ export default function ImportPanel() {
           and {report ? report.counts.active + report.counts.upcoming + report.counts.resigning + report.counts.resigned : 0} employees from <b>{file?.name}</b>.</p>
         <p>Users, permissions, settings and the audit log stay. This can't be undone, so back up the database first if you might need the old data.</p>
       </ConfirmDialog>
+    </div>
+  )
+}
+
+const MODES = [
+  { key: 'people', icon: UserCheck, label: 'Update people from a sheet', hint: 'Map any sheet\'s columns; change or fill in people\'s details. Safe: nothing is deleted.' },
+  { key: 'replace', icon: Database, label: 'Replace all data', hint: 'Load the full HR tracking sheet; everything now in the system is replaced.' },
+]
+
+/** Admin > Data import: update people from any sheet (column mapping), or replace all business data with the HR sheet. */
+export default function ImportPanel() {
+  const [mode, setMode] = useState('people')
+  return (
+    <div className="space-y-5">
+      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Import type">
+        {MODES.map((m) => (
+          <button key={m.key} type="button" role="radio" aria-checked={mode === m.key} onClick={() => setMode(m.key)}
+            className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${mode === m.key ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500 dark:bg-indigo-500/10' : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/60'}`}>
+            <m.icon className={`mt-0.5 h-5 w-5 shrink-0 ${mode === m.key ? 'text-indigo-600 dark:text-indigo-300' : 'text-slate-400'}`} />
+            <span><span className="block font-semibold">{m.label}</span><span className="block text-xs text-slate-500 dark:text-slate-400">{m.hint}</span></span>
+          </button>
+        ))}
+      </div>
+      {mode === 'people' ? <PeopleSheetImport /> : <ReplaceImport />}
     </div>
   )
 }

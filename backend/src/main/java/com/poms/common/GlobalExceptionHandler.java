@@ -44,7 +44,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleUpload(MaxUploadSizeExceededException ex) {
-        return build(HttpStatus.PAYLOAD_TOO_LARGE, "File too large (max 10 MB).", Map.of());
+        return build(HttpStatus.PAYLOAD_TOO_LARGE, "File too large (max 25 MB).", Map.of());
     }
 
     /**

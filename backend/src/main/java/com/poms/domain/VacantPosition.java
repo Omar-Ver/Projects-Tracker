@@ -62,6 +62,14 @@ public class VacantPosition {
     @Column(length = 100)
     private String team;
 
+    /** The candidate this position was requested for from their profile (null = anyone). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requested_for_employee_id")
+    private Employee requestedFor;
+
+    public Employee getRequestedFor() { return requestedFor; }
+    public void setRequestedFor(Employee e) { this.requestedFor = e; }
+
     public String getTeam() { return team; }
     public void setTeam(String team) { this.team = team == null || team.isBlank() ? null : team.trim(); }
 

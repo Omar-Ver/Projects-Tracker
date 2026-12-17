@@ -130,10 +130,68 @@ class ResignationAndHistoryIntegrationTest {
         JsonNode removed = call(delete("/api/employees/" + aId + "/past-assignments/" + added.get("id").asLong()), null, 200);
         assertThat(removed.get("poHistory").toString()).doesNotContain(EmployeeService.ADDED_LATER);
 
-        // overlaps don't block: history crossing his own line-10 time, and another person on the same line and dates
-        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.minusMonths(2).toString()), 200);
+        // one PO line at a time: history crossing his own line-10 time is refused; another person on the same line and dates is fine
+        call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", t.minusMonths(2).toString()), 422);
         JsonNode other = call(post("/api/employees/" + cId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
         assertThat(other.get("poHistory").toString()).contains(EmployeeService.ADDED_LATER);
+
+        // a wrong entry can be fixed: shorter period and another rate; it still may not overlap his line-10 time
+        JsonNode again = call(post("/api/employees/" + aId + "/past-assignments"), Map.of("lineItemId", line20, "startDate", from.toString(), "endDate", to.toString()), 200);
+        long pastId = -1, line10Entry = -1;
+        for (JsonNode h : again.get("poHistory")) {
+            if (EmployeeService.ADDED_LATER.equals(h.get("endReason").asText())) pastId = h.get("id").asLong();
+            else if ("10".equals(h.get("lineNumber").asText())) line10Entry = h.get("id").asLong();
+        }
+        JsonNode fixed = call(put("/api/employees/" + aId + "/assignments/" + pastId), Map.of("endDate", to.minusDays(10).toString(), "monthlyRate", 18000), 200);
+        JsonNode fixedRow = null;
+        for (JsonNode h : fixed.get("poHistory")) if (h.get("id").asLong() == pastId) fixedRow = h;
+        assertThat(fixedRow.get("endDate").asText()).isEqualTo(to.minusDays(10).toString());
+        assertThat(fixedRow.get("monthlyRate").decimalValue()).isEqualByComparingTo("18000");
+        call(put("/api/employees/" + aId + "/assignments/" + pastId), Map.of("endDate", t.minusMonths(2).toString()), 422);   // would overlap line 10
+
+        // any ended entry can be removed, whatever the reason (his line-10 time ended when he resigned) ...
+        assertThat(line10Entry).isPositive();
+        JsonNode noLine10 = call(delete("/api/employees/" + aId + "/past-assignments/" + line10Entry), null, 200);
+        assertThat(noLine10.get("poHistory").toString()).doesNotContain("\"lineNumber\":\"10\"");
+        // ... but not someone's current line: that is ended by re-allocating them or a last working day
+        long cCurrent = call(get("/api/employees/" + cId), null, 200).get("currentAssignment").get("id").asLong();
+        call(delete("/api/employees/" + cId + "/past-assignments/" + cCurrent), null, 422);
+    }
+
+    @Test
+    void workAddedAfterThePoEndedIsBilledWhileTheLineHasBudget() throws Exception {
+        LocalDate t = clock.today();
+        long projectId = call(get("/api/projects"), null, 200).get(0).get("id").asLong();
+        // a PO that ran six months and ended four months ago: line 10 at 10,000 a month, budget 60,000
+        LocalDate start = t.minusMonths(9).withDayOfMonth(1), end = t.minusMonths(4).withDayOfMonth(1).plusMonths(1).minusDays(1);
+        JsonNode ended = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-AFTER-END", "projectId", projectId, "currency", "EGP",
+                "startDate", start.toString(), "endDate", end.toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 10000, "headcount", 1, "allocatedAmount", 60000))), 201);
+        long line = ended.get("lineItems").get(0).get("id").asLong();
+        hireExpect("Early Leaver", line, start, start.plusMonths(5).minusDays(1), 201);   // five months: 50,000 used
+
+        // someone now on another PO worked on it for a month after it ended
+        JsonNode other = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-AFTER-OTHER", "projectId", projectId, "currency", "EGP",
+                "startDate", t.minusMonths(12).toString(), "endDate", t.plusMonths(12).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 5000, "headcount", 2))), 201);
+        long p2 = hire("Came Back", other.get("lineItems").get(0).get("id").asLong(), t.minusMonths(1), null).get("id").asLong();
+        LocalDate after = end.plusDays(1), afterEnd = after.plusMonths(1).minusDays(1);
+        call(post("/api/employees/" + p2 + "/past-assignments"), Map.of("lineItemId", line, "startDate", after.toString(), "endDate", afterEnd.toString()), 200);
+
+        // billed on the invoice for that month, marked as after the PO end
+        JsonNode preview = call(get("/api/invoices/preview").param("year", "" + after.getYear()).param("month", "" + after.getMonthValue())
+                .param("poNumber", "PO-AFTER-END"), null, 200);
+        JsonNode row = null;
+        for (JsonNode l : preview.get("lines")) if ("PO-AFTER-END".equals(l.get("poNumber").asText())) row = l;
+        assertThat(row).isNotNull();
+        assertThat(row.get("amount").decimalValue()).isEqualByComparingTo("10000");
+        assertThat(row.toString()).contains("After PO end");
+
+        // a second month would take the line to 70,000 of its 60,000 budget: refused
+        LocalDate next = afterEnd.plusDays(1);
+        JsonNode refused = call(post("/api/employees/" + p2 + "/past-assignments"), Map.of("lineItemId", line, "startDate", next.toString(),
+                "endDate", next.plusMonths(1).minusDays(1).toString()), 422);
+        assertThat(refused.toString()).contains("budget");
     }
 
     @Test

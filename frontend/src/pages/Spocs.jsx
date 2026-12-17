@@ -11,7 +11,7 @@ import { spocPositions } from '../components/SpocPositions'
 
 const NONE = '__none__'
 
-/** Project SPOCs: who is the client contact for which POs, their profiles, and bulk assignment. */
+/** Client SPOCs: who is the client contact for which POs, their profiles, and bulk assignment. */
 export default function Spocs() {
   const { can } = useAuth()
   const { version, refresh, date } = useSystem()
@@ -69,7 +69,7 @@ export default function Spocs() {
 
   return (
     <div>
-      <PageHeader title="Project SPOC"
+      <PageHeader title="Client SPOC"
         subtitle="The client contact (single point of contact) responsible for each PO. Click a SPOC to open their profile and POs."
         actions={can.pos && <>
           <button className="btn-secondary" onClick={() => setNewProfile({ name: '', email: '' })}><UserPlus className="h-4 w-4" />New SPOC profile</button>
@@ -187,7 +187,7 @@ function AssignSpocModal({ initial, pos, onClose, onSaved }) {
   }
 
   return (
-    <Modal open onClose={onClose} width="max-w-2xl" title={initial.rename ? `Edit SPOC · ${initial.rename}` : 'Assign Project SPOC'}
+    <Modal open onClose={onClose} width="max-w-2xl" title={initial.rename ? `Edit SPOC · ${initial.rename}` : 'Assign Client SPOC'}
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={saving || (!picked.size && !initial.rename)} onClick={save}>{name ? `Save for ${picked.size} PO${picked.size === 1 ? '' : 's'}` : 'Clear SPOC'}</button></>}>
       <div className="space-y-4">

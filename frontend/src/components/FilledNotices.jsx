@@ -2,7 +2,7 @@
 // the user has rested the pointer on it for a moment (or tapped it), then fades out and does not come back for them.
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { UserCheck, Check, UserCog, FolderKanban } from 'lucide-react'
+import { UserCheck, Check, UserCog, FolderKanban, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
 import { fmtDate, fmtDateTime } from '../format'
 
@@ -81,6 +81,8 @@ const ACTION = {
   VACANCY_LINKS_CHANGED: 'Replacing / filled by changed', CONTRACT_DATES_FILLED: 'Contract dates filled',
   PROJECT_CREATED: 'Project created', PROJECT_UPDATED: 'Project updated', PROJECT_MERGED: 'Projects merged', PROJECT_DELETED: 'Project deleted',
   VACANCY_CREATED: 'Position opened', VACANCY_FILLED_WITHOUT_PO: 'Position filled without a PO', VACANCY_TEAM_CHANGED: 'Team changed',
+  EMPLOYEE_BLACKLISTED: 'Blacklisted', EMPLOYEE_UNBLACKLISTED: 'Taken off the blacklist', REHIRE_APPROVAL_REQUESTED: 'Re-hire sent for approval',
+  REHIRE_APPROVED: 'Re-hire approved', REHIRE_DECLINED: 'Re-hire declined', REHIRE_APPROVAL_WITHDRAWN: 'Re-hire request withdrawn', CANDIDATE_DROPPED: 'Dropped the offer',
 }
 export const actionLabel = (a) => ACTION[a] || (a || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
@@ -106,4 +108,26 @@ export function ChangeNotices({ items, onOpen, showHint = true }) {
     <InfoSection kind="EMPLOYEE_CHANGE" title="Candidate changes" icon={UserCog} items={people} hint={showHint ? HINT : null} row={row} />
     <InfoSection kind="PROJECT_CHANGE" title="Project changes" icon={FolderKanban} items={projects} hint={showHint && !people.length ? HINT : null} row={row} />
   </>
+}
+
+/** The answer to re-hires of blacklisted people this user sent for approval. */
+export function DecisionNotices({ items, onOpen }) {
+  const list = items.map((d) => ({ ...d, key: String(d.id) }))
+  return (
+    <InfoSection kind="REHIRE_DECISION" title="Your approval requests" icon={ShieldCheck} items={list} row={(d) => <>
+      <p className="flex flex-wrap items-center gap-2 text-sm">
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${d.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'}`}>
+          {d.status === 'APPROVED' ? 'Approved' : 'Declined'}
+        </span>
+        <span>{d.source === 'ADD' ? 'Adding' : 'Re-hiring'}</span>
+        <Link to={`/employees/${d.employeePk}`} onClick={onOpen} className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300">{d.fullName}</Link>
+        <span className="font-mono text-xs text-slate-500">{d.employeeId}</span>
+      </p>
+      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+        {d.status === 'APPROVED' ? 'They were added back as you asked.' : 'They were not added.'}
+        {d.decisionNote && <> {d.status === 'APPROVED' ? 'Note' : 'Reason'}: <b>{d.decisionNote}</b></>}
+      </p>
+      <p className="mt-1 text-xs text-slate-500">{d.summary} · by {d.decidedBy} · {fmtDateTime(d.decidedAt)}</p>
+    </>} />
+  )
 }

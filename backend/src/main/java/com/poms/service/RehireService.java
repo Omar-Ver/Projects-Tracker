@@ -38,7 +38,9 @@ public class RehireService {
                                 @Size(max = 100) String team,
                                 /* where they start: a PO line with a free slot, or an open vacancy (e.g. a replacement); both empty = no PO yet */
                                 Long lineItemId, Long vacancyId, Long projectId,
-                                @Size(max = 500) String note) {}
+                                @Size(max = 500) String note,
+                                /* the person they replace (e.g. picked on Add candidate); optional */
+                                Long replacesEmployeeId, LocalDate replacedLastWorkingDay) {}
 
     public record PeriodDto(Long id, String employeeId, String role, LocalDate hireDate, LocalDate lastWorkingDay,
                             String exitType, String reason, LocalDate rehiredOn, String by) {}
@@ -63,8 +65,22 @@ public class RehireService {
                         p.getExitType(), p.getReason(), p.getRehiredOn(), p.getCreatedBy())).toList();
     }
 
+    /** Re-hire; a blacklisted person needs an approved request instead (see BlacklistService). */
     @Transactional
     public EmployeeDetail rehire(Long id, RehireRequest req) {
+        Employee b = employees.findById(id).orElseThrow(() -> ApiException.notFound("Employee " + id + " not found."));
+        if (b.isBlacklisted())
+            throw ApiException.rule(b.getFullName() + " is blacklisted.", Map.of("blacklisted",
+                    b.getFullName() + " (" + b.getEmployeeId() + ") is blacklisted: they can only be re-hired with an approved request."));
+        return rehire(id, req, false);
+    }
+
+    /**
+     * trusted = an approved request carried out by the approver: the requester's salary and budget are applied even if
+     * the approver may not see them, and the blacklist does not stop it.
+     */
+    @Transactional
+    public EmployeeDetail rehire(Long id, RehireRequest req, boolean trusted) {
         Employee e = employees.findById(id).orElseThrow(() -> ApiException.notFound("Employee " + id + " not found."));
         if (e.getStatus() != EmployeeStatus.RESIGNED)
             throw ApiException.rule("Only someone who has left can be re-hired.", Map.of("hireDate",
@@ -106,11 +122,11 @@ public class RehireService {
             changes.add("team → " + req.team().trim());
             e.setTeam(req.team().trim());
         }
-        if (req.monthlySalary() != null && Access.seesSalary() && (e.getMonthlySalary() == null || e.getMonthlySalary().compareTo(req.monthlySalary()) != 0)) {
+        if (req.monthlySalary() != null && (trusted || Access.seesSalary()) && (e.getMonthlySalary() == null || e.getMonthlySalary().compareTo(req.monthlySalary()) != 0)) {
             e.setMonthlySalary(req.monthlySalary());
             changes.add("new salary");
         }
-        if (req.positionBudget() != null && Access.seesBudget() && (e.getPositionBudget() == null || e.getPositionBudget().compareTo(req.positionBudget()) != 0)) {
+        if (req.positionBudget() != null && (trusted || Access.seesBudget()) && (e.getPositionBudget() == null || e.getPositionBudget().compareTo(req.positionBudget()) != 0)) {
             e.setPositionBudget(req.positionBudget());
             changes.add("new position budget");
         }
@@ -135,8 +151,11 @@ public class RehireService {
 
         // 4. where they start: through the normal allocation (free slot check, vacancy filled, its notifications)
         if (req.lineItemId() != null || req.vacancyId() != null)
-            return employeeService.transfer(e.getId(), new TransferRequest(req.lineItemId(), req.vacancyId(), req.projectId(),
+            employeeService.transfer(e.getId(), new TransferRequest(req.lineItemId(), req.vacancyId(), req.projectId(),
                     req.hireDate(), false, null, "Re-hired", null, null));
+        // 5. who they replace (picked on Add candidate)
+        if (req.replacesEmployeeId() != null)
+            employeeService.setReplaces(e.getId(), new com.poms.web.dto.EmployeeDtos.ReplacesRequest(req.replacesEmployeeId(), req.replacedLastWorkingDay()));
         return employeeService.get(e.getId());
     }
 }

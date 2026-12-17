@@ -55,12 +55,14 @@ public class ExcelExportService {
         String day = clock.today().toString();
         return switch (req.source()) {
             case "VACANCIES" -> {
+                // opened positions only: someone filled is under Employees (waiting to join, then hired)
                 List<VacancyDto> rows = employees.listVacancies(null).stream()
+                        .filter(v -> !"FILLED".equals(v.status()))
                         .filter(v -> statuses.isEmpty() || statuses.contains(v.status()))
                         .filter(v -> ids.isEmpty() || ids.contains(v.id()))
                         .filter(v -> projects.isEmpty() || projects.contains(project(v.projectName())))
                         .sorted(Comparator.comparing((VacancyDto v) -> project(v.projectName())).thenComparing(VacancyDto::id)).toList();
-                yield new File("vacant-positions-" + day + ".xlsx", write("Vacant positions", rows, pick(vacancyColumns(), req.columns()), v -> project(v.projectName()), perProject, req.table()));
+                yield new File("opened-positions-" + day + ".xlsx", write("Opened positions", rows, pick(vacancyColumns(), req.columns()), v -> project(v.projectName()), perProject, req.table()));
             }
             case "RENEWALS" -> {
                 List<RenewalRow> rows = renewalRows(req).stream()
@@ -176,7 +178,7 @@ public class ExcelExportService {
                 new Col<>("Contract end", RenewalRow::contractEndDate), new Col<>("PO end", RenewalRow::poEndDate),
                 new Col<>("Due", RenewalRow::dueDate), new Col<>("Due by", r -> "PO_END".equals(r.dueSource()) ? "PO end" : "Contract end"),
                 new Col<>("Days left", r -> r.dueDate() == null ? null : r.daysLeft()),
-                new Col<>("Project SPOC", RenewalRow::spocName), new Col<>("SPOC email", RenewalRow::spocEmail));
+                new Col<>("Client SPOC", RenewalRow::spocName), new Col<>("SPOC email", RenewalRow::spocEmail));
     }
 
     private static String label(String status) {

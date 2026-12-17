@@ -112,6 +112,18 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "POS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/spocs/**").access(allOf("DELETE", "POS"))
+                    // a file on a profile: whoever may attach it may take it off again
+                    // personal documents (ID, passport...): only with their own permission, reading included
+                    .requestMatchers("/api/employees/*/documents", "/api/employees/*/documents/**").hasAnyAuthority("PERM_PERSONAL_DOCS", "PERM_ADMIN")
+                    // the blacklist and approving re-hires of blacklisted people: their own permissions
+                    .requestMatchers("/api/employees/*/blacklist").hasAnyAuthority("PERM_BLACKLIST", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/rehire-requests/*/approve", "/api/rehire-requests/*/decline").hasAnyAuthority("PERM_BLACKLIST_APPROVE", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/rehire-requests").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL", "PERM_ADMIN")
+                    // withdrawing: whoever sent it or an approver (checked in BlacklistService)
+                    .requestMatchers(HttpMethod.DELETE, "/api/rehire-requests/*").authenticated()
+                    // the resume a candidate was added from, kept as their caliber CV (Add candidate)
+                    .requestMatchers(HttpMethod.POST, "/api/employees/*/attachments/resume-cv").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEES_EDIT")
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/*/attachments/*", "/api/employees/*/attachments/*/cv").hasAuthority("PERM_EMPLOYEES_EDIT")
                     .requestMatchers(HttpMethod.DELETE, "/api/employees/**").access(allOf("DELETE", "EMPLOYEES_EDIT"))
                     // merging removes one of the two records
                     .requestMatchers(HttpMethod.POST, "/api/employees/merge").access(allOf("DELETE", "EMPLOYEES_EDIT"))
@@ -132,13 +144,13 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST, "/api/employees", "/api/resumes/**").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/*/resign").hasAnyAuthority("PERM_MARK_RESIGNED", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/employees/*/rehire").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_ADMIN")
-                    .requestMatchers("/api/employees/*/last-working-day", "/api/employees/bulk/last-working-day", "/api/employees/renewals/**")
+                    .requestMatchers("/api/employees/*/last-working-day", "/api/employees/*/withdraw-resignation", "/api/employees/*/replacement-vacancy", "/api/employees/*/drop", "/api/employees/bulk/last-working-day", "/api/employees/renewals/**")
                         .hasAuthority("PERM_EMPLOYEES_RESIGN")
                     .requestMatchers("/api/employees/*/transfer").hasAuthority("PERM_EMPLOYEES_MOVE")
                     // billing someone's unit price across several PO lines: its own permission, granted in Administration
                     .requestMatchers("/api/employees/*/cost-splits", "/api/employees/*/cost-splits/**").hasAnyAuthority("PERM_COST_SPLIT", "PERM_ADMIN")
                     // recording who replaces whom closes the leaver's vacancy: like filling it
-                    .requestMatchers("/api/employees/*/replaces").hasAuthority("PERM_EMPLOYEES_FILL")
+                    .requestMatchers("/api/employees/*/replaces", "/api/employees/*/replacement-position").hasAuthority("PERM_EMPLOYEES_FILL")
                     .requestMatchers("/api/employees/**").hasAuthority("PERM_EMPLOYEES_EDIT")
                     .requestMatchers("/api/invoices/**").hasAuthority("PERM_INVOICES")
                     .requestMatchers("/api/**").denyAll()

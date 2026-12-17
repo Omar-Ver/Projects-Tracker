@@ -234,7 +234,7 @@ public class DashboardService {
             boolean onLine = a.getLineItem().getId().equals(li.getId());
             PurchaseOrder own = a.getLineItem().getPurchaseOrder();
             LocalDate start = ProRata.billingStart(a.getStartDate(), own.getStartDate());
-            LocalDate end = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), own.getEndDate());
+            LocalDate end = a.billableUntil();
             // only the time charged to this line (a cost split moves some of it to other lines)
             List<CostSplitService.Charge> here = plan.chargesOn(a, start, end, li.getId());
             if (here.isEmpty() && !onLine) continue;
@@ -451,7 +451,7 @@ public class DashboardService {
             if (!clientTokens.isEmpty() && clientTokens.stream().noneMatch(t -> clientIs(proj, t))) continue;
             Employee e = a.getEmployee();
             LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
-            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+            LocalDate to = a.billableUntil();
             if (from == null || (to != null && to.isBefore(from))) continue;
             BigDecimal salary = e.getMonthlySalary();
             Acc acc = by.computeIfAbsent(Objects.requireNonNullElse(po.getCurrency(), ""), k -> new Acc());
@@ -524,7 +524,7 @@ public class DashboardService {
             assignments.findAllWithDetails().stream().map(PoAssignment::getProject).filter(Objects::nonNull)
                     .filter(p -> ts.stream().anyMatch(t -> clientIs(p, t))).forEach(p -> clientProjects.add(p.getName()));
         }
-        var preview = invoices.preview(new com.poms.web.dto.InvoiceDtos.InvoiceRequest(ym.getYear(), ym.getMonthValue(), null, null, null, null, null));
+        var preview = invoices.billable(new com.poms.web.dto.InvoiceDtos.InvoiceRequest(ym.getYear(), ym.getMonthValue(), null, null, null, null, null));
         return preview.lines().stream()
                 .filter(l -> keys.contains(l.poNumber() + "#" + l.lineNumber()))
                 .filter(l -> !has(f.project()) || projectNames.contains(l.projectName()))

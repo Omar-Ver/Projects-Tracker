@@ -37,4 +37,7 @@ public class LoginAttemptService {
     }
 
     public void succeeded(String username) { byUser.remove(username); }
+
+    /** Forgets the failed attempts and lifts the lock, e.g. when an administrator issues a new password. */
+    public void clear(String username) { byUser.remove(username); }
 }

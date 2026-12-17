@@ -18,7 +18,9 @@ public final class InvoiceDtos {
      * state: NOT_INVOICED, PARTLY (invoiced less than billable) or INVOICED.
      */
     public record PoBillingState(Long poId, String poNumber, Long projectId, String projectName, String poStatus, String currency,
-                                 int people, BigDecimal billable, BigDecimal invoiced, String state) {}
+                                 int people, BigDecimal billable, BigDecimal invoiced, String state,
+                                 /* how many things to check before invoicing it (see PoIssue) */
+                                 int issues) {}
 
     public record MonthBillingState(int year, int month, List<PoBillingState> pos, int notInvoiced, int partly) {}
 
@@ -99,14 +101,19 @@ public final class InvoiceDtos {
                                  Long projectId, String projectName, String poNumber, String currency,
                                  List<InvoiceLineDto> lines, List<PoSubtotal> subtotals, BigDecimal total,
                                  /* amounts left out: people billed above their line item's price with no split for the rest */
-                                 List<ActionNeeded> actions) {
+                                 List<ActionNeeded> actions,
+                                 /* things to check before issuing, per PO (a line over its budget, a PO closed, already invoiced, ...) */
+                                 List<PoIssue> issues) {
         public InvoicePreview(int year, int month, LocalDate periodStart, LocalDate periodEnd, int totalDays, Long projectId,
                               String projectName, String poNumber, String currency, List<InvoiceLineDto> lines,
                               List<PoSubtotal> subtotals, BigDecimal total) {
-            this(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, List.of());
+            this(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, List.of(), List.of());
         }
         public InvoicePreview withActions(List<ActionNeeded> a) {
-            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, a);
+            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, a, issues);
+        }
+        public InvoicePreview withIssues(List<PoIssue> i) {
+            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, actions, i);
         }
     }
 
@@ -117,6 +124,12 @@ public final class InvoiceDtos {
     public record ActionNeeded(Long employeePk, String employeeId, String employeeName, String poNumber, String lineNumber,
                                BigDecimal unitPrice, BigDecimal linePrice, BigDecimal missingAmount, String currency,
                                LocalDate periodFrom, LocalDate periodTo) {}
+
+    /**
+     * Something unusual on a PO of the draft, shown before issuing. lineNumber is null when it is about the whole PO.
+     * severity: HIGH (likely wrong: over budget, closed PO, billed twice) or MEDIUM (worth a look).
+     */
+    public record PoIssue(String poNumber, String lineNumber, String kind, String severity, String message) {}
 
     public record InvoiceSummary(Long id, String invoiceNumber, int year, int month, String projectName,
                                  String poNumber, BigDecimal totalAmount, String currency, int lineCount,

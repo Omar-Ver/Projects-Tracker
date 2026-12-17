@@ -1,3 +1,4 @@
+import { SeniorityBadge } from '../components/Seniority'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FolderKanban, Plus, Search, Pencil, Trash2, History as HistoryIcon, ArrowRight, Briefcase, GitMerge } from 'lucide-react'
@@ -5,7 +6,7 @@ import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, Spinner, StatusBadge, Tabs, employeeStatus } from '../components/ui'
-import { NO_TEAM, TeamFilter, teamMatches, useTeams } from '../components/Teams'
+import { NO_TEAM, TeamFilter, TeamInput, teamMatches, useTeams } from '../components/Teams'
 import { ProjectModal } from '../components/po'
 import HistoryTimeline from '../components/History'
 import { AssignPoModal, OpenPositionsList, PoMissingBadge, PositionModal } from '../components/Positions'
@@ -26,10 +27,12 @@ export default function Projects() {
   const [openPos, setOpenPos] = useState([]) // open vacancies, incl. ones waiting for a PO
   const [newPosition, setNewPosition] = useState(null) // '' = any project, or a project id
   const [assigning, setAssigning] = useState(null)
+  const [editingPos, setEditingPos] = useState(null)   // an open or on-hold position whose details are being changed
   const [merging, setMerging] = useState(false)
   // teams: current people and live positions (open or on hold) of each project
   const [people, setPeople] = useState([])
   const [livePos, setLivePos] = useState([])
+  const [allVac, setAllVac] = useState([])   // every vacancy, for a project's Positions tab
   const [team, setTeam] = useState('')
   const teams = useTeams()
   const [viewTab, setViewTab] = useState('overview')
@@ -40,6 +43,7 @@ export default function Projects() {
       .then(([p, d, o, all, emps]) => {
         const v = all.filter((x) => x.status === 'OPEN')
         setLivePos(all.filter((x) => x.status === 'OPEN' || x.status === 'ON_HOLD'))
+        setAllVac(all)
         setPeople(emps.filter((e) => e.status !== 'RESIGNED' && e.projectName))
         setOpenPos(v)
         setProjects(p)
@@ -137,7 +141,7 @@ export default function Projects() {
       </div>
 
       {/* Project detail: POs + change history */}
-      <Modal open={!!viewing} onClose={() => setViewing(null)} title={viewing?.name} width="max-w-3xl"
+      <Modal open={!!viewing} onClose={() => setViewing(null)} title={viewing?.name} width={viewTab === 'positions' ? 'max-w-5xl' : 'max-w-3xl'}
         footer={viewing && <>
           {can.del.projects && <button className="btn-ghost mr-auto text-rose-600" onClick={() => setDeleting(viewing)}><Trash2 className="h-4 w-4" />Delete</button>}
           {can.projects && <button className="btn-secondary" onClick={() => setEditing(viewing)}><Pencil className="h-4 w-4" />Edit</button>}
@@ -145,14 +149,17 @@ export default function Projects() {
         </>}>
         {viewing && (
           <Tabs active={viewTab} onChange={setViewTab}
-            tabs={[{ key: 'overview', label: 'Overview' }, { key: 'teams', label: `Teams (${new Set([...peopleOf(viewing), ...livePositionsOf(viewing)].map((x) => (x.team || '').trim().toLowerCase())).size})` }]} />
+            tabs={[{ key: 'overview', label: 'Overview' },
+              { key: 'positions', label: `Positions (${projectPositions(viewing, peopleOf(viewing), allVac).filter((r) => r.kind !== 'CANCELLED').length})` },
+              { key: 'teams', label:`Teams (${new Set([...peopleOf(viewing), ...livePositionsOf(viewing)].map((x) => (x.team || '').trim().toLowerCase())).size})` }]} />
         )}
-        {viewing && viewTab === 'teams' && <ProjectTeams people={peopleOf(viewing)} positions={livePositionsOf(viewing)} team={team} onTeam={setTeam} teams={teams} />}
+        {viewing && viewTab === 'positions' && <ProjectPositions rows={projectPositions(viewing, peopleOf(viewing), allVac)} onAssign={setAssigning} canAssign={can.pos} onEdit={can.pos ? setEditingPos : null} />}
+        {viewing && viewTab === 'teams' &&<ProjectTeams people={peopleOf(viewing)} positions={livePositionsOf(viewing)} team={team} onTeam={setTeam} teams={teams} />}
         {viewing && viewTab === 'overview' && (
           <div className="mt-4 space-y-6">
             <div className="grid gap-4 sm:grid-cols-2">
               <div><p className="label">Client</p><p className="text-sm">{viewing.clientName || '—'}</p></div>
-              <div><p className="label">Project SPOC</p><p className="text-sm">{viewing.spocName
+              <div><p className="label">Client SPOC</p><p className="text-sm">{viewing.spocName
                 ? <>{can.see.spoc ? <Link className="font-medium text-indigo-600 hover:underline dark:text-indigo-400" to={`/spocs/${encodeURIComponent(viewing.spocName)}`}>{viewing.spocName}</Link> : viewing.spocName}
                   {viewing.spocEmail && <span className="text-slate-500"> · {viewing.spocEmail}</span>}</>
                 : <span className="text-slate-500">Not set{can.projects ? ' (Edit to add one)' : ''}</span>}</p></div>
@@ -194,12 +201,140 @@ export default function Projects() {
 
       <PositionModal open={newPosition !== null} projectId={newPosition || undefined} onClose={() => setNewPosition(null)} />
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
+      {editingPos && <EditPositionModal vacancy={editingPos} projects={projects || []} onClose={() => setEditingPos(null)} onSaved={() => { setEditingPos(null); refresh() }} />}
       <ProjectModal open={creating} onClose={() => setCreating(false)} onSaved={refresh} />
       {merging && <MergeProjectsModal projects={projects || []} positionsOf={positionsOf} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setViewing(null); refresh() }} />}
       <ProjectModal open={!!editing} project={editing} onClose={() => setEditing(null)} onSaved={() => { refresh(); setViewing(null) }} />
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} busy={busy} title="Delete project?" confirmLabel="Delete project" requireText={deleting?.name}>
         <p>Delete <b>{deleting?.name}</b> permanently? This only works when the project has no purchase orders. The deletion is recorded in the audit log.</p>
       </ConfirmDialog>
+    </div>
+  )
+}
+
+/**
+ * Every position on a project, one row each: people working on it now (filled, on its PO line or without a PO yet)
+ * and its vacancies - open, on hold, filled by someone not on the project's lines, or cancelled.
+ */
+function projectPositions(project, people, vacancies) {
+  const mine = vacancies.filter((v) => v.projectId === project.id)
+  const filledBy = new Map(mine.filter((v) => v.status === 'FILLED' && v.filledByEmployeeId).map((v) => [v.filledByEmployeeId, v]))
+  const rows = people.map((e) => {
+    const v = filledBy.get(e.employeeId)
+    filledBy.delete(e.employeeId)
+    return { key: `e${e.id}`, kind: 'FILLED', title: e.role, seniority: e.seniority, team: e.team, personId: e.id, personName: e.fullName, personCode: e.employeeId,
+      status: employeeStatus(e), hasPo: !!e.currentPoNumber, po: e.currentPoNumber ? `${e.currentPoNumber} · line ${e.currentLineNumber}` : null,
+      since: e.hireDate, lastDay: e.lastWorkingDay, replacing: v?.vacatedByName, replacingId: v?.vacatedById, vacancyId: v?.id }
+  })
+  // filled before the PO arrived: the person works on the project but isn't on a PO line yet
+  // (other filled vacancies whose person isn't on the project any more are history, not a position now)
+  for (const v of [...filledBy.values()].filter((x) => x.poMissing)) {
+    rows.push({ key: `v${v.id}`, kind: 'FILLED', title: v.role, team: v.team, personName: v.filledByName, personCode: v.filledByEmployeeId,
+      status: 'FILLED', hasPo: !v.poMissing, po: v.poMissing ? null : `${v.poNumber} · line ${v.lineNumber}`, since: v.filledAt,
+      replacing: v.vacatedByName, replacingId: v.vacatedById, vacancyId: v.id, vacancy: v })
+  }
+  for (const v of mine.filter((x) => x.status !== 'FILLED')) {
+    rows.push({ key: `v${v.id}`, kind: v.status, title: v.role, team: v.team, status: v.status, hasPo: !v.poMissing,
+      po: v.poMissing ? null : `${v.poNumber} · line ${v.lineNumber}`, since: v.availableFrom, replacing: v.vacatedByName, replacingId: v.vacatedById,
+      vacancyId: v.id, vacancy: v, requestedFor: v.requestedForName, daysOpen: v.daysOpen, cancelReason: v.cancelReason })
+  }
+  const order = { FILLED: 0, OPEN: 1, ON_HOLD: 2, CANCELLED: 3 }
+  return rows.sort((a, b) => order[a.kind] - order[b.kind] || (a.title || '').localeCompare(b.title || ''))
+}
+
+const POSITION_FILTERS = [
+  { key: 'all', label: 'All', test: (r) => r.kind !== 'CANCELLED' },
+  { key: 'filled', label: 'Filled', test: (r) => r.kind === 'FILLED' },
+  { key: 'open', label: 'Open', test: (r) => r.kind === 'OPEN' },
+  { key: 'hold', label: 'On hold', test: (r) => r.kind === 'ON_HOLD' },
+  { key: 'nopo', label: 'No PO', test: (r) => r.kind !== 'CANCELLED' && !r.hasPo },
+  { key: 'cancelled', label: 'Cancelled', test: (r) => r.kind === 'CANCELLED' },
+]
+
+/** The Positions tab: the project's whole staffing picture, titles first. */
+function ProjectPositions({ rows, onAssign, canAssign, onEdit }) {
+  const [filter, setFilter] = useState('all')
+  const live = rows.filter((r) => r.kind !== 'CANCELLED')
+  const count = (k) => rows.filter(POSITION_FILTERS.find((f) => f.key === k).test).length
+  const shown = rows.filter(POSITION_FILTERS.find((f) => f.key === filter).test)
+  // titles at a glance: "Backend Developer: 3 filled, 1 open"
+  const titles = useMemo(() => {
+    const m = new Map()
+    for (const r of live) {
+      const t = m.get(r.title) || { title: r.title, filled: 0, open: 0, hold: 0 }
+      if (r.kind === 'FILLED') t.filled++; else if (r.kind === 'OPEN') t.open++; else t.hold++
+      m.set(r.title, t)
+    }
+    return [...m.values()].sort((a, b) => (b.filled + b.open + b.hold) - (a.filled + a.open + a.hold) || a.title.localeCompare(b.title))
+  }, [rows]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="mt-4 space-y-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {[['Positions', live.length, ''], ['Filled', count('filled'), 'text-emerald-600 dark:text-emerald-400'], ['Open', count('open'), 'text-sky-600 dark:text-sky-400'],
+          ['On hold', count('hold'), 'text-amber-600 dark:text-amber-400'], ['Without a PO', count('nopo'), 'text-rose-600 dark:text-rose-400']].map(([label, n, tone]) => (
+          <div key={label} className="rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-800">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+            <p className={`text-xl font-semibold tabular-nums ${tone}`}>{n}</p>
+          </div>
+        ))}
+      </div>
+      {titles.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {titles.map((t) => (
+            <span key={t.title} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-slate-800">
+              <b>{t.title}</b>
+              <span className="text-slate-500"> · {[t.filled && `${t.filled} filled`, t.open && `${t.open} open`, t.hold && `${t.hold} on hold`].filter(Boolean).join(', ')}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {POSITION_FILTERS.map((f) => (
+          <button key={f.key} onClick={() => setFilter(f.key)}
+            className={`rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset transition ${filter === f.key ? 'bg-indigo-600 text-white ring-indigo-600' : 'text-slate-600 ring-slate-200 hover:bg-slate-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}`}>
+            {f.label} ({count(f.key)})
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? <p className="text-sm text-slate-500">No positions here.</p> : (
+        <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+          {/* fixed columns that wrap: no sideways scrolling */}
+          <table className="w-full table-fixed text-sm">
+            <colgroup><col className="w-[26%]" /><col className="w-[24%]" /><col className="w-[13%]" /><col className={onEdit ? 'w-[17%]' : 'w-[20%]'} /><col className={onEdit ? 'w-[14%]' : 'w-[17%]'} />{onEdit && <col className="w-[6%]" />}</colgroup>
+            <thead><tr className="text-left">
+              <th className="th whitespace-normal">Title</th><th className="th whitespace-normal">Person</th><th className="th whitespace-normal">Status</th><th className="th whitespace-normal">PO</th><th className="th whitespace-normal">Dates</th>{onEdit && <th className="th" />}
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {shown.map((r) => (
+                <tr key={r.key} className="align-top">
+                  <td className="td whitespace-normal break-words"><p className="font-medium">{r.title}{r.seniority && <SeniorityBadge value={r.seniority} className="ml-1.5 align-middle" />}</p>
+                    {r.team && <p className="text-xs text-slate-500">{r.team}</p>}
+                    {r.vacancyId && <p className="font-mono text-[11px] text-slate-400">vacancy #{r.vacancyId}</p>}</td>
+                  <td className="td whitespace-normal break-words">
+                    {r.personName
+                      ? <>{r.personId ? <Link to={`/employees/${r.personId}`} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{r.personName}</Link> : <span className="font-medium">{r.personName}</span>}
+                        <span className="ml-1.5 font-mono text-xs text-slate-400">{r.personCode}</span></>
+                      : <span className="text-slate-500">{r.requestedFor ? <>Reserved for <b className="text-slate-700 dark:text-slate-200">{r.requestedFor}</b></> : 'Not filled yet'}</span>}
+                    {r.replacing && <p className="text-xs text-slate-500">replacing {r.replacingId ? <Link to={`/employees/${r.replacingId}`} className="text-indigo-600 hover:underline dark:text-indigo-400">{r.replacing}</Link> : r.replacing}</p>}
+                  </td>
+                  <td className="td whitespace-normal"><StatusBadge status={r.status} />
+                    {r.kind === 'CANCELLED' && r.cancelReason && <p className="mt-1 max-w-[14rem] text-xs text-slate-500">{r.cancelReason}</p>}</td>
+                  <td className="td whitespace-normal break-words">
+                    {r.hasPo ? <span>{r.po}</span> : <><PoMissingBadge />
+                      {canAssign && r.vacancy && r.kind !== 'CANCELLED' && <button className="ml-2 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => onAssign(r.vacancy)}>Assign PO</button>}</>}
+                  </td>
+                  <td className="td whitespace-normal text-xs text-slate-500">
+                    {r.kind === 'FILLED' ? <>since {r.since ? fmtDate(r.since) : '—'}{r.lastDay && <p>last day {fmtDate(r.lastDay)}</p>}</>
+                      : r.kind === 'CANCELLED' ? '—' : <>from {r.since ? fmtDate(r.since) : '—'}{r.daysOpen != null && <p>{r.daysOpen} days open</p>}</>}
+                  </td>
+                  {onEdit && <td className="td text-right">{r.vacancy && (r.kind === 'OPEN' || r.kind === 'ON_HOLD') &&
+                    <IconButton icon={Pencil} label="Edit position details" onClick={() => onEdit(r.vacancy)} />}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   )
 }
@@ -241,7 +376,7 @@ function ProjectTeams({ people, positions, team, onTeam, teams }) {
                 <Link to={`/employees/${e.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/40">
                   <span className="font-medium">{e.fullName}</span>
                   <span className="font-mono text-xs text-slate-400">{e.employeeId}</span>
-                  <span className="text-slate-500">{e.role}</span>
+                  <span className="text-slate-500">{e.role}</span><SeniorityBadge value={e.seniority} />
                   <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">{e.currentPoNumber && <>{e.currentPoNumber} · L{e.currentLineNumber}</>}<StatusBadge status={employeeStatus(e)} /></span>
                 </Link>
               </li>
@@ -306,5 +441,50 @@ function MergeProjectsModal({ projects, positionsOf, onClose, onDone }) {
         <p><b>{gone?.name}</b> is merged into <b>{keep?.name}</b> and then deleted. This can't be undone from the app.</p>
       </ConfirmDialog>
     </>
+  )
+}
+
+/** Change an open or on-hold position's details: title, team, project, available from, position budget and notes. */
+function EditPositionModal({ vacancy: v, projects, onClose, onSaved }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const [f, setF] = useState({ role: v.role || '', team: v.team || '', projectId: v.projectId ?? '', availableFrom: v.availableFrom || '',
+    positionBudget: v.positionBudget ?? '', notes: v.notes || '' })
+  const [busy, setBusy] = useState(false)
+  const [errors, setErrors] = useState({})
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const save = async () => {
+    setBusy(true); setErrors({})
+    try {
+      await api.put(`/api/vacancies/${v.id}`, { role: f.role, team: f.team, projectId: f.projectId === '' ? null : Number(f.projectId),
+        availableFrom: f.availableFrom || null, positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget), notes: f.notes })
+      toast.success('Position updated', `${f.role} · vacancy #${v.id}`)
+      onSaved()
+    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not update the position', errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Edit position · vacancy #${v.id}`} width="max-w-lg"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-primary" disabled={busy || !f.role.trim()} onClick={save}>Save changes</button></>}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="sm:col-span-2"><label className="label">Job title</label>
+          <input className="input" value={f.role} onChange={set('role')} maxLength={150} />
+          {errors.role && <p className="mt-1 text-xs text-rose-600">{errors.role}</p>}</div>
+        <div><label className="label">Team</label>
+          {can.teams ? <TeamInput value={f.team} onChange={(t) => setF((x) => ({ ...x, team: t }))} id="edit-position-teams" />
+            : <input className="input" value={f.team || 'Not set'} disabled title="Ask an administrator for “Teams” to change it" />}</div>
+        <div><label className="label">Project</label>
+          <select className="input" value={f.projectId} onChange={set('projectId')}>
+            {projects.slice().sort((a, b) => a.name.localeCompare(b.name)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></div>
+        <div><label className="label">Available from</label>
+          <input type="date" className="input" value={f.availableFrom} onChange={set('availableFrom')} /></div>
+        {can.see.budget && <div><label className="label">Position budget / month</label>
+          <input type="number" min="0" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></div>}
+        <div className="sm:col-span-2"><label className="label">Notes</label>
+          <textarea className="input" rows={3} maxLength={500} value={f.notes} onChange={set('notes')} /></div>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">{v.poMissing ? 'No PO line yet: use “Assign PO” to put it on one.' : `On ${v.poNumber} · line ${v.lineNumber}. The PO line and rate are changed from the PO.`} Every change goes into the position's history.</p>
+    </Modal>
   )
 }

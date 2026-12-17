@@ -103,7 +103,7 @@ public class InvoicePdfService {
         List<PoSubtotal> subs = p.subtotals().stream().map(st -> st.projectName() != null ? st
                 : new PoSubtotal(st.poNumber(), poProject.get(st.poNumber()), st.currency(), st.lines(), st.amount())).toList();
         return new InvoicePreview(p.year(), p.month(), p.periodStart(), p.periodEnd(), p.totalDays(), p.projectId(), p.projectName(),
-                p.poNumber(), p.currency(), lines, subs, p.total());
+                p.poNumber(), p.currency(), lines, subs, p.total(), p.actions(), p.issues());
     }
 
     /** One rendering pass; keeps the current page and y position. */

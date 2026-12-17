@@ -82,12 +82,30 @@ public class EmployeeController {
     @Operation(summary = "Record who this person replaces (closes the leaver's open replacement vacancy); leaverId null removes it")
     public EmployeeDetail replaces(@PathVariable Long id, @RequestBody ReplacesRequest req) { return service.setReplaces(id, req); }
 
+    @PostMapping("/employees/{id}/replacement-position")
+    @Operation(summary = "From a candidate's profile: open the leaver's exact position for them (RESERVE) or also place them on it (PLACE)")
+    public LifecycleChange replacementPosition(@PathVariable Long id, @Valid @RequestBody ReplacementPositionRequest req) {
+        return service.requestReplacementPosition(id, req);
+    }
+
+    @PostMapping("/employees/{id}/replacement-vacancy")
+    @Operation(summary = "Open a vacancy to replace this person (resigning or left): their PO line and project unless others are given")
+    public LifecycleChange replacementVacancy(@PathVariable Long id, @RequestBody ReplacementVacancyRequest req) {
+        return service.openReplacementVacancy(id, req);
+    }
+
     @PostMapping("/employees/{id}/past-assignments")
     @Operation(summary = "Add past PO work that wasn't recorded at the time (PO line + period)")
     public EmployeeDetail addPast(@PathVariable Long id, @Valid @RequestBody PastAssignmentRequest req) { return service.addPastAssignment(id, req); }
 
+    @PutMapping("/employees/{id}/assignments/{assignmentId}")
+    @Operation(summary = "Fix a PO history entry: PO line, period and rate (ended entries) or the start of the current line")
+    public EmployeeDetail updateHistory(@PathVariable Long id, @PathVariable Long assignmentId, @Valid @RequestBody HistoryEntryRequest req) {
+        return service.updateHistoryEntry(id, assignmentId, req);
+    }
+
     @DeleteMapping("/employees/{id}/past-assignments/{assignmentId}")
-    @Operation(summary = "Remove past PO work that was added later (not once invoiced)")
+    @Operation(summary = "Remove a PO history entry entered by mistake (any ended entry; not their current line; not once invoiced)")
     public EmployeeDetail removePast(@PathVariable Long id, @PathVariable Long assignmentId) { return service.removePastAssignment(id, assignmentId); }
 
     @PutMapping("/employees/{id}/last-working-day")
@@ -95,6 +113,14 @@ public class EmployeeController {
     public LifecycleChange setLastWorkingDay(@PathVariable Long id, @RequestBody LastWorkingDayRequest req) {
         return service.setLastWorkingDay(id, req);
     }
+
+    @PutMapping("/employees/{id}/withdraw-resignation")
+    @Operation(summary = "Not leaving after all: back to Hired (Resigned people, administrators only, also go back on their PO line)")
+    public LifecycleChange withdrawResignation(@PathVariable Long id) { return service.withdrawResignation(id); }
+
+    @PostMapping("/employees/{id}/drop")
+    @Operation(summary = "A candidate waiting to join dropped the offer: Dropped with the reason; the position they filled opens again, replacing them")
+    public LifecycleChange drop(@PathVariable Long id, @Valid @RequestBody com.poms.web.dto.EmployeeDtos.DropRequest req) { return service.drop(id, req); }
 
     @PutMapping("/employees/{id}/resign")
     @Operation(summary = "Mark as resigned before the last working day is known (Resigning; reminded until the LWD is set)")
@@ -125,6 +151,10 @@ public class EmployeeController {
     @PostMapping("/vacancies/{id}/hold")
     @Operation(summary = "Put an open vacancy on hold (the reason is optional)")
     public VacancyDto holdVacancy(@PathVariable Long id, @RequestBody(required = false) VacancyHoldRequest req) { return service.holdVacancy(id, req == null ? null : req.reason()); }
+
+    @PutMapping("/vacancies/{id}")
+    @Operation(summary = "Change the details of an open or on-hold position: title, team, project, available from, budget, notes")
+    public VacancyDto vacancyDetails(@PathVariable Long id, @Valid @RequestBody VacancyDetailsRequest req) { return service.updateVacancyDetails(id, req); }
 
     @PutMapping("/vacancies/{id}/team")
     @Operation(summary = "Set or clear the team of a vacant position")

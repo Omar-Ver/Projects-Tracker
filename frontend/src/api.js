@@ -79,7 +79,9 @@ async function download(path, body, name) {
     throw new ApiError(res.status, data?.message || 'Export failed', data?.fieldErrors)
   }
   const cd = res.headers.get('Content-Disposition') || ''
-  const match = cd.match(/filename="?([^";]+)"?/)
+  // filename*=UTF-8''… carries the real name (spaces, Arabic, …); the plain filename= may be an encoded fallback
+  const star = cd.match(/filename\*=UTF-8''([^;]+)/i)
+  const match = star ? [null, decodeURIComponent(star[1])] : cd.match(/filename="?([^";]+)"?/)
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')

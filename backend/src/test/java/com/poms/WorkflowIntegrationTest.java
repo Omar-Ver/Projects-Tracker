@@ -61,6 +61,13 @@ class WorkflowIntegrationTest {
         return json.readTree(mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
+    /** Deletes the invoices issued for a month (a PO is invoiced once a month, and an invoiced PO is left out of the draft). */
+    private void clearInvoices(YearMonth ym) throws Exception {
+        for (JsonNode i : fetch("/api/invoices"))
+            if (i.get("year").asInt() == ym.getYear() && i.get("month").asInt() == ym.getMonthValue())
+                mvc.perform(delete("/api/invoices/" + i.get("id").asLong())).andExpect(status().isNoContent());
+    }
+
     private long employeePk(String code) throws Exception {
         for (JsonNode n : fetch("/api/employees?q=" + code)) if (n.get("employeeId").asText().equals(code)) return n.get("id").asLong();
         throw new AssertionError(code + " not found");
@@ -339,6 +346,7 @@ class WorkflowIntegrationTest {
                 .andExpect(status().isBadRequest());
 
         YearMonth prev = YearMonth.now().minusMonths(1);
+        clearInvoices(prev);   // a PO is invoiced once a month
         mvc.perform(post("/api/invoices").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"year\":" + prev.getYear() + ",\"month\":" + prev.getMonthValue() + "}"))
                 .andExpect(status().isCreated())
@@ -348,6 +356,7 @@ class WorkflowIntegrationTest {
     @Test @Order(12)
     void poStartDateAndReallocationDateSplitTheInvoice() throws Exception {
         YearMonth prev = YearMonth.now().minusMonths(1);
+        clearInvoices(prev);   // invoiced POs are left out of the draft
         // two free line items on POs that cover the whole previous month
         java.util.Map<String, LocalDate> poStart = new java.util.HashMap<>();
         for (JsonNode po : fetch("/api/purchase-orders")) poStart.put(po.get("poNumber").asText(), LocalDate.parse(po.get("startDate").asText()));

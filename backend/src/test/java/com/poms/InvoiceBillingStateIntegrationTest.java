@@ -95,12 +95,79 @@ class InvoiceBillingStateIntegrationTest {
         assertThat(after.get("notInvoiced").asInt()).isEqualTo(before.get("notInvoiced").asInt() - 1);
     }
 
+    private static List<String> kinds(JsonNode preview) {
+        List<String> out = new java.util.ArrayList<>();
+        preview.get("issues").forEach(i -> out.add(i.get("kind").asText()));
+        return out;
+    }
+
+    @Test
+    void theDraftFlagsALineBillingOverItsMonthlyLimitAndAPoIsInvoicedOnceAMonth() throws Exception {
+        LocalDate t = clock.today().minusMonths(1);
+        int y = t.getYear(), m = t.getMonthValue();
+        long projectId = call(post("/api/projects"), Map.of("name", "Issues Project"), 201).get("id").asLong();
+        // a one-month PO with two 30,000 slots
+        JsonNode po = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-ISSUE-1", "projectId", projectId, "currency", "EGP",
+                "startDate", t.withDayOfMonth(1).toString(), "endDate", t.withDayOfMonth(t.lengthOfMonth()).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 2))), 201);
+        long line = po.get("lineItems").get(0).get("id").asLong();
+        JsonNode clean = call(get("/api/invoices/preview").param("year", "" + y).param("month", "" + m).param("poNumber", "PO-ISSUE-1"), null, 200);
+        assertThat(clean.get("issues").size()).isZero();
+
+        // two people, then the line is cut to one slot (budget 30,000): they bill 60,000 on it
+        for (int i = 0; i < 2; i++)
+            call(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Issue Person " + i, "email", "issue" + i + "@example.test",
+                    "phone", "+2012300020" + i, "role", "Dev", "hireDate", t.withDayOfMonth(1).toString(), "lineItemId", line,
+                    "additionalHeadcount", true), 201);
+        call(put("/api/purchase-orders/" + po.get("id").asLong() + "/line-items/" + line), Map.of("lineNumber", "10", "description", "Dev",
+                "monthlyRate", 30000, "headcount", 1), 200);
+        JsonNode draft = call(get("/api/invoices/preview").param("year", "" + y).param("month", "" + m).param("poNumber", "PO-ISSUE-1"), null, 200);
+        assertThat(kinds(draft)).containsExactly("LINE_OVER_LIMIT");   // over its budget, as the PO page shows it
+        assertThat(draft.get("issues").get(0).get("message").asText()).contains("over its budget").contains("monthly limit");
+        assertThat(draft.get("issues").get(0).get("lineNumber").asText()).isEqualTo("10");
+        for (JsonNode i : draft.get("issues")) assertThat(i.get("poNumber").asText()).isEqualTo("PO-ISSUE-1");
+        JsonNode month = call(get("/api/invoices/billing-state").param("year", "" + y).param("month", "" + m), null, 200);
+        assertThat(state(month, "PO-ISSUE-1").get("issues").asInt()).isEqualTo(1);
+
+        // issuing anyway works once; the PO can be issued again for that month only after its invoice is deleted
+        long id = call(post("/api/invoices"), Map.of("year", y, "month", m, "poNumber", "PO-ISSUE-1"), 201).get("summary").get("id").asLong();
+        JsonNode gone = call(get("/api/invoices/preview").param("year", "" + y).param("month", "" + m).param("poNumber", "PO-ISSUE-1"), null, 200);
+        assertThat(gone.get("lines").size()).isZero();   // left out of the draft once invoiced
+        call(post("/api/invoices"), Map.of("year", y, "month", m, "poNumber", "PO-ISSUE-1"), 409);
+        call(delete("/api/invoices/" + id), null, 204);
+        JsonNode back = call(get("/api/invoices/preview").param("year", "" + y).param("month", "" + m).param("poNumber", "PO-ISSUE-1"), null, 200);
+        assertThat(back.get("lines").size()).isEqualTo(2);
+        call(post("/api/invoices"), Map.of("year", y, "month", m, "poNumber", "PO-ISSUE-1"), 201);
+    }
+
+    @Test
+    void theCheckCountsTheWholeBillingMonthNotJustUpToToday() throws Exception {
+        LocalDate c = clock.today();   // the current month: most of it is still ahead
+        int y = c.getYear(), m = c.getMonthValue();
+        long projectId = call(post("/api/projects"), Map.of("name", "Month End Project"), 201).get("id").asLong();
+        // a PO for this month only, one 30,000 slot: budget 30,000
+        JsonNode po = call(post("/api/purchase-orders"), Map.of("poNumber", "PO-MONTH-END", "projectId", projectId, "currency", "EGP",
+                "startDate", c.withDayOfMonth(1).toString(), "endDate", c.withDayOfMonth(c.lengthOfMonth()).toString(),
+                "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 1))), 201);
+        long line = po.get("lineItems").get(0).get("id").asLong();
+        long pk = call(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Month End Person", "email", "monthend@example.test",
+                "phone", "+20123000301", "role", "Dev", "hireDate", c.withDayOfMonth(1).toString(), "lineItemId", line), 201).get("id").asLong();
+        JsonNode fits = call(get("/api/invoices/preview").param("year", "" + y).param("month", "" + m).param("poNumber", "PO-MONTH-END"), null, 200);
+        assertThat(fits.get("issues").size()).isZero();   // the whole month is exactly the budget
+
+        // a reward on the line this month takes it past its budget once the month is over, even though today it isn't yet
+        call(post("/api/employees/" + pk + "/rewards"), Map.of("amount", 1000, "month", String.format("%04d-%02d", y, m), "lineItemId", line), 201);
+        JsonNode draft = call(get("/api/invoices/preview").param("year", "" + y).param("month", "" + m).param("poNumber", "PO-MONTH-END"), null, 200);
+        assertThat(kinds(draft)).containsExactly("LINE_OVER_LIMIT");
+        assertThat(draft.get("issues").get(0).get("message").asText()).contains("by the end of").contains("1,000 over");
+    }
+
     @Test
     void severalIssuedInvoicesDownloadAsOneZipAndDeleteTogether() throws Exception {
         LocalDate t = clock.today().minusMonths(1);
         int y = t.getYear(), m = t.getMonthValue();
         long a = call(post("/api/invoices"), Map.of("year", y, "month", m), 201).get("summary").get("id").asLong();
-        long b = call(post("/api/invoices"), Map.of("year", y, "month", m), 201).get("summary").get("id").asLong();
+        long b = call(post("/api/invoices"), Map.of("year", t.minusMonths(1).getYear(), "month", t.minusMonths(1).getMonthValue()), 201).get("summary").get("id").asLong();
         for (String format : List.of("pdf", "sheet", "xlsx", "csv")) {
             var res = mvc.perform(get("/api/invoices/bulk-export").param("ids", a + "," + b).param("format", format))
                     .andExpect(status().isOk()).andReturn().getResponse();

@@ -52,8 +52,26 @@ public class InvoiceService {
 
     private record Row(Long lineItemId, InvoiceLineDto dto, boolean startsInMonth, boolean endsByResignation) {}
 
+    /** The draft to generate: POs already invoiced for the month are left out (they are back once that invoice is deleted). */
     @Transactional(readOnly = true)
-    public InvoicePreview preview(InvoiceRequest req) {
+    public InvoicePreview preview(InvoiceRequest req) { return preview(req, true, true); }
+
+    /** Everything billable in the month, invoiced or not, without the checks (for the dashboard's revenue). */
+    @Transactional(readOnly = true)
+    public InvoicePreview billable(InvoiceRequest req) { return preview(req, false, false); }
+
+    /** POs with an issued invoice for the month (upper case), with those invoice numbers. */
+    private Map<String, Set<String>> invoicedPos(int year, int month) {
+        Map<String, Set<String>> out = new TreeMap<>();
+        for (Invoice inv : invoices.findAll()) {
+            if (inv.getBillingYear() != year || inv.getBillingMonth() != month) continue;
+            for (InvoiceLine l : inv.getLines()) out.computeIfAbsent(key(l.getPoNumber()), k -> new TreeSet<>()).add(inv.getInvoiceNumber());
+        }
+        return out;
+    }
+
+    private InvoicePreview preview(InvoiceRequest req, boolean skipInvoiced, boolean withIssues) {
+        Set<String> invoiced = skipInvoiced ? invoicedPos(req.year(), req.month()).keySet() : Set.of();
         YearMonth ym = YearMonth.of(req.year(), req.month());
         LocalDate monthStart = ym.atDay(1);
         LocalDate monthEnd = ym.atEndOfMonth();
@@ -71,7 +89,8 @@ public class InvoiceService {
         java.util.function.BiPredicate<PurchaseOrder, Project> wanted = (po, project) ->
                 (poSet.isEmpty() || poSet.contains(po.getPoNumber().toUpperCase(Locale.ROOT)))
                 && (projectSet.isEmpty() || projectSet.contains(project.getId()))
-                && (spocSet.isEmpty() || spocSet.contains(spocOf(po, project)));
+                && (spocSet.isEmpty() || spocSet.contains(spocOf(po, project)))
+                && !invoiced.contains(key(po.getPoNumber()));
 
         List<com.poms.web.dto.InvoiceDtos.ActionNeeded> actions = new ArrayList<>();
         List<Row> rows = new ArrayList<>();
@@ -82,7 +101,7 @@ public class InvoiceService {
             Employee e = a.getEmployee();
             LocalDate from = ProRata.billingStart(a.getStartDate(), ownPo.getStartDate());
             LocalDate lwdOrEnd = ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay());
-            LocalDate to = ProRata.minOpen(lwdOrEnd, ownPo.getEndDate());
+            LocalDate to = a.billableUntil();   // the PO end too, unless entered on purpose for dates after it
             ProRata.Window w = ProRata.window(ym, from, to);
             if (w == null) continue;
 
@@ -103,6 +122,7 @@ public class InvoiceService {
                 boolean resignationEnd = ends && e.getLastWorkingDay() != null && e.getLastWorkingDay().equals(w.to());
                 String note = note(starts, ends, resignationEnd, a, e);
                 if (cw.from().isBefore(po.getStartDate())) note = join(note, "Before PO start (PO from " + po.getStartDate() + ")");
+                if (cw.to().isAfter(po.getEndDate())) note = join(note, "After PO end (PO to " + po.getEndDate() + ")");
                 if (c.isSplit()) note = join(note, splitNote(c, a, onOwnLine));
                 // a cost split for one month is a one-off adjustment, for a period an ongoing one
                 String adjustment = !c.isSplit() ? null
@@ -149,8 +169,116 @@ public class InvoiceService {
         // monthly lines first, then each line's one-time rewards
         lines.sort(Comparator.comparing(InvoiceLineDto::poNumber).thenComparing(InvoiceLineDto::lineNumber)
                 .thenComparing(InvoiceLineDto::reward).thenComparing(InvoiceLineDto::periodFrom).thenComparing(InvoiceLineDto::employeeId));
-        return assemble(req.year(), req.month(), oneProject, projectName, poFilter, lines).withActions(actions);
+        return assemble(req.year(), req.month(), oneProject, projectName, poFilter, lines).withActions(actions)
+                .withIssues(withIssues ? issues(ym, lines) : List.of());
     }
+
+
+    /**
+     * PO lines on the draft that exceed their limit, one issue per line: over its budget by the end of the billing month (as
+     * if the whole month had passed, so a start or reward later in the month already counts), and / or billing more this
+     * month than its unit price x headcount. One-time rewards don't count towards the month: they are extra by design.
+     */
+    private List<PoIssue> issues(YearMonth ym, List<InvoiceLineDto> lines) {
+        Map<String, BigDecimal> billed = new LinkedHashMap<>();
+        for (InvoiceLineDto l : lines) {
+            if (l.reward()) billed.putIfAbsent(lineKey(l.poNumber(), l.lineNumber()), BigDecimal.ZERO);
+            else billed.merge(lineKey(l.poNumber(), l.lineNumber()), l.amount(), BigDecimal::add);
+        }
+        if (billed.isEmpty()) return List.of();
+        Map<String, BigDecimal> toMonthEnd = usedThrough(ym, lines);
+        List<PoIssue> out = new ArrayList<>();
+        for (PurchaseOrder po : orders.findAll()) {
+            for (PoLineItem li : po.getLineItems()) {
+                String k = lineKey(po.getPoNumber(), li.getLineNumber());
+                BigDecimal amount = billed.get(k);
+                if (amount == null) continue;
+                List<String> why = new ArrayList<>();
+                BigDecimal used = toMonthEnd.getOrDefault(k, BigDecimal.ZERO), budget = li.getAllocatedAmount();
+                boolean overBudget = budget != null && budget.signum() > 0 && used.subtract(budget).compareTo(new BigDecimal("0.05")) > 0;
+                if (overBudget)
+                    why.add("over its budget by the end of " + monthLabel(ym) + ": " + plain(used) + " billed through " + ym.atEndOfMonth()
+                            + " of " + plain(budget) + " " + po.getCurrency() + " (" + plain(used.subtract(budget)) + " over)");
+                if (li.getMonthlyRate() != null && li.getHeadcount() != null) {
+                    BigDecimal limit = li.getMonthlyRate().multiply(li.getHeadcount()).setScale(2, java.math.RoundingMode.HALF_UP);
+                    // a cent of rounding is not an overrun
+                    if (amount.subtract(limit).compareTo(new BigDecimal("0.05")) > 0)
+                        why.add("bills " + plain(amount) + " in " + monthLabel(ym) + ", above its monthly limit of " + plain(limit) + " ("
+                                + plain(li.getMonthlyRate()) + " x " + li.getHeadcount().stripTrailingZeros().toPlainString() + ")");
+                }
+                if (why.isEmpty()) continue;
+                out.add(new PoIssue(po.getPoNumber(), li.getLineNumber(), overBudget ? "LINE_OVER_LIMIT" : "LINE_OVER_MONTH", "HIGH",
+                        "Line " + li.getLineNumber() + (li.getDescription() == null || li.getDescription().isBlank() ? "" : " (" + li.getDescription() + ")")
+                                + " is " + String.join("; it also ", why) + "."));
+            }
+        }
+        out.sort(Comparator.comparing(PoIssue::poNumber).thenComparing(PoIssue::lineNumber));
+        return out;
+    }
+
+    /**
+     * What each PO line of the draft bills from its PO's first billable month through the end of the billing month, as if
+     * the whole month had already passed: someone starting or a reward later in the month counts already. The same
+     * amounts as the monthly invoices (people, cost splits, rewards and charges on the line).
+     */
+    private Map<String, BigDecimal> usedThrough(YearMonth ym, List<InvoiceLineDto> lines) {
+        Set<String> poKeys = lines.stream().map(l -> key(l.poNumber())).collect(Collectors.toSet());
+        List<String> poNos = new ArrayList<>();
+        YearMonth first = ym;
+        for (PurchaseOrder po : orders.findAll()) {
+            if (!poKeys.contains(key(po.getPoNumber()))) continue;
+            poNos.add(po.getPoNumber());
+            // a person can be billed on a PO from the month before it starts (ProRata.billingStart)
+            YearMonth from = YearMonth.from(po.getStartDate()).minusMonths(1);
+            if (from.isBefore(first)) first = from;
+        }
+        return usedThrough(ym, poNos, first);
+    }
+
+    private Map<String, BigDecimal> usedThrough(YearMonth ym, List<String> poNos, YearMonth first) {
+        Map<String, BigDecimal> out = new HashMap<>();
+        if (poNos.isEmpty()) return out;
+        for (YearMonth y = first; !y.isAfter(ym); y = y.plusMonths(1))
+            for (InvoiceLineDto l : preview(new InvoiceRequest(y.getYear(), y.getMonthValue(), null, null, null, poNos, null), false, false).lines())
+                out.merge(lineKey(l.poNumber(), l.lineNumber()), l.amount(), BigDecimal::add);
+        return out;
+    }
+
+    /**
+     * What a PO line bills over its life through the end of the given month, as the monthly invoices would (people,
+     * cost splits, rewards and charges; already invoiced months included). Used to check a line's budget.
+     */
+    public BigDecimal lineUsedThrough(PoLineItem li, YearMonth ym) {
+        PurchaseOrder po = li.getPurchaseOrder();
+        return usedThrough(ym, List.of(po.getPoNumber()), YearMonth.from(po.getStartDate()).minusMonths(1))
+                .getOrDefault(lineKey(po.getPoNumber(), li.getLineNumber()), BigDecimal.ZERO);
+    }
+
+    /**
+     * PO work entered for dates after its PO ended is billed only while its line stays within budget: refuses the entry
+     * (rolling it back) when the line would bill more than its allocated amount through the later of the entry's end,
+     * the PO end and this month (people still on the line count until the PO end, as the invoices would bill them).
+     */
+    @Transactional
+    public void checkPastPoEndBudget(PoAssignment a) {
+        if (!a.isBillPastPoEnd()) return;
+        PoLineItem li = a.getLineItem();
+        BigDecimal budget = li.getAllocatedAmount();
+        if (budget == null || budget.signum() <= 0) return;
+        PurchaseOrder po = li.getPurchaseOrder();
+        YearMonth through = YearMonth.from(clock.today());
+        for (LocalDate d : new LocalDate[] { a.getEndDate(), po.getEndDate() })
+            if (d != null && YearMonth.from(d).isAfter(through)) through = YearMonth.from(d);
+        BigDecimal used = lineUsedThrough(li, through);
+        if (used.subtract(budget).compareTo(new BigDecimal("0.05")) > 0)
+            throw ApiException.rule("Over the PO line's budget.", Map.of("endDate", "With this period " + po.getPoNumber() + " line " + li.getLineNumber()
+                    + " would bill " + plain(used) + " of its " + plain(budget) + " " + po.getCurrency() + " budget (" + plain(used.subtract(budget))
+                    + " over). Shorten the period, or add budget to the line first."));
+    }
+
+    private static String key(String poNumber) { return poNumber == null ? "" : poNumber.trim().toUpperCase(Locale.ROOT); }
+    private static String lineKey(String poNumber, String line) { return key(poNumber) + "#" + (line == null ? "" : line.trim()); }
+    private static String monthLabel(YearMonth ym) { return ym.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH) + " " + ym.getYear(); }
 
     /** The person is billed a price of their own, not their PO line's. */
     static boolean specialPrice(PoAssignment a) {
@@ -172,6 +300,15 @@ public class InvoiceService {
     @Transactional
     public IssuedInvoice issue(InvoiceRequest req) {
         InvoicePreview p = preview(req);
+        if (p.lines().isEmpty()) {
+            // a PO is invoiced once a month: what is left out was invoiced already
+            Map<String, Set<String>> done = invoicedPos(req.year(), req.month());
+            List<String> hit = preview(req, false, false).lines().stream().map(l -> key(l.poNumber())).distinct().filter(done::containsKey).sorted().toList();
+            if (!hit.isEmpty())
+                throw ApiException.conflict(hit.stream().map(k -> k + " (" + String.join(", ", done.get(k)) + ")").collect(Collectors.joining(", "))
+                        + (hit.size() == 1 ? " is" : " are") + " already invoiced for " + monthLabel(YearMonth.of(req.year(), req.month()))
+                        + ". Delete that invoice first to issue it again.", null);
+        }
         if (p.lines().isEmpty()) throw ApiException.rule("Nothing to invoice for " + YearMonth.of(req.year(), req.month()) + " with the selected filters.");
         if ("MIXED".equals(p.currency()))
             throw ApiException.rule("This selection mixes currencies. Filter by project or PO so the invoice has a single currency.");
@@ -187,7 +324,8 @@ public class InvoiceService {
                     .withMeta(l.kind(), l.rewardId(), l.note()).withAdjustment(l.adjustment()));
         }
         invoices.save(inv);
-        audit.record("INVOICE_ISSUED", "Invoice", inv.getId(), number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency());
+        audit.record("INVOICE_ISSUED", "Invoice", inv.getId(), number, p.lines().size() + " line(s), total " + p.total() + " " + p.currency()
+                + (p.issues().isEmpty() ? "" : "; issued with " + p.issues().size() + " warning(s): " + p.issues().stream().map(PoIssue::kind).distinct().collect(Collectors.joining(", "))));
         return new IssuedInvoice(summary(inv), p);
     }
 
@@ -197,7 +335,10 @@ public class InvoiceService {
      */
     @Transactional(readOnly = true)
     public MonthBillingState billingState(int year, int month) {
-        InvoicePreview all = preview(new InvoiceRequest(year, month, null, null, null, null, null));
+        InvoicePreview all = preview(new InvoiceRequest(year, month, null, null, null, null, null), false, true);
+        // lines billing over their monthly limit, per PO
+        Map<String, Integer> issueCount = new HashMap<>();
+        for (PoIssue i : all.issues()) issueCount.merge(i.poNumber().toUpperCase(Locale.ROOT), 1, Integer::sum);
         Map<String, BigDecimal> billable = new LinkedHashMap<>();
         Map<String, Set<String>> people = new HashMap<>();
         for (InvoiceLineDto l : all.lines()) {
@@ -225,7 +366,7 @@ public class InvoiceService {
             out.add(new PoBillingState(po == null ? null : po.getId(), en.getKey(), po == null ? null : po.getProject().getId(),
                     po == null ? null : po.getProject().getName(), po == null ? null : po.displayStatus(clock.today()), po == null ? null : po.getCurrency(),
                     people.getOrDefault(en.getKey(), Set.of()).size(), en.getValue().setScale(2, java.math.RoundingMode.HALF_UP),
-                    done.setScale(2, java.math.RoundingMode.HALF_UP), state));
+                    done.setScale(2, java.math.RoundingMode.HALF_UP), state, issueCount.getOrDefault(key, 0)));
         }
         out.sort(Comparator.comparing((PoBillingState p) -> p.projectName() == null ? "" : p.projectName()).thenComparing(PoBillingState::poNumber));
         return new MonthBillingState(year, month, out, none, partly);

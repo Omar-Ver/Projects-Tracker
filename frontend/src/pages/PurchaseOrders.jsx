@@ -23,7 +23,12 @@ export default function PurchaseOrders() {
   const [fullPos, setFullPos] = useState([])
   const [creating, setCreating] = useState(false)
   const [merging, setMerging] = useState(false)
-  const spocs = useMemo(() => [...new Set(fullPos.map((p) => p.spocName).filter(Boolean))].sort(), [fullPos])
+  // the project and SPOC lists narrow each other (a picked value stays listed)
+  const spocs = useMemo(() => [...new Set(fullPos.filter((p) => !project || p.projectName === project).map((p) => p.spocName).filter(Boolean)
+    .concat(spoc && spoc !== 'none' ? [spoc] : []))].sort((a, b) => a.localeCompare(b)), [fullPos, project, spoc])
+  const projectsShown = useMemo(() => (spoc ? projects.filter((pr) => pr.name === project
+    || fullPos.some((p) => p.projectName === pr.name && (spoc === 'none' ? !p.spocName : p.spocName === spoc))) : projects)
+    .slice().sort((a, b) => a.name.localeCompare(b.name)), [projects, fullPos, spoc, project])
 
   useEffect(() => {
     api.get('/api/dashboard' + qs({ q: dq, project, spoc })).then(setData).catch((e) => toast.error('Could not load POs', e.message))
@@ -68,9 +73,9 @@ export default function PurchaseOrders() {
         </div>
         <select className="input md:w-56" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
           <option value="">All projects</option>
-          {projects.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
+          {projectsShown.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
         </select>
-        <select className="input md:w-52" value={spoc} onChange={(e) => setSpoc(e.target.value)} aria-label="Project SPOC">
+        <select className="input md:w-52" value={spoc} onChange={(e) => setSpoc(e.target.value)} aria-label="Client SPOC">
           <option value="">All SPOCs</option>
           {spocs.map((s) => <option key={s} value={s}>{s}</option>)}
           <option value="none">No SPOC yet</option>

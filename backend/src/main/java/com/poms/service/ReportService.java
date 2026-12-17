@@ -269,7 +269,7 @@ public class ReportService {
         List<Column> all = new ArrayList<>(List.of(
                 new Column("employeeId", "HR code", "text", false), new Column("fullName", "Full name", "text", false),
                 new Column("shortName", "Short name", "text", false), new Column("role", "Role / title", "text", false),
-                new Column("team", "Team", "text", false), new Column("recruiter", "Recruiter", "text", false),
+                new Column("team", "Team", "text", false), new Column("recruiter", "Recruiter", "text", false), new Column("seniority", "Seniority", "text", false),
                 new Column("status", "Status", "text", false), new Column("project", "Project", "text", false),
                 new Column("poNumber", "PO number", "text", false), new Column("lineNumber", "PO line", "text", false),
                 new Column("unitPrice", "Unit price (monthly)", "money", true), new Column("currency", "Currency", "text", false),
@@ -325,7 +325,7 @@ public class ReportService {
     private static Object employeeValue(String key, Employee e, PoAssignment a, LocalDate today) {
         return switch (key) {
             case "employeeId" -> e.getEmployeeId(); case "fullName" -> e.getFullName(); case "shortName" -> e.getShortName();
-            case "role" -> e.getRole(); case "team" -> e.getTeam(); case "recruiter" -> e.getRecruiter();
+            case "role" -> e.getRole(); case "team" -> e.getTeam(); case "recruiter" -> e.getRecruiter(); case "seniority" -> e.getSeniority();
             case "status" -> e.statusLabel(today);
             case "project" -> a == null ? null : a.effectiveProject().getName();
             case "poNumber" -> a == null ? null : a.getLineItem().getPurchaseOrder().getPoNumber();

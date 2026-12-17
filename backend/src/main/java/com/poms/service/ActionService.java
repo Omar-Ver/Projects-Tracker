@@ -78,14 +78,19 @@ public class ActionService {
     public static final String EMPLOYEE_CHANGE = "EMPLOYEE_CHANGE";
     public static final String PROJECT_CHANGE = "PROJECT_CHANGE";
     /** Kinds of notification that only inform and can be marked read. */
-    static final Set<String> READABLE = Set.of(VACANCY_FILLED, EMPLOYEE_CHANGE, PROJECT_CHANGE);
+    static final Set<String> READABLE = Set.of(VACANCY_FILLED, EMPLOYEE_CHANGE, PROJECT_CHANGE, BlacklistService.DECISION_KIND);
     /** Changes older than this are not announced any more; at most this many of each kind are listed. */
     static final int CHANGE_DAYS = 14, CHANGE_MAX = 50;
+    /** Blacklist news: shown only to people who blacklist or approve (see BlacklistService.seesReason). */
+    static final Set<String> BLACKLIST_ACTIONS = Set.of("EMPLOYEE_BLACKLISTED", "EMPLOYEE_UNBLACKLISTED", "REHIRE_APPROVAL_REQUESTED",
+            "REHIRE_APPROVED", "REHIRE_DECLINED", "REHIRE_APPROVAL_WITHDRAWN");
 
     public record ActionSummary(int closed, int expired, int endingSoon, List<ActionItem> items,
                                 int linesShort, int linesLow, List<LineAlert> lines, List<NewIdItem> newIds,
                                 List<NoPoItem> noPo, List<FilledItem> filled, List<ChangeItem> changes,
-                                List<MissingLwdItem> missingLwd, List<DashboardService.OverLimitLine> overLimit) {}
+                                List<MissingLwdItem> missingLwd, List<DashboardService.OverLimitLine> overLimit,
+                                /* re-hires of blacklisted people waiting for this user's approval; this user's requests decided (unread) */
+                                List<BlacklistService.ApprovalDto> approvals, List<BlacklistService.ApprovalDto> decisions) {}
 
     private final com.poms.repository.AuditRepository auditLog;
     private final PoAssignmentRepository assignments;
@@ -96,6 +101,8 @@ public class ActionService {
     private final CostSplitService costSplits;
     private final com.poms.repository.ReadNotificationRepository reads;
     private final org.springframework.beans.factory.ObjectProvider<DashboardService> dashboard;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<BlacklistService> blacklist;
 
     public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
                          com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees,
@@ -151,7 +158,7 @@ public class ActionService {
             Employee e = a.getEmployee();
             PurchaseOrder own = a.getLineItem().getPurchaseOrder();
             LocalDate from = ProRata.billingStart(a.getStartDate(), own.getStartDate());
-            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), own.getEndDate());
+            LocalDate to = a.billableUntil();
             for (CostSplitService.Charge c : plan.charges(a, from, to)) {
                 Need need = byLine.computeIfAbsent(c.line().getId(), k -> new Need());
                 need.billed = need.billed.add(ProRata.amountBetween(c.rate(), c.from(), ProRata.minOpen(c.to(), thisMonth.atEndOfMonth())));
@@ -243,7 +250,9 @@ public class ActionService {
                 bell ? changes(currentUser()) : List.of(),
                 bell && Access.notified(Permission.NOTIFY_MISSING_LWD) ? missingLwd() : List.of(),
                 // lines billed past their budget: the bell for those ticked to be told, the PO's own panel for everyone
-                !bell || Access.notified(Permission.NOTIFY_LINE_OVER_LIMIT) ? dashboard.getObject().overLimitLines(poId) : List.of());
+                !bell || Access.notified(Permission.NOTIFY_LINE_OVER_LIMIT) ? dashboard.getObject().overLimitLines(poId) : List.of(),
+                bell ? blacklist.getObject().pendingList() : List.of(),
+                bell ? decisions(currentUser()) : List.of());
     }
 
     /**
@@ -261,11 +270,14 @@ public class ActionService {
         reads.findByUsernameAndKind(username, PROJECT_CHANGE).forEach(r -> read.add(PROJECT_CHANGE + r.getRefKey()));
         // figures and contact details in the change text only for those who may see them
         boolean details = Access.seesSalary() && Access.seesBudget() && Access.seesContacts();
+        boolean blacklistNews = BlacklistService.seesReason();
         Map<String, Integer> count = new HashMap<>();
         List<ChangeItem> out = new ArrayList<>();
         for (AuditEntry a : auditLog.findTop300ByEntityTypeInAndOccurredAtAfterOrderByOccurredAtDescIdDesc(types,
                 java.time.Instant.now().minus(CHANGE_DAYS, ChronoUnit.DAYS))) {
             if (a.getUsername() == null || a.getUsername().equals("system") || a.getUsername().equalsIgnoreCase(username)) continue;
+            // the blacklist (and requests to re-hire blacklisted people) only for those who deal with it
+            if (BLACKLIST_ACTIONS.contains(a.getAction()) && !blacklistNews) continue;
             String kind = "Employee".equals(a.getEntityType()) ? EMPLOYEE_CHANGE : PROJECT_CHANGE;
             String key = String.valueOf(a.getId());
             if (read.contains(kind + key) || count.merge(kind, 1, Integer::sum) > CHANGE_MAX) continue;
@@ -281,6 +293,14 @@ public class ActionService {
         return out.stream().map(c -> c.entityId() != null && names.containsKey(c.entityId()) && EMPLOYEE_CHANGE.equals(c.kind())
                 ? new ChangeItem(c.key(), c.kind(), c.entityType(), c.entityId(), c.entityRef(), c.action(), c.by(), c.at(), c.details(), names.get(c.entityId()))
                 : c).toList();
+    }
+
+    /** The signed-in user's re-hire requests (blacklisted people) that were approved or declined and not read yet. */
+    private List<BlacklistService.ApprovalDto> decisions(String username) {
+        if (username == null) return List.of();
+        Set<String> read = new HashSet<>();
+        reads.findByUsernameAndKind(username, BlacklistService.DECISION_KIND).forEach(r -> read.add(r.getRefKey()));
+        return blacklist.getObject().decisionsFor(username, read);
     }
 
     /** The signed-in user has read these notifications (kinds that only inform): not shown to them again. */

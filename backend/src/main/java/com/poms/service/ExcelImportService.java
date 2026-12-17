@@ -534,7 +534,7 @@ public class ExcelImportService {
                 || (r.shortName != null && (r.shortName.toLowerCase(Locale.ROOT).contains(needle) || needle.contains(r.shortName.toLowerCase(Locale.ROOT))));
     }
 
-    private static String key(String header) {
+    static String key(String header) {
         return header == null ? "" : header.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
     }
 
@@ -556,9 +556,9 @@ public class ExcelImportService {
     }
 
     /** Codes such as HR code, PO or line number: 1947.0 -> "1947". */
-    private static String code(Cell c) { return text(c); }
+    static String code(Cell c) { return text(c); }
 
-    private static BigDecimal number(Cell c) {
+    static BigDecimal number(Cell c) {
         Object v = raw(c);
         if (v instanceof Double d) return BigDecimal.valueOf(d).setScale(2, RoundingMode.HALF_UP);
         if (v instanceof String s) {
@@ -568,7 +568,7 @@ public class ExcelImportService {
         return null;
     }
 
-    private static LocalDate date(Cell c) {
+    static LocalDate date(Cell c) {
         Object v = raw(c);
         if (v instanceof Double d && d > 1000) return DateUtil.getLocalDateTime(d).toLocalDate();
         if (v instanceof String s) {
@@ -581,7 +581,7 @@ public class ExcelImportService {
     }
 
     /** Excel drops the leading 0 of Egyptian mobiles (1012345678 -> 01012345678). */
-    private static String phone(Cell c) {
+    static String phone(Cell c) {
         String s = text(c);
         if (s == null) return null;
         String digits = s.replaceAll("\\D", "");

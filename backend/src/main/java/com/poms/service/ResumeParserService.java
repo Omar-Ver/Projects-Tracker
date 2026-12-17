@@ -53,11 +53,20 @@ public class ResumeParserService {
     public ParsedResume parse(MultipartFile file) {
         if (file == null || file.isEmpty()) throw ApiException.rule("Please upload a resume file.");
         String name = Optional.ofNullable(file.getOriginalFilename()).orElse("resume");
-        String text = extractText(file, name.toLowerCase(Locale.ROOT));
-        return parseText(name, text);
+        byte[] bytes;
+        try { bytes = file.getBytes(); } catch (IOException e) { throw ApiException.rule("Could not read the resume file: " + e.getMessage()); }
+        return parseText(name, extractText(bytes, name.toLowerCase(Locale.ROOT)), null);
     }
 
-    ParsedResume parseText(String fileName, String text) {
+    /** A file already on someone's profile (their caliber CV): duplicates are checked against everyone else. */
+    public ParsedResume parse(String fileName, byte[] bytes, Long employeeId) {
+        String name = Optional.ofNullable(fileName).orElse("resume");
+        return parseText(name, extractText(bytes, name.toLowerCase(Locale.ROOT)), employeeId);
+    }
+
+    ParsedResume parseText(String fileName, String text) { return parseText(fileName, text, null); }
+
+    ParsedResume parseText(String fileName, String text, Long excludeId) {
         List<String> warnings = new ArrayList<>();
         String normalized = text.replace(' ', ' ').replace("\r", "");
         List<String> lines = normalized.lines().map(String::trim).filter(s -> !s.isEmpty()).toList();
@@ -74,16 +83,15 @@ public class ResumeParserService {
         if (fullName == null) warnings.add("Could not detect the candidate name.");
         if (role == null) warnings.add("Could not detect a role / job title.");
 
-        UniquenessResult u = employeeService.checkUnique(null, email, phone, null);
+        UniquenessResult u = employeeService.checkUnique(null, email, phone, excludeId);
         String preview = normalized.length() > 600 ? normalized.substring(0, 600) + "..." : normalized;
         return new ParsedResume(fileName, fullName, email, phone, role, years, skills, preview, u.conflicts(), warnings);
     }
 
     // ------------------------------------------------------------------ extraction
 
-    private static String extractText(MultipartFile file, String lowerName) {
+    private static String extractText(byte[] bytes, String lowerName) {
         try {
-            byte[] bytes = file.getBytes();
             if (lowerName.endsWith(".pdf")) {
                 try (PDDocument doc = Loader.loadPDF(bytes)) {
                     return new PDFTextStripper().getText(doc);
@@ -99,7 +107,7 @@ public class ResumeParserService {
         } catch (IOException | RuntimeException e) {
             throw ApiException.rule("Could not read the resume file: " + e.getMessage());
         }
-        throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported file type. Upload a PDF, DOCX or TXT resume.", null);
+        throw new ApiException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Only PDF, DOCX or TXT resumes can be read (an old .doc file can't: save it as .docx).", null);
     }
 
     private static String find(Pattern p, String text) {

@@ -242,7 +242,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                         </Link>
                       ))}
                       {li.vacancies.map((v) => (
-                        <Link key={v.id} to={v.onHold ? `/employees?tab=vacancies` : `/add?vacancy=${v.id}`} className={`rounded-lg border border-dashed px-2 py-0.5 text-xs font-medium ${v.onHold ? "border-violet-400 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300" : "border-sky-400 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"}`}
+                        <Link key={v.id} to={v.onHold ? `/positions` : `/add?vacancy=${v.id}`} className={`rounded-lg border border-dashed px-2 py-0.5 text-xs font-medium ${v.onHold ? "border-violet-400 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300" : "border-sky-400 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"}`}
                           title={v.onHold ? "On hold: the slot is kept; resume it on the Vacancies page to fill it" : "Open vacancy — click to onboard a replacement"}>
  #{v.id}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {v.availableFrom ? fmtDate(v.availableFrom) : (v.vacatedByEmployeeId ? "after the leaver's last day (not set yet)" : 'now')}
                         </Link>
@@ -611,8 +611,8 @@ function StartDateModal({ po, li, target, onClose, onSaved }) {
               <input type="text" disabled className="input" value={target.to ? fmtDate(target.to) : 'PO end (still on this line)'} />
             </Field>
           ) : (
-            <Field label="End on this line" required error={errors.endDate} hint="Before today, and not past their last working day or contract end">
-              <input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} min={start || undefined} max={po.endDate || undefined}
+            <Field label="End on this line" required error={errors.endDate} hint="Before today, and not past their last working day or contract end. After the PO end is allowed while the line has budget">
+              <input type="date" className={`input ${errors.endDate ? 'input-error' : ''}`} min={start || undefined}
                 value={end} onChange={(e) => setEnd(e.target.value)} />
             </Field>
           )}
@@ -675,7 +675,7 @@ export function ProjectModal({ open, onClose, onSaved, project }) {
         {can.projectSpoc ? (
           <SpocFields name={form.spocName} email={form.spocEmail} errors={errors} hint="Client contact for this project, even before it has a PO. New POs on the project start with this SPOC."
             onChange={(k, v) => setForm((f) => ({ ...f, [k]: v }))} />
-        ) : editing && project.spocName ? <p className="text-sm text-slate-500">Project SPOC: <b>{project.spocName}</b> (changing it needs the "Project SPOC" permission)</p> : null}
+        ) : editing && project.spocName ? <p className="text-sm text-slate-500">Client SPOC: <b>{project.spocName}</b> (changing it needs the "Client SPOC" permission)</p> : null}
       </div>
     </Modal>
   )
@@ -1207,7 +1207,7 @@ function SpocFields({ name, email, errors, onChange, hint = 'Client contact resp
   const names = useSpocNames()
   return (
     <>
-      <Field label="Project SPOC" hint={hint} error={errors.spocName}>
+      <Field label="Client SPOC" hint={hint} error={errors.spocName}>
         <input className="input" list="spoc-names" maxLength={150} value={name || ''} onChange={(e) => onChange('spocName', e.target.value)} placeholder="e.g. Mostafa Abotalb" />
         <datalist id="spoc-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
       </Field>

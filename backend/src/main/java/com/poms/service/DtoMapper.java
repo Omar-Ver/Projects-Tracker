@@ -15,7 +15,7 @@ public final class DtoMapper {
         PurchaseOrder po = li.getPurchaseOrder();
         return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
                 li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency(),
-                po.getId(), li.getMonthlyRate());
+                po.getId(), li.getMonthlyRate(), a.isBillPastPoEnd());
     }
 
     public static VacancyDto vacancy(VacantPosition v, java.time.LocalDate today) {
@@ -34,7 +34,11 @@ public final class DtoMapper {
                 po == null ? null : po.getCurrency(),
                 com.poms.security.Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(), p == null ? null : p.getId(), !v.hasPo(), v.getCreatedAt(),
                 v.getCancelReason(), v.getCancelledAt(), v.getCancelledBy(),
-                opened(v), daysOpen(v, today), v.heldDaysUntil(endOf(v, today)), v.getHoldSince(), v.getHoldReason(), v.getHeldBy(), v.getTeam());
+                opened(v), daysOpen(v, today), v.heldDaysUntil(endOf(v, today)), v.getHoldSince(), v.getHoldReason(), v.getHeldBy(), v.getTeam(),
+                v.getRequestedFor() == null ? null : v.getRequestedFor().getId(),
+                v.getRequestedFor() == null ? null : v.getRequestedFor().getEmployeeId(),
+                v.getRequestedFor() == null ? null : v.getRequestedFor().getFullName(),
+                from == null ? null : from.getId(), by == null ? null : by.getId());
     }
 
     /** The day the position was opened. */
@@ -72,7 +76,7 @@ public final class DtoMapper {
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
                 e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                li == null ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : null, missing(e, con, sal, bud));
+                li == null ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, missing(e, con, sal, bud), e.getSeniority(), e.isBlacklisted());
     }
 
 
@@ -103,7 +107,9 @@ public final class DtoMapper {
                 vacancies.stream().map(v -> vacancy(v, today)).toList(),
                 e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), bud ? e.getPositionBudget() : null,
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain, e.isContractEnd() ? Employee.CONTRACT_END : null);
+                margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain, e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, e.getSeniority(),
+                e.isBlacklisted(), e.isBlacklisted() && BlacklistService.seesReason() ? e.getBlacklistReason() : null,
+                e.isBlacklisted() ? e.getBlacklistedBy() : null, e.isBlacklisted() ? e.getBlacklistedOn() : null);
     }
 
     /** Unit price minus a cost, for roles that may see margins. */

@@ -2,7 +2,7 @@ import { Suspense, lazy as reactLazy, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import {
   LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown, UserRound,
-  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, History, UserCog, BarChart3,
+  Pin, Gift, ChevronsLeft, Code2, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -24,6 +24,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Projects = lazy(() => import('./pages/Projects'))
 const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders'))
 const Employees = lazy(() => import('./pages/Employees'))
+const OpenedPositions = lazy(() => import('./pages/OpenedPositions'))
 const EmployeeProfile = lazy(() => import('./pages/EmployeeProfile'))
 const AddCandidate = lazy(() => import('./pages/AddCandidate'))
 const Invoices = lazy(() => import('./pages/Invoices'))
@@ -42,14 +43,17 @@ export const NAV_GROUPS = [
     { to: '/administration', label: 'Users & Roles', icon: UserCog, needs: 'admin' },
     { to: '/admin', label: 'System Settings', icon: ShieldCheck, needs: 'admin' },
   ] },
-  { label: 'Operations', items: [
+  { label: 'Overview', items: [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, needs: 'see.dashboard' },
+  ] },
+  { label: 'Operations', items: [
     { to: '/projects', label: 'Projects', icon: FolderKanban, needs: 'see.projects' },
     { to: '/purchase-orders', label: 'Purchase Orders', icon: ClipboardList, needs: 'see.pos' },
+    { to: '/spocs', label: 'Client SPOC', icon: UserRoundCog, needs: 'see.spoc' },
   ] },
   { label: 'Talent', items: [
-    { to: '/spocs', label: 'Project SPOC', icon: UserRoundCog, needs: 'see.spoc' },
-    { to: '/employees', label: 'Employees | Candidates', icon: Users, needs: 'see.employees' },
+    { to: '/employees', label: 'Employees', icon: Users, needs: 'see.employees' },
+    { to: '/positions', label: 'Opened Positions', icon: Briefcase, needs: 'see.employees' },
   ] },
   { label: 'Finance & System', items: [
     { to: '/invoices', label: 'Monthly Invoices', icon: FileText, needs: 'see.invoices' },
@@ -222,6 +226,7 @@ function Shell() {
           <Route path="/projects" element={only(can.see.projects, <Projects />)} />
           <Route path="/purchase-orders" element={only(can.see.pos, <PurchaseOrders />)} />
           <Route path="/employees" element={only(can.see.employees, <Employees />)} />
+          <Route path="/positions" element={only(can.see.employees, <OpenedPositions />)} />
           <Route path="/employees/:id" element={only(can.see.employees, <EmployeeProfile />)} />
           <Route path="/add" element={(can.emp.add || can.emp.fill) && can.see.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
           <Route path="/invoices" element={only(can.see.invoices, <Invoices />)} />

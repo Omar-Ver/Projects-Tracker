@@ -14,6 +14,10 @@ export function BulkBar({ selected, onClear, onDone }) {
   const [dialog, setDialog] = useState(null)   // 'edit' | 'lwd' | 'renew' | 'delete' | 'merge'
   const [result, setResult] = useState(null)
   const finished = (title, r) => { setDialog(null); setResult({ title, ...r }); onDone() }
+  // people who already left (resigned / contract ended) have their last working day: no new one, no renewal
+  const gone = (e) => e.status === 'RESIGNED' || e.status === 'CONTRACT_ENDED' || e.status === 'DROPPED'
+  const stillHere = selected.filter((e) => !gone(e))
+  const leftTip = stillHere.length ? (selected.length > stillHere.length ? (selected.length - stillHere.length === 1 ? '1 person who already left is skipped' : `${selected.length - stillHere.length} people who already left are skipped`) : undefined) : 'Everyone selected has already left: they keep their last working day'
   const btn = 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white/80 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-white/10'
   if (!selected.length && !result) return null
   return (
@@ -24,8 +28,8 @@ export function BulkBar({ selected, onClear, onDone }) {
           <ExcelExportButton className={btn} source="EMPLOYEES" selected={selected.map((e) => ({ id: e.id, label: e.fullName }))} />
           {can.emp.edit && <button className={btn} onClick={() => setDialog('edit')}><Pencil className="h-3.5 w-3.5" />Edit fields</button>}
           {can.emp.resign && <>
-            <button className={btn} onClick={() => setDialog('renew')}><RefreshCcw className="h-3.5 w-3.5" />Renew contracts</button>
-            <button className={btn} onClick={() => setDialog('lwd')}><LogOut className="h-3.5 w-3.5" />Set last working day</button>
+            <button className={btn} disabled={!stillHere.length} title={leftTip} onClick={() => setDialog('renew')}><RefreshCcw className="h-3.5 w-3.5" />Renew contracts</button>
+            <button className={btn} disabled={!stillHere.length} title={leftTip} onClick={() => setDialog('lwd')}><LogOut className="h-3.5 w-3.5" />Set last working day</button>
           </>}
           {can.del.employees && <>
             <button className={btn} disabled={selected.length !== 2} title={selected.length !== 2 ? 'Select exactly two people to merge' : 'Merge these two records'} onClick={() => setDialog('merge')}><GitMerge className="h-3.5 w-3.5" />Merge</button>
@@ -35,8 +39,8 @@ export function BulkBar({ selected, onClear, onDone }) {
         </div>
       )}
       {dialog === 'edit' && <BulkEditModal rows={selected} onClose={() => setDialog(null)} onDone={(r) => finished('Fields updated', r)} />}
-      {dialog === 'lwd' && <BulkLwdModal rows={selected} onClose={() => setDialog(null)} onDone={(r) => finished('Last working day set', r)} />}
-      {dialog === 'renew' && <BulkRenewModal rows={selected} onClose={() => setDialog(null)} onDone={(r) => finished('Contracts renewed', r)} />}
+      {dialog === 'lwd' && <BulkLwdModal rows={stillHere} skipped={selected.length - stillHere.length} onClose={() => setDialog(null)} onDone={(r) => finished('Last working day set', r)} />}
+      {dialog === 'renew' && <BulkRenewModal rows={stillHere} skipped={selected.length - stillHere.length} onClose={() => setDialog(null)} onDone={(r) => finished('Contracts renewed', r)} />}
       {dialog === 'delete' && <BulkDeleteDialog rows={selected} onClose={() => setDialog(null)} onDone={(r) => finished('Delete', r)} />}
       {dialog === 'merge' && <MergeEmployeesModal rows={selected} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onClear(); onDone() }} />}
       {result && <BulkResultModal result={result} onClose={() => { setResult(null); onClear() }} />}
@@ -79,7 +83,7 @@ function BulkEditModal({ rows, onClose, onDone }) {
   )
 }
 
-function BulkLwdModal({ rows, onClose, onDone }) {
+function BulkLwdModal({ rows, skipped = 0, onClose, onDone }) {
   const toast = useToast()
   const { date } = useSystem()
   const [lwd, setLwd] = useState(date?.systemDate || '')
@@ -98,6 +102,7 @@ function BulkLwdModal({ rows, onClose, onDone }) {
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>Set for {rows.length}</button></>}>
       <div className="space-y-4">
         <p className="text-sm text-slate-600 dark:text-slate-400"><b>{names(rows)}</b> move to <b>Resigning</b> (or Resigned if the date has passed). For anyone already resigning, the date changes and their earlier replacement decision is kept.</p>
+        {skipped > 0 && <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">{skipped} selected {skipped === 1 ? 'person has' : 'people have'} already left and keep their last working day: not included.</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Last working day" required><input type="date" className="input" value={lwd} onChange={(e) => setLwd(e.target.value)} /></Field>
           <Field label="Reason (optional)"><input className="input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Project ended" /></Field>
@@ -113,7 +118,7 @@ function BulkLwdModal({ rows, onClose, onDone }) {
   )
 }
 
-function BulkRenewModal({ rows, onClose, onDone }) {
+function BulkRenewModal({ rows, skipped = 0, onClose, onDone }) {
   const toast = useToast()
   const [mode, setMode] = useState('months')
   const [months, setMonths] = useState('12')
@@ -131,6 +136,7 @@ function BulkRenewModal({ rows, onClose, onDone }) {
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || (mode === 'date' && !end)} onClick={save}>Renew {rows.length}</button></>}>
       <div className="space-y-4 text-sm">
         <p className="text-slate-600 dark:text-slate-400">Renews <b>{names(rows)}</b>. Only people who are working (not resigning) can be renewed; the others are listed as skipped.</p>
+        {skipped > 0 && <p className="text-xs text-slate-500">{skipped} selected {skipped === 1 ? 'person has' : 'people have'} already left: not included.</p>}
         <label className="flex items-center gap-2"><input type="radio" checked={mode === 'months'} onChange={() => setMode('months')} />By
           <input type="number" min="1" max="60" className="input w-20" value={months} onChange={(e) => { setMonths(e.target.value); setMode('months') }} /> months from each current contract end</label>
         <label className="flex items-center gap-2"><input type="radio" checked={mode === 'date'} onChange={() => setMode('date')} />To the same date:

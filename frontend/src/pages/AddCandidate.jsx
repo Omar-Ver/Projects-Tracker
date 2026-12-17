@@ -1,3 +1,4 @@
+import { SeniorityInput } from '../components/Seniority'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw } from 'lucide-react'
@@ -6,8 +7,9 @@ import { useAuth, useSystem, useToast } from '../context'
 import { contractEndFromHire, fmtDate, money } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
 import { TeamInput } from '../components/Teams'
+import { BlacklistedAddDialog, sendForApproval } from '../components/Blacklist'
 
-const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', noticePeriod: '', positionBudget: '', contractEndDate: '', resignedOn: '' }
+const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', seniority: '', noticePeriod: '', positionBudget: '', contractEndDate: '', resignedOn: '' }
 
 // One-click demo presets (mirror the seeded data so the duplicate rules can be tried instantly).
 const PRESETS = [
@@ -36,6 +38,9 @@ export default function AddCandidate() {
   const [autoId, setAutoId] = useState(true)
   const [unitPrice, setUnitPrice] = useState('')   // optional special unit price (blank = the line's / vacancy's)
   const [conflicts, setConflicts] = useState({})
+  const [blMatch, setBlMatch] = useState(null)        // the phone / e-mail belongs to a blacklisted person
+  const [blDialog, setBlDialog] = useState(false)
+  const [blSending, setBlSending] = useState(false)
   const [serverErrors, setServerErrors] = useState({})
   const [checking, setChecking] = useState(false)
   const [options, setOptions] = useState([])
@@ -49,6 +54,7 @@ export default function AddCandidate() {
   const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
   const [poStartDate, setPoStartDate] = useState('')
   const [parsed, setParsed] = useState(null)
+  const [resumeFile, setResumeFile] = useState(null)   // the resume parsed: saved as the caliber CV once they are added
   const [parsing, setParsing] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -88,11 +94,11 @@ export default function AddCandidate() {
     [form.employeeId, form.email, form.phone])
   const key = useDebounced(checkInput, 400)
   useEffect(() => {
-    if (!key.employeeId && !key.email && !key.phone) { setConflicts({}); return }
+    if (!key.employeeId && !key.email && !key.phone) { setConflicts({}); setBlMatch(null); return }
     let cancel = false
     setChecking(true)
     api.get('/api/employees/check-unique' + qs(key))
-      .then((r) => !cancel && setConflicts(r.conflicts || {}))
+      .then((r) => { if (!cancel) { setConflicts(r.conflicts || {}); setBlMatch(r.blacklisted || null) } })
       .catch(() => {})
       .finally(() => !cancel && setChecking(false))
     return () => { cancel = true }
@@ -163,11 +169,15 @@ export default function AddCandidate() {
     setServerErrors((s) => ({ ...s, [k]: undefined }))
   }
 
-  const errorFor = (k) => conflicts[k] || serverErrors[k]
+  // a blacklisted person who has left: their phone / e-mail doesn't block the form; saving asks to send it for approval
+  const blFields = blMatch?.canRequest ? blMatch.fields || [] : []
+  const errorFor = (k) => (blMatch && (blMatch.fields || []).includes(k)
+    ? `Belongs to ${blMatch.fullName} (${blMatch.employeeId}), who is blacklisted: adding needs approval.`
+    : conflicts[k] || serverErrors[k])
   const required = ['employeeId', 'fullName', 'role', 'hireDate']
   const missing = required.filter((k) => !String(form[k] || '').trim())
   const allocationMissing = !selected
-  const hasConflicts = Object.keys(conflicts).length > 0
+  const hasConflicts = Object.keys(conflicts).some((k) => !blFields.includes(k))
   const occupied = !pastLeaver && allocMode === 'line' && occ && (occ.people.length > 0 || occ.openVacancies.length > 0)
   // the person this hire replaces: on the line (the question below) or anyone picked in the "Replacing" list
   const leaver = allocMode === 'line' && replaces && replaces !== 'extra'
@@ -184,6 +194,7 @@ export default function AddCandidate() {
     setParsing(true)
     try {
       const r = await api.upload('/api/resumes/parse', file)
+      setResumeFile(/\.(pdf|docx)$/i.test(file.name) ? file : null)
       applyParsed(r)
       if (Object.keys(r.conflicts || {}).length) toast.warning('Possible duplicate detected', Object.values(r.conflicts)[0])
       else toast.success('Resume parsed', `${r.fullName || 'Candidate'} — review the pre-filled fields before saving.`)
@@ -204,6 +215,7 @@ export default function AddCandidate() {
   }
 
   const applyPreset = (p) => {
+    setResumeFile(null)
     applyParsed({ fileName: `${p.label} (test preset)`, ...p.data, skills: p.data.skills.split(', '), warnings: [] })
     setForm((f) => ({ ...f, monthlySalary: p.data.monthlySalary }))
     // pick a sensible allocation so the only blocker left is the duplicate rule
@@ -214,13 +226,43 @@ export default function AddCandidate() {
 
   const reset = () => {
     endByHand.current = false
-    setForm({ ...EMPTY, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({})
+    setResumeFile(null)
+    setForm({ ...EMPTY, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({}); setBlMatch(null)
     if (autoId) loadNextId()
+  }
+
+  // send the re-hire of the blacklisted person (with what was entered here) for approval
+  const sendBlacklisted = async () => {
+    setBlSending(true)
+    try {
+      const where = selected ? (selected.type === 'VACANCY'
+        ? `position #${selected.vacancyId} (${selected.title || selected.description})`
+        : `${selected.poNumber} line ${selected.lineNumber}`) : 'no position'
+      const rehire = {
+        hireDate: form.hireDate,
+        employeeId: autoId ? null : form.employeeId.trim() || null,
+        role: form.role.trim() || null,
+        team: form.team || null,
+        monthlySalary: form.monthlySalary === '' ? null : Number(form.monthlySalary),
+        positionBudget: form.positionBudget === '' ? null : Number(form.positionBudget),
+        lineItemId: allocMode === 'line' && lineItemId ? Number(lineItemId) : null,
+        vacancyId: allocMode === 'vacancy' && vacancyId ? Number(vacancyId) : null,
+        replacesEmployeeId: leaver ? leaver.employeePk : null,
+        replacedLastWorkingDay: leaver?.status === 'HIRED' ? leaverLwd || null : null,
+        note: `Added again through Add candidate as "${form.fullName.trim()}".`,
+      }
+      const summary = [`Add candidate "${form.fullName.trim()}"`, form.role && `as ${form.role.trim()}`, `from ${fmtDate(form.hireDate)}`, `on ${where}`,
+        leaver && `replacing ${leaver.name}`].filter(Boolean).join(' · ')
+      await sendForApproval(blMatch.employeePk, 'ADD', rehire, summary)
+      toast.success('Sent for approval', `${blMatch.fullName} will be added once approved; you'll be told in the bell either way.`)
+      setBlDialog(false); reset()
+    } catch (err) { toast.error('Could not send it', Object.values(err.fieldErrors || {})[0] || err.message) } finally { setBlSending(false) }
   }
 
   const submit = async (e) => {
     e.preventDefault()
     if (allocationMissing) { setServerErrors((s) => ({ ...s, allocation: 'Select a PO Number and Line Item (or an open vacant position).' })); toast.error('PO allocation required', 'Every hire must be linked to a PO line item.'); return }
+    if (blMatch) { setBlDialog(true); return }
     setSubmitting(true)
     try {
       const body = {
@@ -239,13 +281,13 @@ export default function AddCandidate() {
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
         extra: {
-          shortName: form.shortName, team: form.team, recruiter: form.recruiter, noticePeriod: form.noticePeriod,
+          shortName: form.shortName, team: form.team, recruiter: form.recruiter, seniority: form.seniority, noticePeriod: form.noticePeriod,
           positionBudget: form.positionBudget === '' ? null : Number(form.positionBudget),
           contractEndDate: form.contractEndDate || null,
           resignedOn: form.resignedOn || null,
         },
       }
-      ;['shortName', 'team', 'recruiter', 'noticePeriod', 'positionBudget', 'contractEndDate', 'resignedOn'].forEach((k) => delete body[k])
+      ;['shortName', 'team', 'recruiter', 'seniority', 'noticePeriod', 'positionBudget', 'contractEndDate', 'resignedOn'].forEach((k) => delete body[k])
       const created = await api.post('/api/employees', body)
       // someone entered with a past resignation date is already off the PO: their line is in the history
       const a = created.currentAssignment || created.poHistory?.[0]
@@ -255,9 +297,21 @@ export default function AddCandidate() {
         : `${created.employeeId} · ${created.fullName} assigned to ${where}`)
       if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position #${vacancyId} is now closed.`)
       if (leaver) toast.info('Replacement recorded', `${created.fullName} replaces ${leaver.name} (${leaver.employeeId}) on ${where}.`)
+      // the resume they were added from: kept on their profile as the caliber CV
+      if (resumeFile) {
+        const fd = new FormData(); fd.append('file', resumeFile)
+        await api.form(`/api/employees/${created.id}/attachments/resume-cv`, fd)
+          .then(() => toast.info('Caliber CV saved', `${resumeFile.name} is on ${created.fullName}'s profile, marked as the caliber CV.`))
+          .catch((e) => toast.warning('Resume not saved', `${created.fullName} was added, but the resume couldn't be kept: ${e.message}`))
+      }
       refresh()
       navigate(`/employees/${created.id}`)
     } catch (err) {
+      // blacklisted (the live check hadn't caught it yet): ask to send it for approval
+      if (err.fieldErrors?.blacklisted) {
+        const r = await api.get('/api/employees/check-unique' + qs({ email: form.email, phone: form.phone })).catch(() => null)
+        if (r?.blacklisted) { setBlMatch(r.blacklisted); setBlDialog(true); return }
+      }
       setServerErrors(err.fieldErrors || {})
       toast.error(err.status === 409 ? 'Duplicate detected' : 'Could not save', Object.values(err.fieldErrors || {})[0] || err.message)
     } finally { setSubmitting(false) }
@@ -266,6 +320,8 @@ export default function AddCandidate() {
   return (
     <div>
       <PageHeader title="Add Candidate / Resume Upload" subtitle="Manual entry or drag-and-drop a resume. Employee ID, email and phone must be unique across all employees — including resigned ones." />
+      {blDialog && blMatch && <BlacklistedAddDialog match={blMatch} busy={blSending} onSend={sendBlacklisted}
+        onCancel={() => { setBlDialog(false); if (blMatch.canRequest) { reset(); toast.info('Not added', `${blMatch.fullName} was not added.`) } }} />}
 
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Left column: resume + presets */}
@@ -318,7 +374,7 @@ export default function AddCandidate() {
           <div className="mb-4 flex items-center justify-between">
             <h2 className="font-semibold">Candidate details</h2>
             <div className="flex items-center gap-3">
-              <ValidationPill checking={checking} conflicts={conflicts} />
+              <ValidationPill checking={checking} conflicts={conflicts} blacklisted={blMatch} />
               <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={reset}><RefreshCw className="h-3.5 w-3.5" />Reset</button>
             </div>
           </div>
@@ -335,7 +391,7 @@ export default function AddCandidate() {
               </div>
             </Field>
             <Field label="Full name" required error={errorFor('fullName')}><input className={`input ${errorFor('fullName') ? 'input-error' : ''}`} value={form.fullName} onChange={set('fullName')} /></Field>
-            <Field label="Role" required error={errorFor('role')}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Senior Java Developer" /></Field>
+            <Field label="Role" required error={errorFor('role')}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Java Developer, Frontend (seniority goes in its own field)" /></Field>
             <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
             <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
             <Field label="Hire date" required error={errorFor('hireDate')}><input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={form.hireDate}
@@ -357,6 +413,7 @@ export default function AddCandidate() {
             <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
             <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy #${selected.vacancyId}` : undefined}>
               <TeamInput value={form.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => setForm((f) => ({ ...f, team: v }))} /></Field>
+            <Field label="Seniority"><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
             <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>
             <Field label="Notice period (days)"><input className="input" value={form.noticePeriod} onChange={set('noticePeriod')} /></Field>
             <Field label="Resignation date" hint="Only for someone leaving or already gone: Resigned once it has passed; the contract ends on it">
@@ -602,9 +659,10 @@ function ReplacingPicker({ candidates, replaces, leaver, onLine, onChange, leave
   )
 }
 
-function ValidationPill({ checking, conflicts }) {
+function ValidationPill({ checking, conflicts, blacklisted }) {
   const n = Object.keys(conflicts).length
   if (checking) return <span className="flex items-center gap-1.5 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />Checking…</span>
+  if (blacklisted) return <span className="flex items-center gap-1.5 text-xs font-semibold text-rose-600"><ShieldAlert className="h-3.5 w-3.5" />Blacklisted: needs approval</span>
   if (n) return <span className="flex items-center gap-1.5 text-xs font-semibold text-rose-600"><ShieldAlert className="h-3.5 w-3.5" />{n} conflict{n > 1 ? 's' : ''}</span>
   return <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><ShieldCheck className="h-3.5 w-3.5" />No duplicates</span>
 }

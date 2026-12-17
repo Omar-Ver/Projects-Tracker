@@ -29,6 +29,9 @@ public class PoAssignment {
     @Column(nullable = false)
     private boolean active = true;
     private String endReason;
+    /** Entered on purpose for dates after the PO ended: billed past the PO end (otherwise billing stops at the PO end). */
+    @Column(name = "bill_past_po_end", nullable = false)
+    private boolean billPastPoEnd;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -49,6 +52,21 @@ public class PoAssignment {
 
     public Project getProject() { return project; }
     public void setProject(Project project) { this.project = project; }
+    public void setLineItem(PoLineItem lineItem) { this.lineItem = lineItem; }
+    public boolean isBillPastPoEnd() { return billPastPoEnd; }
+    public void setBillPastPoEnd(boolean v) { this.billPastPoEnd = v; }
+
+    /**
+     * The last day this entry can be billed: its own end and the person's last working day, and the PO end unless the
+     * entry was entered on purpose for dates after the PO ended. Null = open.
+     */
+    public LocalDate billableUntil() {
+        LocalDate end = endDate == null ? employee.getLastWorkingDay()
+                : employee.getLastWorkingDay() == null || endDate.isBefore(employee.getLastWorkingDay()) ? endDate : employee.getLastWorkingDay();
+        LocalDate poEnd = lineItem.getPurchaseOrder().getEndDate();
+        if (billPastPoEnd && endDate != null) return end;
+        return end == null ? poEnd : poEnd == null || end.isBefore(poEnd) ? end : poEnd;
+    }
     /** Merge: the assignment moves to the employee record that is kept. */
     public void setEmployee(Employee employee) { this.employee = employee; }
     public Project effectiveProject() { return project != null ? project : lineItem.getPurchaseOrder().getProject(); }

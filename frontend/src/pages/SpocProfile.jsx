@@ -102,7 +102,7 @@ export default function SpocProfile() {
             {!profile && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">No profile yet</span>}
           </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Project SPOC{profile?.jobTitle && <> · {profile.jobTitle}</>}{profile?.organization && <> · {profile.organization}</>}
+            Client SPOC{profile?.jobTitle && <> · {profile.jobTitle}</>}{profile?.organization && <> · {profile.organization}</>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -162,7 +162,7 @@ export default function SpocProfile() {
           </div>
           {shown.length === 0 ? (
             <Empty icon={FileText} title={mine.length ? 'No matches' : 'No POs yet'}>
-              {mine.length ? 'Change the filter or search.' : 'Assign this SPOC to POs from the Project SPOC page.'}
+              {mine.length ? 'Change the filter or search.' : 'Assign this SPOC to POs from the Client SPOC page.'}
             </Empty>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -198,7 +198,7 @@ export default function SpocProfile() {
 }
 
 function BackLink() {
-  return <Link to="/spocs" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-indigo-600"><ArrowLeft className="h-4 w-4" />Project SPOC</Link>
+  return <Link to="/spocs" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-indigo-600"><ArrowLeft className="h-4 w-4" />Client SPOC</Link>
 }
 
 function Info({ label, value, icon: Icon, strong }) {

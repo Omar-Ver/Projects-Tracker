@@ -4,6 +4,7 @@ import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
 import { Field, Modal } from './ui'
+import { sendForApproval } from './Blacklist'
 
 /**
  * Re-hire someone who resigned or whose contract ended: a new period on the same profile (their history stays).
@@ -15,8 +16,8 @@ export function RehireButton({ emp, onDone }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button className="btn-primary" onClick={() => setOpen(true)} title="Bring them back with a new hire date; their earlier period stays on record">
-        <RotateCcw className="h-4 w-4" />Re-hire
+      <button className="btn-primary" onClick={() => setOpen(true)} title={emp.blacklisted ? 'Blacklisted: the re-hire is sent for approval first' : 'Bring them back with a new hire date; their earlier period stays on record'}>
+        <RotateCcw className="h-4 w-4" />{emp.blacklisted ? 'Re-hire (needs approval)' : 'Re-hire'}
       </button>
       {open && <RehireModal emp={emp} onClose={() => setOpen(false)} onDone={(d) => { setOpen(false); onDone(d) }} />}
     </>
@@ -52,6 +53,18 @@ function RehireModal({ emp, onClose, onDone }) {
         monthlySalary: f.monthlySalary === '' ? null : Number(f.monthlySalary),
         positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget),
       } : {}),
+    }
+    if (emp.blacklisted) {
+      // blacklisted: the same details go to an approver, who carries them out
+      try {
+        const summary = [`Re-hire from ${fmtDate(f.hireDate)}`,
+          target ? (target.type === 'VACANCY' ? `on position #${target.vacancyId} (${target.title || target.description})` : `on ${target.poNumber} line ${target.lineNumber}`) : 'no PO yet',
+          newInfo && f.role ? `as ${f.role}` : null].filter(Boolean).join(' · ')
+        await sendForApproval(emp.id, 'REHIRE', body, summary)
+        toast.success('Sent for approval', `You'll be told in the bell when ${emp.fullName}'s re-hire is approved or declined.`)
+        onDone(null)
+      } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not send it', errorText(e)) } finally { setBusy(false) }
+      return
     }
     try {
       const d = await api.post(`/api/employees/${emp.id}/rehire`, body)
@@ -90,7 +103,7 @@ function RehireModal({ emp, onClose, onDone }) {
       footer={<>
         <button className="btn-ghost mr-auto" onClick={() => setStep('ask')}>Back</button>
         <button className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn-primary" disabled={busy || !f.hireDate} onClick={submit}><RotateCcw className="h-4 w-4" />{busy ? 'Saving…' : 'Re-hire'}</button>
+        <button className="btn-primary" disabled={busy || !f.hireDate} onClick={submit}><RotateCcw className="h-4 w-4" />{busy ? 'Saving…' : emp.blacklisted ? 'Send for approval' : 'Re-hire'}</button>
       </>}>
       <div className="space-y-4 text-sm">
         <Field label="New hire date" error={errors.hireDate} hint={emp.lastWorkingDay ? `After their last working day (${fmtDate(emp.lastWorkingDay)}). A future date shows them as Waiting to join.` : undefined}>

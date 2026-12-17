@@ -3,7 +3,10 @@ package com.poms;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -26,6 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "poms.admin-username=boss",
         "poms.admin-password=First-Pass-2026"
 })
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class SecurityIntegrationTest {
 
     @Autowired WebApplicationContext context;
@@ -45,6 +49,7 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    @Order(1) // starts from the configured first password; the other tests change it
     void fullSignInJourney() throws Exception {
         // signed out: API is closed, branding is public
         mvc.perform(get("/api/employees")).andExpect(status().isUnauthorized());
@@ -150,6 +155,30 @@ class SecurityIntegrationTest {
         mvc.perform(get("/api/auth/demo-accounts")).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(post("/api/auth/demo-login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin@advansys-esc.com\"}")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void adminResetUnlocksAnAccountLockedByWrongPasswords() throws Exception {
+        MockHttpSession admin = signInAsFreshAdmin();
+        long id = json.readTree(mvc.perform(post("/api/users").session(admin).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"locked.out\",\"fullName\":\"Locked Out\",\"role\":\"VIEWER\",\"password\":\"Locked-Pass-1\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("user").get("id").asLong();
+
+        String wrong = "{\"username\":\"locked.out\",\"password\":\"not-my-pass-9\"}";
+        for (int i = 0; i < 5; i++)
+            mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON).content(wrong)).andExpect(status().isUnauthorized());
+        // locked now: even the right password is refused
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"locked.out\",\"password\":\"Locked-Pass-1\"}")).andExpect(status().isTooManyRequests());
+
+        // "ask an administrator to reset your password": the new temporary password gets through at once
+        String temp = json.readTree(mvc.perform(post("/api/users/" + id + "/reset-password").session(admin).with(csrf()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("temporaryPassword").asText();
+        MockHttpSession user = login("locked.out", temp);
+        mvc.perform(get("/api/auth/me").session(user)).andExpect(jsonPath("$.user.mustChangePassword").value(true));
+        mvc.perform(post("/api/auth/change-password").session(user).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"" + temp + "\",\"newPassword\":\"Unlocked-Pass-2\"}")).andExpect(status().isNoContent());
+        mvc.perform(get("/api/dashboard").session(user)).andExpect(status().isOk());
     }
 
     /** "boss" may already have changed the first password in the other test; accept either. */

@@ -8,7 +8,8 @@ import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
 import { AssignPoModal, PoMissingBadge } from './Positions'
 import { CancelVacancyModal } from './VacancyEdit'
-import FilledNotices, { ChangeNotices, NOTIFICATIONS_CHANGED } from './FilledNotices'
+import FilledNotices, { ChangeNotices, DecisionNotices, NOTIFICATIONS_CHANGED } from './FilledNotices'
+import { ApprovalNotices } from './Blacklist'
 
 const REASON = {
   PO_CLOSED: { label: 'PO closed', tone: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' },
@@ -43,13 +44,13 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
   const urgent = data ? data.closed + data.expired + (data.linesShort || 0) + (data.overLimit?.length || 0) : 0
-  const total = data ? data.items.length + (data.lines?.length || 0) + (data.overLimit?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) + (data.filled?.length || 0) + (data.changes?.length || 0) + (data.missingLwd?.length || 0) : 0
+  const total = data ? data.items.length + (data.lines?.length || 0) + (data.overLimit?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) + (data.filled?.length || 0) + (data.changes?.length || 0) + (data.missingLwd?.length || 0) + (data.approvals?.length || 0) + (data.decisions?.length || 0) : 0
   // only news (position filled, changes): nothing to act on, so a calm blue badge
-  const infoOnly = !!data && total > 0 && total === (data.filled?.length || 0) + (data.changes?.length || 0)
+  const infoOnly = !!data && total > 0 && total === (data.filled?.length || 0) + (data.changes?.length || 0) + (data.decisions?.length || 0)
   return (
     <>
       <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
-        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.overLimit?.length || 0} PO line(s) over their limit · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO · ${data.filled?.length || 0} position(s) filled · ${data.missingLwd?.length || 0} resigned without a last working day · ${data.changes?.length || 0} change(s) by others` : 'Nothing new'}>
+        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.overLimit?.length || 0} PO line(s) over their limit · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO · ${data.filled?.length || 0} position(s) filled · ${data.missingLwd?.length || 0} resigned without a last working day · ${data.changes?.length || 0} change(s) by others · ${data.approvals?.length || 0} blacklisted re-hire(s) to approve · ${data.decisions?.length || 0} answer(s) to your requests` : 'Nothing new'}>
         <Bell size={16} />
         {total > 0 && (
           <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-[#080f1d] ${urgent ? 'bg-rose-500' : infoOnly ? 'bg-sky-500' : 'bg-amber-500'}`}>
@@ -85,6 +86,8 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
   const changes = data?.changes || []
   const missingLwd = data?.missingLwd || []
   const overLimit = data?.overLimit || []
+  const approvals = data?.approvals || []
+  const decisions = data?.decisions || []
   const [assigning, setAssigning] = useState(null)
   const keepId = async (n) => {
     setBusy(true)
@@ -115,7 +118,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
       <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl"
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Notifications'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && overLimit.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && overLimit.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 && approvals.length === 0 && decisions.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
@@ -123,6 +126,8 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
           </div>
         ) : (
           <div className="space-y-6">
+          <ApprovalNotices items={approvals} onOpen={onClose} />
+          {decisions.length > 0 && <DecisionNotices items={decisions} onOpen={onClose} />}
           {filled.length > 0 && <FilledNotices items={filled} onOpen={onClose} />}
           {changes.length > 0 && <ChangeNotices items={changes} onOpen={onClose} showHint={filled.length === 0} />}
           <MissingLwd items={missingLwd} onOpen={onClose} />

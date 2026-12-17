@@ -184,7 +184,7 @@ export default function Dashboard() {
           <MultiSelect label="Clients" allLabel="All clients" value={filters.clients} onChange={setList('clients')} options={dropdowns.clients} />
           <MultiSelect label="PO numbers" allLabel="All PO numbers" value={filters.poNumbers} onChange={setList('poNumbers')} options={dropdowns.poNumbers} />
           <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')} options={dropdowns.projects} />
-          <MultiSelect label="Project SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')} options={dropdowns.spocs} />
+          <MultiSelect label="Client SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')} options={dropdowns.spocs} />
           <MultiSelect label="Status" allLabel="Any status" value={filters.statuses} onChange={setList('statuses')} options={dropdowns.statuses} />
           <input className="input" placeholder="Line item (e.g. 10, Java)" value={filters.lineItem} onChange={set('lineItem')} />
           <input className="input" placeholder="Employee ID" value={filters.employeeId} onChange={set('employeeId')} />

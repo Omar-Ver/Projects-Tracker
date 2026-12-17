@@ -1,5 +1,6 @@
+import { SeniorityBadge } from '../components/Seniority'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Search, Users, UserPlus, Briefcase, Ban, ArrowRightLeft, TrendingUp, Link2, Plus, Pause, Play, ArrowUpDown, ArrowUp, ArrowDown, ChevronDown, Check, AlertCircle } from 'lucide-react'
 import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
@@ -22,28 +23,30 @@ export default function Employees() {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') || 'employees'
   const [increaseOpen, setIncreaseOpen] = useState(false)
+  // the positions list has its own page now (Talent › Opened Positions); old links still land there
+  if (tab === 'vacancies') return <Navigate to="/positions" replace />
   return (
     <div>
       <PageHeader
-        eyebrow="Workforce operations"
-        title={<>Employees <span className="text-slate-400 dark:text-slate-600">/</span> Candidates</>}
-        subtitle="Manage contract renewals, project assignments, and workforce status."
+        eyebrow="Talent"
+        title="Employees"
+        subtitle="Everyone hired: waiting to join, working, resigning and resigned. Contract renewals, project assignments and workforce status."
         actions={(can.employees || can.admin || can.exportExcel) && (
           <div className="flex flex-col items-stretch gap-2">
             {(can.emp.add || can.emp.fill) && <Link to="/add" className="btn-primary justify-center"><UserPlus className="h-4 w-4" />Add candidate</Link>}
             {/* administrators only */}
             {can.admin && <button className="btn-secondary justify-center" onClick={() => setIncreaseOpen(true)}><TrendingUp className="h-4 w-4" />Annual increase</button>}
             {/* only users given "Excel exports"; starts on the open tab */}
-            <ExcelExportButton key={tab} source={{ vacancies: 'VACANCIES', renewals: 'RENEWALS' }[tab] || 'EMPLOYEES'} />
+            <ExcelExportButton key={tab} source={tab === 'renewals' ? 'RENEWALS' : 'EMPLOYEES'} />
           </div>
         )}
       />
       {increaseOpen && <AnnualIncreaseModal onClose={() => setIncreaseOpen(false)} />}
       <div className="mb-4">
         <Tabs active={tab} onChange={(t) => setParams({ tab: t })}
-          tabs={[{ key: 'employees', label: 'Employees' }, { key: 'vacancies', label: 'Vacant positions' }, { key: 'renewals', label: 'Upcoming renewals' }]} />
+          tabs={[{ key: 'employees', label: 'Employees' }, { key: 'renewals', label: 'Upcoming renewals' }]} />
       </div>
-      {tab === 'renewals' ? <Renewals /> : tab === 'vacancies' ? <VacancyTable /> : <EmployeeTable />}
+      {tab === 'renewals' ? <Renewals /> : <EmployeeTable />}
     </div>
   )
 }
@@ -280,7 +283,7 @@ function EmployeeTable() {
           <SortPicker value={sort} onChange={setSort} sorts={sorts} />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED'].map((s) => (
+          {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED', 'DROPPED'].map((s) => (
             <button key={s || 'all'} onClick={() => setStatus(s)}
               className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${status === s ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
               {s === 'WAITING_TO_JOIN' ? 'Waiting to join' : s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
@@ -328,9 +331,9 @@ function EmployeeTable() {
             <tr key={e.id} onClick={() => navigate(`/employees/${e.id}`)} className={`cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-800/40 ${selected.has(e.id) ? 'bg-indigo-50/60 dark:bg-indigo-500/5' : ''}`}>
               <td className="px-3 py-3">{box(e)}</td>
               <td className="px-4 py-3 text-sm">
-                <p className="break-words font-semibold leading-snug">{e.fullName}</p>
+                <p className="break-words font-semibold leading-snug">{e.fullName}{e.blacklisted && <span className="ml-2 inline-block rounded bg-rose-600 px-1.5 py-px align-middle text-[10px] font-semibold uppercase tracking-wide text-white" title="Blacklisted: can't be added again or re-hired without approval">Blacklisted</span>}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500">
-                  <HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span>{e.role}{e.team ? ` · ${e.team}` : ''}</span>
+                  <HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span className="inline-flex items-center gap-1.5"><span>{e.role}</span><SeniorityBadge value={e.seniority} /></span>{e.team && <span>· {e.team}</span>}
                 </p>
                 {chips && <MissingChips e={e} picked={missingPicked} />}
               </td>
@@ -341,7 +344,9 @@ function EmployeeTable() {
                 </> : <p className="text-xs text-slate-400">Hidden</p>}
               </td>
               <td className="px-4 py-3 text-sm">
-                {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p></> : <span className="text-slate-400">No PO</span>}
+                {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p></> : e.status === 'RESIGNED' ? <span className="text-slate-400">—</span>
+                  : can.emp.move ? <button className="btn-secondary px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }} title="Put them on a PO line"><ArrowRightLeft className="h-3.5 w-3.5" />Assign PO</button>
+                  : <span className="inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30" title="Not on a PO yet: someone allowed to allocate people will assign one">PO required</span>}
               </td>
               <td className="px-4 py-3 text-right text-sm tabular-nums">
                 <p>{e.billingRate ? money(e.billingRate, e.currency) : '—'}</p><SpecialPriceTag price={e.billingRate} linePrice={e.linePrice} currency={e.currency} />
@@ -356,7 +361,7 @@ function EmployeeTable() {
               <td className="px-4 py-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge status={employeeStatus(e)} />
-                  {can.emp.move && e.status !== 'RESIGNED' && (
+                  {can.emp.move && e.status !== 'RESIGNED' && e.currentPoNumber && (
                     <button className="btn-secondary px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}
                       title={e.currentPoNumber ? 'Re-allocate to another PO from a chosen date' : 'Assign to a PO'} aria-label={`${e.currentPoNumber ? 'Re-allocate' : 'Assign'} ${e.fullName}`}>
                       <ArrowRightLeft className="h-3.5 w-3.5" /><span className="hidden 2xl:inline">{e.currentPoNumber ? 'Re-allocate' : 'Assign'}</span>
@@ -376,14 +381,14 @@ function EmployeeTable() {
             <div className="flex items-start gap-3">
               <div className="pt-0.5">{box(e)}</div>
               <div className="min-w-0 flex-1">
-                <p className="break-words font-semibold">{e.fullName}</p>
-                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500"><HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span>{e.role}</span></p>
+                <p className="break-words font-semibold">{e.fullName}{e.blacklisted && <span className="ml-2 inline-block rounded bg-rose-600 px-1.5 py-px align-middle text-[10px] font-semibold uppercase tracking-wide text-white">Blacklisted</span>}</p>
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-words text-xs text-slate-500"><HrCode code={e.employeeId} temporary={e.systemEmployeeId} /><span className="inline-flex items-center gap-1.5"><span>{e.role}</span><SeniorityBadge value={e.seniority} /></span></p>
                 {chips && <MissingChips e={e} picked={missingPicked} />}
               </div>
               <StatusBadge status={employeeStatus(e)} />
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
-              <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : 'No PO'}</dd></div>
+              <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : e.status === 'RESIGNED' ? '—' : can.emp.move ? <button className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}>Assign PO</button> : <span className="text-amber-700 dark:text-amber-300">PO required</span>}</dd></div>
               <div><dt className="text-slate-400">Project</dt><dd className="break-words">{e.projectName || '—'}</dd></div>
               <div><dt className="text-slate-400">Unit price</dt><dd className="tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'} <SpecialPriceTag price={e.billingRate} linePrice={e.linePrice} currency={e.currency} /></dd></div>
               <div><dt className="text-slate-400">{e.lastWorkingDay ? 'LWD' : 'Hired'}</dt><dd>{fmtDate(e.lastWorkingDay || e.hireDate)}</dd></div>
@@ -408,23 +413,26 @@ function EmployeeTable() {
 
 const days = (n) => `${n ?? 0} day${n === 1 ? '' : 's'}`
 
-const VACANCY_STATUSES = [['OPEN', 'Open', 'bg-sky-500'], ['ON_HOLD', 'On hold', 'bg-violet-500'], ['FILLED', 'Filled', 'bg-emerald-500'], ['CANCELLED', 'Cancelled', 'bg-slate-400']]
-const VACANCY_STATUS_ORDER = { OPEN: 0, ON_HOLD: 1, FILLED: 2, CANCELLED: 3 }
+// An open position is either a new slot (vacant) or a replacement for someone leaving or gone.
+// Filled positions aren't listed (the person is under Employees: waiting to join, then hired), except ones still waiting for their PO.
+const VACANCY_STATUSES = [['VACANT', 'Vacant', 'bg-sky-500'], ['REPLACEMENT', 'Replacement', 'bg-amber-500'], ['ON_HOLD', 'On hold', 'bg-violet-500'], ['CANCELLED', 'Cancelled', 'bg-slate-400']]
+const VACANCY_STATUS_ORDER = { VACANT: 0, REPLACEMENT: 1, ON_HOLD: 2, CANCELLED: 3, FILLED: 4 }
+const positionKind = (v) => (v.status === 'OPEN' ? (v.vacatedById || v.vacatedByEmployeeId ? 'REPLACEMENT' : 'VACANT') : v.status)
 const VACANCY_SORTS = [
   { key: 'role', label: 'Position', get: (v) => v.role?.trim(), type: 'text' },
   { key: 'project', label: 'Project', get: (v) => v.projectName, type: 'text' },
   { key: 'team', label: 'Team', get: (v) => v.team?.trim(), type: 'text' },
   { key: 'rate', label: 'Rate', get: (v) => (v.monthlyRate == null ? null : Number(v.monthlyRate)), type: 'number' },
   { key: 'opened', label: 'Opened', get: (v) => v.openedOn, type: 'date' },
-  { key: 'status', label: 'Status', get: (v) => VACANCY_STATUS_ORDER[v.status], type: 'order' },
+  { key: 'status', label: 'Status', get: (v) => VACANCY_STATUS_ORDER[positionKind(v)], type: 'order' },
 ]
 
-function VacancyTable() {
+export function VacancyTable() {
   const { version, refresh } = useSystem()
   const { can } = useAuth()
   const toast = useToast()
-  // one status or several; nothing ticked = all four
-  const [statuses, setStatuses] = useState(['OPEN'])
+  // one status or several; nothing ticked = all of them
+  const [statuses, setStatuses] = useState([])
   const [positions, setPositions] = useState([])
   const [sort, setSort] = useState('')
   const [q, setQ] = useState('')
@@ -441,7 +449,8 @@ function VacancyTable() {
 
   useEffect(() => {
     // every status at once: the status chips filter here, so ticking more never waits for the server
-    api.get('/api/vacancies').then(setRows).catch(() => setRows([]))
+    // filled ones stay only while they still wait for their PO (Assign PO is done here)
+    api.get('/api/vacancies').then((r) => setRows(r.filter((v) => v.status !== 'FILLED'))).catch(() => setRows([]))
   }, [version])
 
   const projects = useMemo(() => [...new Set((rows || []).map((v) => v.projectName).filter(Boolean))].sort(), [rows])
@@ -454,8 +463,8 @@ function VacancyTable() {
     ].some((x) => x && String(x).toLowerCase().includes(needle))))
   }, [rows, dq, project, team, positions])
   // the chips count what the other filters leave, so the numbers always add up to what you'd see
-  const counts = useMemo(() => Object.fromEntries(VACANCY_STATUSES.map(([k]) => [k, matching.filter((v) => v.status === k).length])), [matching])
-  const shown = useMemo(() => sortRows(matching.filter((v) => !statuses.length || statuses.includes(v.status)), VACANCY_SORTS, sort),
+  const counts = useMemo(() => Object.fromEntries(VACANCY_STATUSES.map(([k]) => [k, matching.filter((v) => positionKind(v) === k).length])), [matching])
+  const shown = useMemo(() => sortRows(matching.filter((v) => !statuses.length || statuses.includes(positionKind(v))), VACANCY_SORTS, sort),
     [matching, statuses, sort])
   const toggleStatus = (k) => setStatuses((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
   const allStatuses = !statuses.length || statuses.length === VACANCY_STATUSES.length
@@ -526,7 +535,7 @@ function VacancyTable() {
       </div>
       {rows && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">
-          <span>{shown.length} of {rows.length} vacancies</span>
+          <span>{shown.length} of {rows.length} positions</span>
           {can.exportExcel && shown.length > 0 && (
             <button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
               onClick={() => setPicked(shown.every((v) => picked.has(v.id)) ? new Map() : new Map(shown.map((v) => [v.id, v])))}>
@@ -585,9 +594,9 @@ function VacancyTable() {
                 </td>
                 <td className="px-4 py-3 text-right text-sm tabular-nums">{v.monthlyRate != null ? money(v.monthlyRate, v.currency) : '—'}{v.positionBudget != null && <p className="text-xs text-slate-500">{money(v.positionBudget, v.currency)}</p>}</td>
                 <td className="hidden px-4 py-3 text-sm md:table-cell">
-                  {v.vacatedByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Replacing</span> {v.vacatedByName} <span className="font-mono text-slate-400">{v.vacatedByEmployeeId}</span></p>}
+                  {v.vacatedByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Replacing</span> <PersonLink id={v.vacatedById} name={v.vacatedByName} /> <span className="font-mono text-slate-400">{v.vacatedByEmployeeId}</span></p>}
                   {v.availableFrom && <p className="text-xs text-slate-500">from {fmtDate(v.availableFrom)}</p>}
-                  {v.filledByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Filled by</span> {v.filledByName} · {fmtDate(v.filledAt)}</p>}
+                  {v.filledByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Filled by</span> <PersonLink id={v.filledById} name={v.filledByName} /> <span className="font-mono text-slate-400">{v.filledByEmployeeId}</span> · {fmtDate(v.filledAt)}</p>}
                   {!v.vacatedByEmployeeId && !v.availableFrom && !v.filledByEmployeeId && <span className="text-slate-400">—</span>}
                 </td>
                 <td className="px-4 py-3 text-sm">
@@ -602,8 +611,8 @@ function VacancyTable() {
                   )}
                   {/* phones hide the "Replacing / filled by" column: show it here */}
                   <div className="mt-1 space-y-0.5 text-xs md:hidden">
-                    {v.vacatedByName && <p className="break-words"><span className="text-slate-400">Replacing</span> {v.vacatedByName}</p>}
-                    {v.filledByName && <p className="break-words"><span className="text-slate-400">Filled by</span> {v.filledByName}</p>}
+                    {v.vacatedByName && <p className="break-words"><span className="text-slate-400">Replacing</span> <PersonLink id={v.vacatedById} name={v.vacatedByName} /></p>}
+                    {v.filledByName && <p className="break-words"><span className="text-slate-400">Filled by</span> <PersonLink id={v.filledById} name={v.filledByName} /></p>}
                   </div>
                   {v.status === 'CANCELLED' && v.cancelReason && (
                     <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-400" title={v.cancelledBy ? `Cancelled by ${v.cancelledBy}` : undefined}>
@@ -650,4 +659,10 @@ function VacancyTable() {
       {linking && <VacancyLinksModal vacancy={linking} onClose={() => setLinking(null)} onDone={() => { setLinking(null); refresh() }} />}
     </div>
   )
+}
+
+/** A person's name on the vacancies list, linking to their profile. */
+function PersonLink({ id, name }) {
+  if (!id) return <>{name}</>
+  return <Link to={`/employees/${id}`} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{name}</Link>
 }

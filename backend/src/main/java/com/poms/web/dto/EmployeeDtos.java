@@ -46,7 +46,9 @@ public final class EmployeeDtos {
     public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
                         @Size(max = 30) String noticePeriod, @PositiveOrZero BigDecimal positionBudget,
                         @Size(max = 500) String resignationReason, LocalDate resignedOn, @Size(max = 2000) String notes,
-                        LocalDate contractEndDate) {}
+                        LocalDate contractEndDate,
+                        /* Junior, Mid, Senior or a custom level */
+                        @Size(max = 50) String seniority) {}
 
     public record UpdateEmployeeRequest(
             /* optional: change the Employee ID / HR code (e.g. once HR assigns it) */
@@ -78,6 +80,9 @@ public final class EmployeeDtos {
                                         @NotNull(message = "Choose the end date") LocalDate endDate,
                                         @PositiveOrZero BigDecimal monthlyRate, Long projectId) {}
 
+    /** Fix a PO history entry: its PO line, period and rate (an ended entry), or the start of the current line. Empty = unchanged. */
+    public record HistoryEntryRequest(Long lineItemId, LocalDate startDate, LocalDate endDate, @PositiveOrZero BigDecimal monthlyRate) {}
+
     /** Merge two records: everything of {@code removeId} moves into {@code keepId}, which is kept. */
     public record MergeRequest(@NotNull(message = "Choose the record to keep") Long keepId,
                                @NotNull(message = "Choose the record to merge in") Long removeId) {}
@@ -88,6 +93,9 @@ public final class EmployeeDtos {
      * another open vacancy and the user confirmed a second one.
      */
     /** Resigned: the reason (optional) and whether to replace them - the last working day is set separately (reminded until it is). */
+    /** A candidate waiting to join who turned the offer down. */
+    public record DropRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 500) String reason) {}
+
     public record ResignRequest(@jakarta.validation.constraints.Size(max = 500) String reason,
                                 /* open a vacancy to replace them (from the day after the last working day, once set) */
                                 @jakarta.validation.constraints.NotNull Boolean requireReplacement, Boolean allowDuplicateVacancy) {}
@@ -116,7 +124,13 @@ public final class EmployeeDtos {
                                   @Size(max = 255) String newRole) {}
 
     public record UniquenessResult(boolean available, Map<String, String> conflicts,
-                                   String normalizedEmail, String normalizedPhone) {}
+                                   String normalizedEmail, String normalizedPhone,
+                                   /* the phone / e-mail belongs to a blacklisted person: adding needs an approved request */
+                                   BlacklistMatch blacklisted) {}
+
+    /** fields = which of email / phone matched; canRequest = they have left, so a re-hire can be sent for approval. */
+    public record BlacklistMatch(Long employeePk, String employeeId, String fullName, String status, String reason,
+                                 java.util.List<String> fields, boolean canRequest) {}
 
     public record NextIdResponse(String employeeId) {}
 
@@ -132,13 +146,18 @@ public final class EmployeeDtos {
                                   String exitType,
                                   /* profile details still empty (only those the viewer may see): EMPLOYEE_ID (temporary), EMAIL, PHONE,
                                      SALARY, POSITION_BUDGET, CONTRACT_END, TEAM (optional details are not counted) */
-                                  List<String> missing) {}
+                                  List<String> missing,
+                                  String seniority,
+                                  /* blacklisted: can't be added again or re-hired without approval */
+                                  boolean blacklisted) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
                                 BigDecimal monthlyRate, boolean active, String endReason, String currency,
                                 /* the PO (for changing the price) and its line's own unit price: monthlyRate differs when they have a special price */
-                                Long poId, BigDecimal linePrice) {}
+                                Long poId, BigDecimal linePrice,
+                                /* entered for dates after its PO ended: billed past the PO end while the line has budget */
+                                boolean pastPoEnd) {}
 
     public record VacancyDto(Long id, String status, String role, BigDecimal monthlyRate, Long lineItemId,
                              String poNumber, String projectName, String lineNumber, String lineDescription,
@@ -153,12 +172,48 @@ public final class EmployeeDtos {
                              LocalDate openedOn, int daysOpen, int daysOnHold,
                              /* the current hold (ON_HOLD) or the last one: since when, why and by whom */
                              LocalDate holdSince, String holdReason, String heldBy,
-                             String team) {}
+                             String team,
+                             /* requested for this candidate from their profile (Reserve the position) */
+                             Long requestedForId, String requestedForEmployeeId, String requestedForName,
+                             /* profile ids, for links: who left the position and who filled it */
+                             Long vacatedById, Long filledById) {}
+
+    /**
+     * From a candidate's profile: the leaver's exact position (their PO line, rate and role). RESERVE opens it
+     * for this candidate; PLACE also starts the candidate on it from {@code startDate}, as the leaver's replacement.
+     */
+    /** Open a vacancy to replace this person: their PO line and project unless changed here. */
+    public record ReplacementVacancyRequest(Long lineItemId, Long projectId, LocalDate availableFrom) {}
+
+    /**
+     * Either leaverId (that person's exact position), vacancyId (a position already reserved for the candidate), or a
+     * brand-new position: projectId + role (+ optional PO line, rate, who it replaces, needed-from date and notes).
+     */
+    public record ReplacementPositionRequest(Long leaverId,
+                                             @NotNull @Pattern(regexp = "RESERVE|PLACE") String mode,
+                                             LocalDate startDate,
+                                             Long vacancyId,
+                                             Long projectId,
+                                             @Size(max = 150) String role,
+                                             Long lineItemId,
+                                             @PositiveOrZero BigDecimal monthlyRate,
+                                             @Size(max = 150) String replacing,
+                                             LocalDate availableFrom,
+                                             @Size(max = 400) String notes) {
+        public ReplacementPositionRequest(Long leaverId, String mode, LocalDate startDate) {
+            this(leaverId, mode, startDate, null, null, null, null, null, null, null, null);
+        }
+    }
 
     /** Cancelling a vacancy needs a reason. */
     public record VacancyCancelRequest(@jakarta.validation.constraints.NotBlank(message = "Give the reason for cancelling") @Size(max = 500) String reason) {}
     public record VacancyHoldRequest(@Size(max = 500) String reason) {}
     public record VacancyTeamRequest(@Size(max = 100) String team) {}
+
+    /** The details of an open or on-hold position (its PO line and rate have their own actions). */
+    public record VacancyDetailsRequest(@NotBlank(message = "Job title is required") @Size(max = 150) String role,
+                                        @Size(max = 100) String team, Long projectId, LocalDate availableFrom,
+                                        @PositiveOrZero BigDecimal positionBudget, @Size(max = 500) String notes) {}
 
     /** Who the vacancy replaces and who filled it (the final state; null clears). */
     public record VacancyLinksRequest(Long vacatedByEmployeeId, Long filledByEmployeeId) {}
@@ -174,7 +229,9 @@ public final class EmployeeDtos {
                                  /* unit price minus position budget / minus salary: only for roles that may see margins */
                                  BigDecimal marginOnBudget, BigDecimal marginOnSalary,
                                  /* who replaced whom, oldest first, with this person in it (self = true); empty if none */
-                                 List<ReplacementStep> replacementChain, String exitType) {}
+                                 List<ReplacementStep> replacementChain, String exitType, String seniority,
+                                 /* blacklisted, with why, by whom and when (the reason only for those dealing with the blacklist) */
+                                 boolean blacklisted, String blacklistReason, String blacklistedBy, LocalDate blacklistedOn) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 
@@ -195,4 +252,15 @@ public final class EmployeeDtos {
 
     /** Record that this person replaces {@code leaverId} (null removes the link). The leaver's last working day only if they have none. */
     public record ReplacesRequest(Long leaverId, LocalDate leaverLastWorkingDay) {}
+
+    /** A file on a person's profile (without its contents). kind: EMAIL, PDF, IMAGE or WORD; cv = the caliber CV. */
+    public record AttachmentDto(Long id, String kind, String fileName, String contentType, long sizeBytes,
+                                String note, String uploadedBy, java.time.Instant uploadedAt, boolean cv, String docType) {}
+
+    public record AttachmentNoteRequest(@Size(max = 500) String note, @Size(max = 40) String docType) {}
+
+    /** A saved e-mail opened for reading: headers, body (HTML and/or text) and its own attachments (index = position in the list). */
+    public record EmailView(String subject, String from, String to, String cc, String date, String html, String text, List<EmailPart> attachments) {}
+
+    public record EmailPart(int index, String name, String contentType, long sizeBytes) {}
 }

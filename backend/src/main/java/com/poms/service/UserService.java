@@ -7,6 +7,7 @@ import com.poms.domain.Permission;
 import com.poms.domain.UserRole;
 import com.poms.repository.AppRoleRepository;
 import com.poms.repository.AppUserRepository;
+import com.poms.security.LoginAttemptService;
 import com.poms.web.dto.AuthDtos.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -44,10 +45,12 @@ public class UserService implements UserDetailsService {
     private final AuditService audit;
 
     private final com.poms.repository.ProfileImageRepository images;
+    private final LoginAttemptService attempts;
 
     public UserService(AppUserRepository users, AppRoleRepository roles, PasswordEncoder encoder, AuditService audit,
-                       com.poms.repository.ProfileImageRepository images) {
+                       com.poms.repository.ProfileImageRepository images, LoginAttemptService attempts) {
         this.users = users; this.roles = roles; this.encoder = encoder; this.audit = audit; this.images = images;
+        this.attempts = attempts;
     }
 
     // ------------------------------------------------------------------ Spring Security lookup
@@ -139,6 +142,7 @@ public class UserService implements UserDetailsService {
         u.setHrCode(blankToNull(req.hrCode()));
         u.setEmail(blankToNull(req.email()));
         users.save(u);
+        attempts.clear(username); // wrong tries made before the account existed don't count against it
         audit.record("USER_CREATED", "User", u.getId(), username, dto(u).roleLabel() + "; permissions: " + names(perms));
         return new UserWithPassword(dto(u), password);
     }
@@ -195,6 +199,8 @@ public class UserService implements UserDetailsService {
         String password = generatePassword();
         u.setPasswordHash(encoder.encode(password));
         u.setMustChangePassword(true);
+        // the lock after too many wrong passwords would otherwise refuse the new temporary password too
+        attempts.clear(u.getUsername());
         audit.record("PASSWORD_RESET", "User", u.getId(), u.getUsername(), "temporary password issued");
         return new UserWithPassword(dto(u), password);
     }

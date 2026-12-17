@@ -299,7 +299,7 @@ public class CostSplitService {
     private static LocalDate[] window(Employee e, PoAssignment a) {
         PurchaseOrder po = a.getLineItem().getPurchaseOrder();
         LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
-        LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+        LocalDate to = a.billableUntil();
         return new LocalDate[]{from, to};
     }
 

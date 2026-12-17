@@ -150,7 +150,7 @@ export default function PastWorkModal({ employee, line, onClose, onSaved }) {
         {poStart && (
           <p className="-mt-1 text-xs text-slate-500">
             {line ? line.poNumber : po?.poNumber} runs {fmtDate(poStart)} → {fmtDate(poEnd)}. The dates start as the PO's own
-            {today && poEnd >= today ? ' (the end stops at yesterday while the PO is still running)' : ''}; change them if the person was on it for less.
+            {today && poEnd >= today ? ' (the end stops at yesterday while the PO is still running)' : ''}; change them if the person was on it for less. Dates after the PO ended are allowed too: they are billed as long as the line stays within its budget.
           </p>
         )}
         <div className="grid gap-4 sm:grid-cols-3">
@@ -158,6 +158,75 @@ export default function PastWorkModal({ employee, line, onClose, onSaved }) {
         </div>
         {f.endDate && today && f.endDate >= today && <p className="text-xs text-amber-700 dark:text-amber-300">The end date must be before today: for current work use Assign / Re-allocate PO.</p>}
         <Field label="Monthly rate" error={errors.monthlyRate} hint="The line's unit price unless it was different then">
+          <input type="number" min="0" step="0.01" className="input sm:w-56" value={f.monthlyRate} onChange={(e) => setF({ ...f, monthlyRate: e.target.value })} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * Fix a PO history entry that was entered wrongly (whatever the person's status): its PO and line, its period and
+ * its rate. entry: a row of the profile's PO history (id, poId, lineItemId, startDate, endDate, monthlyRate, …).
+ */
+export function EditHistoryEntryModal({ employee, entry, onClose, onSaved }) {
+  const toast = useToast()
+  const { date } = useSystem()
+  const today = date?.systemDate
+  const [pos, setPos] = useState([])
+  const [poId, setPoId] = useState(entry.poId ? String(entry.poId) : '')
+  const [lineId, setLineId] = useState(String(entry.lineItemId))
+  const [f, setF] = useState({ startDate: entry.startDate || '', endDate: entry.endDate || '', monthlyRate: entry.monthlyRate != null ? String(entry.monthlyRate) : '' })
+  const [errors, setErrors] = useState({})
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { api.get('/api/purchase-orders').then((o) => setPos([...o].sort((a, b) => a.poNumber.localeCompare(b.poNumber)))).catch(() => {}) }, [])
+  const po = pos.find((p) => String(p.id) === poId)
+  const pickLine = (id) => {
+    setLineId(id)
+    const li = po?.lineItems.find((l) => String(l.id) === id)
+    if (li && id !== String(entry.lineItemId)) setF((x) => ({ ...x, monthlyRate: String(li.monthlyRate) }))
+  }
+  const save = async () => {
+    const e = {}
+    if (!lineId) e.lineItemId = 'Choose the PO line'
+    if (!f.startDate) e.startDate = 'Choose the start date'
+    if (!f.endDate) e.endDate = 'Choose the end date'
+    setErrors(e)
+    if (Object.keys(e).length) return
+    setBusy(true)
+    try {
+      const d = await api.put(`/api/employees/${employee.id}/assignments/${entry.id}`, {
+        lineItemId: Number(lineId), startDate: f.startDate, endDate: f.endDate, monthlyRate: f.monthlyRate === '' ? null : Number(f.monthlyRate),
+      })
+      toast.success('PO history updated', `${employee.fullName} · ${po ? po.poNumber : entry.poNumber} · ${fmtDate(f.startDate)} → ${fmtDate(f.endDate)}`)
+      onSaved(d)
+    } catch (err) { setErrors(err.fieldErrors || {}); toast.error('Could not update it', errorText(err)) } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Edit PO history · ${entry.poNumber} line ${entry.lineNumber}`} width="max-w-2xl"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>{busy ? <Spinner className="h-4 w-4" /> : <Check className="h-4 w-4" />}Save changes</button></>}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600 dark:text-slate-400">Fix an entry that was entered wrongly: the PO and line, the dates or the rate. {employee.fullName} can only be on one PO line at a time, so the dates can't overlap their other PO lines (to bill part of their price on another line, use Cost split). Entries already billed on an issued invoice can't change.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="PO number" required>
+            <select className="input" value={poId} onChange={(e) => { setPoId(e.target.value); setLineId('') }}>
+              {!po && <option value="">{entry.poNumber}</option>}
+              {pos.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}{p.status !== 'ACTIVE' ? ` (${p.status.toLowerCase()})` : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="PO line" required error={errors.lineItemId}>
+            <select className="input" value={lineId} disabled={!po} onChange={(e) => pickLine(e.target.value)}>
+              <option value="">{po ? 'Choose a line…' : `Line ${entry.lineNumber}`}</option>
+              {po?.lineItems.map((l) => <option key={l.id} value={l.id}>Line {l.lineNumber} · {l.description}</option>)}
+            </select>
+          </Field>
+        </div>
+        {po && <p className="-mt-1 text-xs text-slate-500">{po.poNumber} runs {fmtDate(po.startDate)} → {fmtDate(po.endDate)}. Dates after it ended are allowed: they are billed as long as the line stays within its budget.</p>}
+        <div className="grid gap-4 sm:grid-cols-3">
+          <PoPeriodFields start={f.startDate} end={f.endDate} errors={errors} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
+        </div>
+        {f.endDate && today && f.endDate !== entry.endDate && f.endDate >= today && <p className="text-xs text-amber-700 dark:text-amber-300">The end date must be before today: for current work use Assign / Re-allocate PO.</p>}
+        <Field label="Monthly rate" error={errors.monthlyRate}>
           <input type="number" min="0" step="0.01" className="input sm:w-56" value={f.monthlyRate} onChange={(e) => setF({ ...f, monthlyRate: e.target.value })} />
         </Field>
       </div>

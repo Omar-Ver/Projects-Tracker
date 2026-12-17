@@ -8,7 +8,7 @@ import {
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { fmtDateTime } from '../format'
-import { ConfirmDialog, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle } from '../components/ui'
+import { ConfirmDialog, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle, copyText } from '../components/ui'
 
 const KINDS = [
   { key: 'SECTION', title: 'Sections they can open', hint: 'Pages in the sidebar.', icon: LayoutGrid },
@@ -204,7 +204,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
         confirmLabel={{ delete: 'Delete user', reset: 'Reset password', disable: 'Deactivate' }[confirm?.kind]}>
         {confirm?.kind === 'delete' && <><p><b>{confirm.user.fullName}</b> ({confirm.user.username}) is removed and can no longer sign in. Their past actions stay in the audit log.</p>
           <p className="text-xs">To block access but keep the account, use <b>Deactivate</b> instead.</p></>}
-        {confirm?.kind === 'reset' && <p>A new temporary password is created for <b>{confirm.user.fullName}</b>. Their current password stops working immediately.</p>}
+        {confirm?.kind === 'reset' && <p>A new temporary password is created for <b>{confirm.user.fullName}</b>. Their current password stops working immediately, and the account is unlocked if wrong passwords had locked it.</p>}
         {confirm?.kind === 'disable' && <p><b>{confirm.user.fullName}</b> is signed out on their next click and can't sign in until reactivated. Nothing else changes.</p>}
       </ConfirmDialog>
       <SecretModal secret={secret} onClose={() => setSecret(null)} />
@@ -412,11 +412,12 @@ function PermissionPicker({ catalog, value, onChange, error }) {
 }
 
 function SecretModal({ secret, onClose }) {
+  const toast = useToast()
   const [copied, setCopied] = useState(false)
   useEffect(() => setCopied(false), [secret])
   if (!secret) return null
   const copy = async () => {
-    try { await navigator.clipboard.writeText(secret.password); setCopied(true) } catch { /* clipboard blocked */ }
+    try { await copyText(secret.password); setCopied(true) } catch (e) { toast.error('Could not copy', e.message) }
   }
   return (
     <Modal open onClose={onClose} title={secret.reset ? 'New temporary password' : 'User created'}
@@ -425,10 +426,11 @@ function SecretModal({ secret, onClose }) {
         <p>Give these sign-in details to <b>{secret.user.fullName}</b>. The password is shown <b>only once</b>; they choose their own after signing in.</p>
         <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
           <p className="text-xs text-slate-500">Username</p>
-          <p className="font-mono font-semibold">{secret.user.username}</p>
+          {/* select-all: one click selects exactly the value, nothing around it */}
+          <p className="select-all break-all font-mono font-semibold">{secret.user.username}</p>
           <p className="mt-2 text-xs text-slate-500">Temporary password</p>
           <div className="flex items-center gap-2">
-            <p className="font-mono text-base font-semibold tracking-wide">{secret.password}</p>
+            <p className="select-all break-all font-mono text-base font-semibold tracking-wide">{secret.password}</p>
             <button className="btn-ghost px-2 py-1 text-xs" onClick={copy}>{copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{copied ? 'Copied' : 'Copy'}</button>
           </div>
         </div>

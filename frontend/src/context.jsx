@@ -134,6 +134,10 @@ export function AuthProvider({ children }) {
       ratePast: has('ADMIN') || has('RATE_PAST'), lineCharges: has('ADMIN') || has('LINE_CHARGES'),
       // the Resign button on a profile (marks resigned before the last working day is known)
       markResigned: has('ADMIN') || has('MARK_RESIGNED'),
+      // candidates' personal documents (ID, passport...): hidden from everyone else (granted in Administration)
+      personalDocs: has('ADMIN') || has('PERSONAL_DOCS'),
+      blacklist: has('ADMIN') || has('BLACKLIST'),
+      approveBlacklist: has('ADMIN') || has('BLACKLIST_APPROVE'),
       // teams on people and positions, a project's SPOC, onboarding before the PO arrives (granted in Administration)
       teams: has('ADMIN') || has('TEAMS'), projectSpoc: has('ADMIN') || has('PROJECT_SPOC'), hireWithoutPo: has('ADMIN') || has('HIRE_WITHOUT_PO'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields

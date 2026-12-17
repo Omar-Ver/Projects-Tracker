@@ -20,7 +20,7 @@ export function PoMissingBadge({ className = '' }) {
 }
 
 /** Projects + active POs with their lines, for the pickers. */
-function usePickData(open) {
+export function usePickData(open) {
   const { version } = useSystem()
   const [projects, setProjects] = useState([])
   const [pos, setPos] = useState([])
@@ -36,7 +36,7 @@ function usePickData(open) {
 const onProject = (po, id) => po.projectId === Number(id) || (po.sharedProjectIds || []).includes(Number(id))
 
 /** PO -> line picker. Shows the project's POs first; lines without a free slot are disabled. */
-function PoLinePicker({ pos, projectId, poId, lineId, onPo, onLine, allowNone, errors }) {
+export function PoLinePicker({ pos, projectId, poId, lineId, onPo, onLine, allowNone, errors }) {
   const own = projectId ? pos.filter((p) => onProject(p, projectId)) : pos
   const other = projectId ? pos.filter((p) => !onProject(p, projectId)) : []
   const po = pos.find((p) => String(p.id) === String(poId))

@@ -27,6 +27,8 @@ public class Employee {
     private String team;
     @Column(length = 100)
     private String recruiter;
+    /** Junior, Mid, Senior or a custom level (optional) */
+    private String seniority;
     @Column(length = 30)
     private String noticePeriod;
     /** What we pay for the position after our margin is taken from the PO unit price. */
@@ -37,7 +39,17 @@ public class Employee {
     /** How they left: CONTRACT_END (contract not renewed / ended) or null (resigned). Still RESIGNING / RESIGNED either way. */
     @Column(name = "exit_type", length = 20)
     private String exitType;
+    /** Blacklisted: can't be added again or re-hired without an approved request. */
+    @Column(nullable = false)
+    private boolean blacklisted;
+    @Column(length = 500)
+    private String blacklistReason;
+    @Column(length = 100)
+    private String blacklistedBy;
+    private LocalDate blacklistedOn;
     public static final String CONTRACT_END = "CONTRACT_END";
+    /** Turned the offer down before joining (kept read-only like a resigned person). */
+    public static final String DROPPED = "DROPPED";
     private LocalDate resignedOn;
     /** When the Resign button was used without a last working day (reminders start the month after). */
     @Column(name = "resignation_recorded_on")
@@ -81,6 +93,8 @@ public class Employee {
     public void setTeam(String v) { this.team = v; }
     public String getRecruiter() { return recruiter; }
     public void setRecruiter(String v) { this.recruiter = v; }
+    public String getSeniority() { return seniority; }
+    public void setSeniority(String v) { this.seniority = v; }
     public String getNoticePeriod() { return noticePeriod; }
     public void setNoticePeriod(String v) { this.noticePeriod = v; }
     public BigDecimal getPositionBudget() { return positionBudget; }
@@ -128,8 +142,16 @@ public class Employee {
     public String getExitType() { return exitType; }
     public void setExitType(String v) { this.exitType = v; }
     public boolean isContractEnd() { return CONTRACT_END.equals(exitType) && status != EmployeeStatus.HIRED; }
+    public boolean isDropped() { return DROPPED.equals(exitType) && status == EmployeeStatus.RESIGNED; }
+    public boolean isBlacklisted() { return blacklisted; }
+    public String getBlacklistReason() { return blacklistReason; }
+    public String getBlacklistedBy() { return blacklistedBy; }
+    public LocalDate getBlacklistedOn() { return blacklistedOn; }
+    public void blacklist(String reason, String by, LocalDate on) { blacklisted = true; blacklistReason = reason; blacklistedBy = by; blacklistedOn = on; }
+    public void clearBlacklist() { blacklisted = false; blacklistReason = null; blacklistedBy = null; blacklistedOn = null; }
     /** For people to read: like displayStatus, but a contract that ended shows as CONTRACT_ENDING / CONTRACT_ENDED (still counted as resigning / resigned). */
     public String statusLabel(LocalDate today) {
+        if (isDropped()) return "DROPPED";
         if (isContractEnd()) return status == EmployeeStatus.RESIGNED ? "CONTRACT_ENDED" : "CONTRACT_ENDING";
         return displayStatus(today);
     }

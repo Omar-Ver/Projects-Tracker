@@ -5,7 +5,7 @@ import { fmtDate, fmtDateTime } from '../format'
 /** Readable names of the stored fields. */
 export const FIELD_LABELS = {
   employeeId: 'HR code', fullName: 'Full name', shortName: 'Short name', email: 'Email', phone: 'Phone',
-  role: 'Title / role', team: 'Team', recruiter: 'Recruiter', noticePeriod: 'Notice period', hireDate: 'Hire date',
+  role: 'Title / role', team: 'Team', recruiter: 'Recruiter', seniority: 'Seniority', noticePeriod: 'Notice period', hireDate: 'Hire date',
   contractEndDate: 'Contract end', lastWorkingDay: 'Last working day', status: 'Status', monthlySalary: 'Current salary',
   positionBudget: 'Position budget', resignedOn: 'Resignation date', resignationReason: 'Resignation reason',
   skills: 'Skills', experienceYears: 'Experience', notes: 'Notes',

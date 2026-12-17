@@ -7,7 +7,7 @@ import {
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, todayIso } from '../format'
-import { Field, Modal, Spinner } from './ui'
+import { Field, Modal, Spinner, copyText } from './ui'
 import { ExcelExportButton } from './ExcelExport'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -17,17 +17,6 @@ const monthLabel = (s) => (s ? `${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0
 /** "Jan 04, 2027" for the monospace date columns. */
 const monoDate = (iso) => { if (!iso) return '—'; const [y, m, d] = iso.split('-'); return `${SHORT[Number(m) - 1]} ${d}, ${y}` }
 const cx = (...c) => c.filter(Boolean).join(' ')
-
-/** Copy text; works on plain-http office deployments too, where navigator.clipboard is unavailable. */
-async function copyText(text) {
-  if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return }
-  const t = document.createElement('textarea')
-  t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0'
-  document.body.appendChild(t); t.select()
-  const ok = document.execCommand('copy')
-  t.remove()
-  if (!ok) throw new Error('Copy is not available in this browser')
-}
 
 // design tokens (dark values from the command-center design; light values keep light mode usable)
 const groupBox = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:backdrop-blur'
@@ -80,8 +69,11 @@ export default function Renewals() {
   }
 
   const rows = data?.rows || []
-  const projects = useMemo(() => [...new Set(rows.map((r) => r.projectName).filter(Boolean))].sort(), [rows])
-  const spocs = useMemo(() => [...new Set(rows.map((r) => r.spocName || 'No SPOC set'))].sort(), [rows])
+  // the project and SPOC lists narrow each other (a picked value stays listed)
+  const projects = useMemo(() => [...new Set(rows.filter((r) => !spoc || (r.spocName || 'No SPOC set') === spoc).map((r) => r.projectName)
+    .filter(Boolean).concat(project ? [project] : []))].sort((a, b) => a.localeCompare(b)), [rows, spoc, project])
+  const spocs = useMemo(() => [...new Set(rows.filter((r) => !project || r.projectName === project).map((r) => r.spocName || 'No SPOC set')
+    .concat(spoc ? [spoc] : []))].sort((a, b) => a.localeCompare(b)), [rows, project, spoc])
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return rows.filter((r) => (!project || r.projectName === project)

@@ -28,13 +28,16 @@ public class PurchaseOrderService {
     private final ClockService clock;
     private final com.poms.repository.CostSplitRepository costSplits;
     private final com.poms.repository.PoLineChargeRepository lineCharges;
+    private final org.springframework.beans.factory.ObjectProvider<InvoiceService> invoiceService;   // line budget check (lazy: no cycle)
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
                                 InvoiceRepository invoices, SettingsService settings, AuditService audit,
                                 EmployeeRewardRepository rewards, SpocProfileRepository spocProfiles, ClockService clock,
                                 com.poms.repository.CostSplitRepository costSplits,
-                                com.poms.repository.PoLineChargeRepository lineCharges) {
+                                com.poms.repository.PoLineChargeRepository lineCharges,
+                                org.springframework.beans.factory.ObjectProvider<InvoiceService> invoiceService) {
+        this.invoiceService = invoiceService;
         this.lineCharges = lineCharges;
         this.costSplits = costSplits;
         this.rewards = rewards;
@@ -478,8 +481,7 @@ public class PurchaseOrderService {
         if (myEnd != null) {
             if (myEnd.isBefore(start))
                 throw ApiException.rule("The period ends before it starts.", Map.of("endDate", "Pick an end on or after the start (" + start + ")."));
-            if (myEnd.isAfter(po.getEndDate()))
-                throw ApiException.rule("After the PO ends.", Map.of("endDate", "PO " + po.getPoNumber() + " ends on " + po.getEndDate() + "."));
+            // ended time may run past the PO end: billed while the line has budget (checked below)
             if (!myEnd.equals(oldEnd) && !myEnd.isBefore(clock.today()))
                 throw ApiException.rule("Not a past date.", Map.of("endDate", "Time that has ended must end before today. To put them back on the line, use Assign / Re-allocate PO."));
             String limit = EmployeeService.periodEndProblem(e, myEnd);
@@ -511,8 +513,9 @@ public class PurchaseOrderService {
             hireNote = "; hire date moved too";
         }
         a.setStartDate(start);
-        if (!a.isActive()) a.setEndDate(myEnd);
+        if (!a.isActive()) { a.setEndDate(myEnd); a.setBillPastPoEnd(myEnd.isAfter(po.getEndDate())); }
         assignments.flush();
+        invoiceService.getObject().checkPastPoEndBudget(a);   // time after the PO end: only within the line's budget
         String where = po.getPoNumber() + " / line " + a.getLineItem().getLineNumber();
         String what = (old.equals(start) ? "" : "start " + old + " → " + start)
                 + (java.util.Objects.equals(oldEnd, myEnd) ? "" : (old.equals(start) ? "" : ", ") + "end " + oldEnd + " → " + myEnd) + hireNote;
@@ -557,6 +560,7 @@ public class PurchaseOrderService {
         a.close(from.minusDays(1), "RATE_CHANGE");
         PoAssignment next = new PoAssignment(e, a.getLineItem(), from, rate);
         next.setProject(a.getProject());
+        next.setBillPastPoEnd(a.isBillPastPoEnd());
         if (ended) next.close(endedOn, endReason);       // the new rate ends when the allocation did
         assignments.save(next);
         moveSplits(a, next, from, rate);

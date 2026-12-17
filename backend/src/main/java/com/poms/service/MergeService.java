@@ -188,6 +188,13 @@ public class MergeService {
         n = 0;
         for (CostSplit s : costSplits.findByEmployeeIdOrderByStartDateDescIdDesc(removeId)) { s.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " cost split(s) moved");
+        // one caliber CV per person: the kept record's CV wins
+        em.createQuery("update EmployeeAttachment a set a.cv = false where a.employee.id = :removeId"
+                        + " and exists (select b.id from EmployeeAttachment b where b.employee.id = :keepId and b.cv = true)")
+                .setParameter("removeId", removeId).setParameter("keepId", keep.getId()).executeUpdate();
+        n = em.createQuery("update EmployeeAttachment a set a.employee = :keep where a.employee.id = :removeId")
+                .setParameter("keep", keep).setParameter("removeId", removeId).executeUpdate();
+        if (n > 0) details.add(n + " file(s) moved");
         n = 0;
         for (SalaryChange c : salaryChanges.findByEmployeeIdOrderByEffectiveDateDescIdDesc(removeId)) { c.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " salary increase(s) moved");
@@ -198,6 +205,13 @@ public class MergeService {
         for (VacantPosition v : vacancies.findByVacatedById(removeId)) { v.setVacatedBy(keep); n++; }
         for (VacantPosition v : vacancies.findByFilledById(removeId)) { v.fillBy(keep); n++; }
         if (n > 0) details.add(n + " vacancy link(s) moved");
+        // blacklisted on either record: the kept one stays blacklisted; requests to re-hire move with it
+        if (gone.isBlacklisted() && !keep.isBlacklisted()) {
+            keep.blacklist(gone.getBlacklistReason(), gone.getBlacklistedBy(), gone.getBlacklistedOn());
+            details.add("blacklisted (from " + goneCode + ")");
+        }
+        em.createQuery("update RehireApproval a set a.employee = :keep where a.employee.id = :rid")
+                .setParameter("keep", keep).setParameter("rid", removeId).executeUpdate();
 
         // the active allocation came from the removed record: its working status comes with it
         if (goneActive != null) {
@@ -216,6 +230,7 @@ public class MergeService {
         if (keep.getShortName() == null && gone.getShortName() != null) { keep.setShortName(gone.getShortName()); filled.add("short name"); }
         if (keep.getTeam() == null && gone.getTeam() != null) { keep.setTeam(gone.getTeam()); filled.add("team"); }
         if (keep.getRecruiter() == null && gone.getRecruiter() != null) { keep.setRecruiter(gone.getRecruiter()); filled.add("recruiter"); }
+        if (keep.getSeniority() == null && gone.getSeniority() != null) { keep.setSeniority(gone.getSeniority()); filled.add("seniority"); }
         if (keep.getNoticePeriod() == null && gone.getNoticePeriod() != null) { keep.setNoticePeriod(gone.getNoticePeriod()); filled.add("notice period"); }
         if (keep.getMonthlySalary() == null && gone.getMonthlySalary() != null) { keep.setMonthlySalary(gone.getMonthlySalary()); filled.add("salary"); }
         if (keep.getPositionBudget() == null && gone.getPositionBudget() != null) { keep.setPositionBudget(gone.getPositionBudget()); filled.add("position budget"); }

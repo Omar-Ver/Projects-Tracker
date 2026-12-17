@@ -1,4 +1,4 @@
-// Excel export from the Employees / Candidates page: employees, vacant positions or upcoming renewals; the selected
+// Excel export from the Employees and Opened Positions pages: employees, opened positions or upcoming renewals; the selected
 // rows or everything (all or some projects), on one sheet or one sheet per project. Only for users given "Excel exports".
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Download, FileSpreadsheet } from 'lucide-react'
@@ -8,7 +8,7 @@ import { Field, Modal, Spinner } from './ui'
 
 export const NO_PROJECT = 'No project'
 
-const SOURCES = [['EMPLOYEES', 'Employees'], ['VACANCIES', 'Vacant positions'], ['RENEWALS', 'Upcoming renewals']]
+const SOURCES = [['EMPLOYEES', 'Employees'], ['VACANCIES', 'Opened positions'], ['RENEWALS', 'Upcoming renewals']]
 const STATUSES = {
   EMPLOYEES: [['HIRED', 'Hired'], ['WAITING_TO_JOIN', 'Waiting to join'], ['RESIGNING', 'Resigning'], ['RESIGNED', 'Resigned']],
   VACANCIES: [['OPEN', 'Open'], ['ON_HOLD', 'On hold'], ['FILLED', 'Filled'], ['CANCELLED', 'Cancelled']],

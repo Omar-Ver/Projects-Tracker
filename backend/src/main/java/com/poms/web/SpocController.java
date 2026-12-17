@@ -13,7 +13,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/spocs")
-@Tag(name = "Project SPOC profiles")
+@Tag(name = "Client SPOC profiles")
 public class SpocController {
 
     private final SpocService service;
