@@ -163,7 +163,7 @@ function PersonPick({ label, value, onChange, people, exclude, error, hint }) {
           <ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
             {shown.map((p) => (
               <li key={p.id}>
-                <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-indigo-50 dark:hover:bg-white/5"
+                <button type="button" className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-indigo-50 dark:hover:bg-[#4e5058]/30"
                   onClick={() => { onChange(p); setOpen(false); setQ('') }}>
                   <span className="w-20 shrink-0 font-mono text-xs font-semibold">{p.employeeId}</span>
                   <span className="min-w-0 flex-1"><span className="block truncate font-medium">{p.fullName}</span>

@@ -183,7 +183,7 @@ function Plot({ kind, width, categories, series, format, shortFormat, tip, setTi
         </>}
       </svg>
       {tip && (
-        <div className="pointer-events-none absolute z-10 min-w-36 -translate-x-1/2 -translate-y-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-white/10 dark:bg-[#0f1b30]"
+        <div className="pointer-events-none absolute z-10 min-w-36 -translate-x-1/2 -translate-y-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-white/10 dark:bg-surface-card"
           style={{ left: Math.max(80, Math.min(width - 80, tip.x)), top: Math.max(56, tip.y - 8) }}>
           <p className="mb-1 font-medium" style={{ color: 'var(--viz-ink-2)' }}>{categories[tip.i]}</p>
           {series.map((s, k) => (

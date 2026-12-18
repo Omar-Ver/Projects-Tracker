@@ -59,11 +59,11 @@ export function ProfileUpdates({ list }) {
 export function HrCode({ code, temporary = false, className = '' }) {
   const tone = temporary
     ? 'bg-amber-50 text-amber-800 ring-amber-600/25 dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/30'
-    : 'bg-indigo-50 text-indigo-700 ring-indigo-600/20 dark:bg-indigo-400/10 dark:text-indigo-300 dark:ring-indigo-400/30'
+    : 'bg-indigo-50 text-indigo-700 ring-indigo-600/20 dark:bg-[#5865f2]/30 dark:text-[#c9cdfb] dark:ring-0 dark:hover:bg-[#5865f2] dark:hover:text-white'
   return (
     <span title={temporary ? 'Temporary Employee ID made by the system' : 'HR code'}
-      className={`inline-flex items-center overflow-hidden rounded-md text-xs font-semibold ring-1 ring-inset ${tone} ${className}`}>
-      <span className={`flex items-center gap-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wider ${temporary ? 'bg-amber-500/15' : 'bg-indigo-600 text-white dark:bg-indigo-500'}`}>
+      className={`inline-flex items-center overflow-hidden rounded-md text-xs font-semibold ring-1 ring-inset transition-colors ${tone} ${className}`}>
+      <span className={`flex items-center gap-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wider ${temporary ? 'bg-amber-500/15' : 'bg-indigo-600 text-white dark:bg-[#5865f2]/50'}`}>
         <IdCard className="h-3 w-3" />{temporary ? 'Temp ID' : 'HR'}
       </span>
       <span className="px-2 py-0.5 font-mono tracking-wide">{code}</span>

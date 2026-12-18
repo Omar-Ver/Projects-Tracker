@@ -225,16 +225,16 @@ export default function Dashboard() {
       {/* KPI cards */}
       <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
         {/* Month revenue: opens on the current month, recalculated for the filters above */}
-        <div className="card flex flex-col gap-4 border-indigo-200 bg-gradient-to-r from-indigo-950 to-indigo-800 p-5 text-white sm:flex-row sm:items-center dark:border-indigo-500/30">
+        <div className="card flex flex-col gap-4 border-indigo-200 bg-gradient-to-r from-indigo-950 to-indigo-800 p-5 text-white sm:flex-row sm:items-center dark:border-transparent dark:from-[#4752c4] dark:to-[#5865f2]">
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-200">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-indigo-200 dark:text-white/80">
               <Receipt className="h-4 w-4" />Revenue · {revMonthLabel || '…'}{isCurrentMonth && <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px]">This month</span>}
             </p>
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2 font-bold tabular-nums" title={rev ? money(rev.amount, rev.currency || totalCur) : undefined}>
-              <span className="text-sm text-indigo-200">{rev?.currency && rev.currency !== 'MIXED' ? rev.currency : unit}</span>
+              <span className="text-sm text-indigo-200 dark:text-white/80">{rev?.currency && rev.currency !== 'MIXED' ? rev.currency : unit}</span>
               <span className="break-all text-3xl">{rev ? plainAmount(rev.amount) : '—'}</span>
             </p>
-            <p className="mt-1 text-xs text-indigo-200">
+            <p className="mt-1 text-xs text-indigo-200 dark:text-white/80">
               {rev ? `${rev.lines} billable line${rev.lines === 1 ? '' : 's'} · ${rev.employees} employee${rev.employees === 1 ? '' : 's'}${rev.proRated ? ` · ${rev.proRated} pro-rated` : ''}` : ''}
               {rev?.rewards > 0 && ` · incl. ${rev.rewards} one-time reward${rev.rewards === 1 ? '' : 's'} (${plainAmount(rev.rewardAmount)})`}
               {data?.filtered ? ' · for the current filter' : ' · all POs'}

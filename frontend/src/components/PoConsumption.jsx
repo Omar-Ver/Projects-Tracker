@@ -97,7 +97,7 @@ function Summary({ c }) {
         <ReportChart kind="columns" title="Consumption per month" categories={cats} series={monthly} format={(x) => money(x, cur)} shortFormat={short} />
         <div className="mt-4 max-h-80 overflow-auto print:max-h-none print:overflow-visible">
           <table className="min-w-full text-sm">
-            <thead className="sticky top-0 bg-white dark:bg-[#0f1b30]"><tr>
+            <thead className="sticky top-0 bg-white dark:bg-surface-card"><tr>
               {['Month', 'People', 'Consumed', 'Planned', ...(hasInvoices ? ['Invoiced'] : []), 'Cumulative', '% of value'].map((h, i) => <th key={h} className={`th whitespace-nowrap ${i ? 'text-right' : ''}`}>{h}</th>)}
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -235,7 +235,7 @@ function BurnUp({ months, value, cur }) {
         {tip != null && <line x1={x(tip)} x2={x(tip)} y1={P.t} y2={P.t + ih} stroke="var(--viz-axis)" />}
       </svg>
       {tip != null && (
-        <div className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-white/10 dark:bg-[#0f1b30]"
+        <div className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg dark:border-white/10 dark:bg-surface-card"
           style={{ left: Math.max(90, Math.min(w - 90, x(tip))), top: 24 }}>
           <p className="mb-1 font-medium" style={{ color: 'var(--viz-ink-2)' }}>{label(pts[tip].m)}</p>
           {pts[tip].actual != null && <p><b className="tabular-nums" style={{ color: 'var(--viz-ink)' }}>{money(pts[tip].actual, cur)}</b> <span style={{ color: 'var(--viz-ink-2)' }}>consumed</span></p>}
@@ -280,15 +280,15 @@ function LineMonths({ c }) {
       </div>
       <div className="max-h-[28rem] overflow-auto print:max-h-none print:overflow-visible">
         <table className="min-w-full border-separate border-spacing-0 text-sm">
-          <thead className="sticky top-0 z-10 bg-white dark:bg-[#0f1b30]"><tr>
-            <th className="th sticky left-0 z-10 min-w-[12rem] bg-white dark:bg-[#0f1b30]">Line</th>
+          <thead className="sticky top-0 z-10 bg-white dark:bg-surface-card"><tr>
+            <th className="th sticky left-0 z-10 min-w-[12rem] bg-white dark:bg-surface-card">Line</th>
             {cols.map((m) => <th key={m.month} className={`th whitespace-nowrap text-right ${m.past ? '' : 'text-slate-400'}`}>{label(m.month)}</th>)}
             <th className="th whitespace-nowrap text-right">Total</th>
           </tr></thead>
           <tbody>
             {lines.map((l) => (
               <tr key={l.lineNumber} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                <td className="sticky left-0 border-b border-slate-100 bg-white px-4 py-1.5 dark:border-slate-800 dark:bg-[#0f1b30]">
+                <td className="sticky left-0 border-b border-slate-100 bg-white px-4 py-1.5 dark:border-slate-800 dark:bg-surface-card">
                   <b>{l.lineNumber}</b> <span className="text-xs text-slate-500 [overflow-wrap:anywhere]">{l.description}</span>
                 </td>
                 {cols.map((m) => {

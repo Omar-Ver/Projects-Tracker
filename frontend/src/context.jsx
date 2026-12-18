@@ -37,7 +37,7 @@ export function ToastProvider({ children }) {
         {toasts.map((t) => {
           const { icon: Icon, cls } = TOAST_STYLE[t.type]
           return (
-            <div key={t.id} role="status" className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white px-4 py-3 shadow-2xl dark:bg-[#10243a] ${cls}`}>
+            <div key={t.id} role="status" className={`pointer-events-auto flex items-start gap-3 rounded-xl border bg-white px-4 py-3 shadow-2xl dark:bg-[#111214] ${cls}`}>
               <Icon className="mt-0.5 h-5 w-5 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="text-[12px] font-semibold text-slate-900 dark:text-cyan-100">{t.title}</p>

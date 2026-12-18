@@ -207,7 +207,7 @@ function PersonPicker({ onPick }) {
         <ul className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
           {shown.slice(0, 200).map((e) => (
             <li key={e.id}>
-              <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-indigo-50 dark:hover:bg-white/5" onClick={() => onPick(asPerson(e))}>
+              <button className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-indigo-50 dark:hover:bg-[#4e5058]/30" onClick={() => onPick(asPerson(e))}>
                 <span className="w-24 shrink-0 font-mono text-xs font-semibold">{e.employeeId}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{e.fullName}</span>

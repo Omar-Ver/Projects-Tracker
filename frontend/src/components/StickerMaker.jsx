@@ -156,7 +156,7 @@ export default function StickerMaker({ open, onClose, onSave, saving, photos = [
         onChange={(e) => { choose(e.target.files?.[0]); e.target.value = '' }} />
       {!base ? (
         <div className="space-y-4">
-          <button className="flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-8 text-sm text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-white/5"
+          <button className="flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-8 text-sm text-slate-600 hover:border-indigo-400 hover:bg-indigo-50/40 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-[#4e5058]/30"
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files?.[0]) }}>
             <ImagePlus className="h-8 w-8 text-indigo-500" />

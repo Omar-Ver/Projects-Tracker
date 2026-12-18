@@ -6,7 +6,7 @@ import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced, employeeStatus } from '../components/ui'
+import { ActionMenu, Empty, PageHeader, Spinner, StatusBadge, Tabs, useDebounced, employeeStatus } from '../components/ui'
 import ReallocateModal from '../components/ReallocateModal'
 import AnnualIncreaseModal from '../components/AnnualIncrease'
 import Renewals from '../components/Renewals'
@@ -512,6 +512,24 @@ export function VacancyTable() {
   const [cancelling, setCancelling] = useState(null)
   const [linking, setLinking] = useState(null)
   const canLink = can.vacancyLinks
+  const navigate = useNavigate()
+  const VacancyActions = ({ v }) => {
+    const open = v.status === 'OPEN', held = v.status === 'ON_HOLD'
+    const fillPath = `/add?vacancy=${v.id}`
+    let main = null
+    if (held && can.po.positions) main = <button onClick={() => resume(v)} disabled={resuming === v.id} className="btn-primary px-2 py-1 text-xs" title="Open it again"><Play className="h-3.5 w-3.5" />Resume</button>
+    else if (v.status === 'FILLED' && v.poMissing && can.po.assign) main = <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Hired before the PO arrived: put the position and the person on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
+    else if (open && canLink && v.poMissing && can.po.assign) main = <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
+    else if (open && canLink && !v.poMissing && can.emp.fill) main = <Link to={fillPath} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>
+    const more = [
+      open && can.po.positions && { label: 'Hold', icon: Pause, title: "Pause recruiting: the slot is kept but it can't be filled", onClick: () => setHolding(v) },
+      open && canLink && v.poMissing && can.hireWithoutPo && can.emp.fill && { label: 'Fill without PO', icon: UserPlus, title: 'Onboard someone now; put them on a PO line once the PO arrives', to: fillPath, onClick: () => navigate(fillPath) },
+      v.status !== 'CANCELLED' && canLink && { label: 'Replacing / filled by', icon: Users, title: 'Set who this vacancy replaces and who filled it', onClick: () => setLinking(v) },
+      (open || held) && can.po.positions && { label: 'Cancel vacancy', icon: Ban, title: 'Cancel this vacancy', danger: true, onClick: () => setCancelling(v) },
+    ].filter(Boolean)
+    if (!main && !more.length) return null
+    return <div className="mt-2 flex flex-wrap items-center gap-1.5">{main}<ActionMenu items={more} label="More actions for this position" /></div>
+  }
   // on hold: the slot is kept but it can't be filled; resuming opens it again (the held days are added up)
   const [holding, setHolding] = useState(null)
   const [resuming, setResuming] = useState(null)
@@ -580,7 +598,7 @@ export function VacancyTable() {
         </div>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[44rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
+        <table className="table-stack w-full min-w-[44rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
           <colgroup>
             <col className="w-[30%] md:w-[26%]" /><col className="w-[28%] md:w-[24%]" /><col className="w-[20%] md:w-[16%]" /><col className="hidden md:table-column md:w-[18%]" /><col className="w-[22%] md:w-[16%]" />
           </colgroup>
@@ -629,11 +647,13 @@ export function VacancyTable() {
                   {!v.vacatedByEmployeeId && !v.availableFrom && !v.filledByEmployeeId && <span className="text-slate-400">—</span>}
                 </td>
                 <td className="px-4 py-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <StatusBadge status={v.status} title={v.status === 'ON_HOLD' && v.heldBy ? `Put on hold by ${v.heldBy}` : undefined} />
                   {/* how long it was open (holds left out) and how long it was on hold */}
-                  <p className="mt-1 text-xs tabular-nums text-slate-500" title={v.openedOn ? `Opened on ${fmtDate(v.openedOn)}` : undefined}>
+                  <p className="text-xs tabular-nums text-slate-500" title={v.openedOn ? `Opened on ${fmtDate(v.openedOn)}` : undefined}>
                     Open {days(v.daysOpen)}{(v.daysOnHold > 0 || v.status === 'ON_HOLD') && <> · <span className="text-violet-700 dark:text-violet-300">on hold {days(v.daysOnHold)}</span></>}
                   </p>
+                  </div>
                   {v.status === 'ON_HOLD' && (
                     <p className="mt-0.5 break-words text-xs text-slate-600 dark:text-slate-400">
                       <span className="text-slate-400">Since</span> {fmtDate(v.holdSince)}{v.holdReason && <> · {v.holdReason}</>}</p>
@@ -647,32 +667,7 @@ export function VacancyTable() {
                     <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-400" title={v.cancelledBy ? `Cancelled by ${v.cancelledBy}` : undefined}>
                       <span className="text-slate-400">Reason:</span> {v.cancelReason}</p>
                   )}
-                  {can.po.positions && (v.status === 'OPEN' || v.status === 'ON_HOLD') && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {v.status === 'OPEN'
-                        ? <button onClick={() => setHolding(v)} className="btn-secondary px-2 py-1 text-xs" title="Pause recruiting: the slot is kept but it can't be filled"><Pause className="h-3.5 w-3.5" />Hold</button>
-                        : <button onClick={() => resume(v)} disabled={resuming === v.id} className="btn-primary px-2 py-1 text-xs" title="Open it again"><Play className="h-3.5 w-3.5" />Resume</button>}
-                      {v.status === 'ON_HOLD' && <button onClick={() => setCancelling(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
-                    </div>
-                  )}
-                  {can.po.assign && v.status === 'FILLED' && v.poMissing && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Hired before the PO arrived: put the position and the person on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>
-                    </div>
-                  )}
-                  {v.status !== 'CANCELLED' && canLink && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {v.status === 'OPEN' && (v.poMissing
-                        ? <>
-                          {can.po.assign && <button onClick={() => setAssigning(v)} className="btn-primary px-2 py-1 text-xs" title="Put this position on its PO line"><Link2 className="h-3.5 w-3.5" />Assign PO</button>}
-                          {can.hireWithoutPo && can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-secondary px-2 py-1 text-xs" title="Onboard someone now; put them on a PO line once the PO arrives"><UserPlus className="h-3.5 w-3.5" />Fill without PO</Link>}
-                        </>
-                        : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-primary px-2 py-1 text-xs" title="Onboard someone into this vacancy"><UserPlus className="h-3.5 w-3.5" />Fill</Link>)}
-                      <button onClick={() => setLinking(v)} className="btn-secondary px-2 py-1 text-xs" title="Set who this vacancy replaces and who filled it">
-                        <Users className="h-3.5 w-3.5" />Replacing / filled by</button>
-                      {v.status === 'OPEN' && can.po.positions && <button onClick={() => setCancelling(v)} className="btn-secondary px-2 py-1 text-xs" title="Cancel this vacancy"><Ban className="h-3.5 w-3.5" />Cancel</button>}
-                    </div>
-                  )}
+                  {VacancyActions({ v })}
                 </td>
               </tr>
             ))}

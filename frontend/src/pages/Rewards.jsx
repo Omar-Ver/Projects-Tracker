@@ -72,7 +72,7 @@ export default function Rewards() {
           </p>
         )}
         <div className="overflow-x-auto">
-        <table className="w-full min-w-[42rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
+        <table className="table-stack w-full min-w-[42rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
           <colgroup><col className="w-[28%]" /><col className="w-[16%]" /><col className="w-[22%]" /><col className="w-[16%]" /><col className="w-[18%]" /></colgroup>
           <thead><tr>
             <th className="th whitespace-normal">Employee</th>

@@ -60,7 +60,7 @@ export default function MultiSelect({ options, value, onChange, allLabel = 'All'
               return (
                 <li key={o.value} role="option" aria-selected={on}>
                   <button type="button" onClick={() => toggle(o.value)}
-                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-white/5 ${on ? 'font-medium' : ''}`}>
+                    className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-[#4e5058]/30 ${on ? 'font-medium' : ''}`}>
                     <span className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600'}`}>
                       {on && <Check className="h-3 w-3" />}
                     </span>

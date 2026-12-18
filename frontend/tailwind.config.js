@@ -12,12 +12,15 @@ export default {
     extend: {
       colors: {
         indigo: Object.fromEntries(shades.map((s) => [s, brand(s)])),
-        // Command-center dark surfaces: page #060B14, primary #0F172A, secondary #111E32
-        slate: {
-          50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0', 300: '#cbd5e1',
-          // secondary text shades follow the theme: darker on light backgrounds, lighter on dark ones (src/index.css)
-          400: 'rgb(var(--slate-400) / <alpha-value>)', 500: 'rgb(var(--slate-500) / <alpha-value>)',
-          600: '#475569', 700: '#334155', 800: '#111e32', 900: '#0f172a', 950: '#060b14',
+        // Greys follow the theme (src/index.css): stock slate in light mode, the Discord-style greys in dark mode
+        slate: Object.fromEntries([50, ...shades].map((s) => [s, `rgb(var(--slate-${s}) / <alpha-value>)`])),
+        // accents and status colours: stock in light mode, Discord's in dark mode (link blue, green, yellow, red)
+        ...Object.fromEntries([['cyan', [100, 200, 300, 400, 500]], ['emerald', [300, 400, 500]], ['amber', [300, 400, 500]], ['rose', [300, 400, 500, 600]]]
+          .map(([name, steps]) => [name, Object.fromEntries(steps.map((s) => [s, `rgb(var(--${name}-${s}) / <alpha-value>)`]))])),
+        // dark-mode surfaces, darkest to lightest: page, sidebar / top bar, cards, inputs and hover
+        surface: {
+          page: 'rgb(var(--surface-page) / <alpha-value>)', side: 'rgb(var(--surface-side) / <alpha-value>)',
+          card: 'rgb(var(--surface-card) / <alpha-value>)', raised: 'rgb(var(--surface-raised) / <alpha-value>)',
         },
       },
       fontFamily: {

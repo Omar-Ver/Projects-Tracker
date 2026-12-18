@@ -158,7 +158,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+        <table className="table-stack min-w-full divide-y divide-slate-200 dark:divide-slate-800">
           <thead><tr><th className="th">User</th><th className="th">Role</th><th className="th">Access</th><th className="th">Status</th><th className="th" /></tr></thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {list.map((u) => {

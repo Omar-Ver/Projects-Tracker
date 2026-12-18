@@ -133,17 +133,17 @@ function Shell() {
       <aside
         onMouseEnter={enter}
         onMouseLeave={leave}
-        className={`fixed inset-y-0 left-0 z-40 flex w-[252px] flex-col overflow-hidden border-r border-slate-200 bg-white dark:border-white/[.08] dark:bg-[#09172a] transition-[width,transform,box-shadow] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] will-change-[width] print:hidden lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[252px] flex-col overflow-hidden border-r border-slate-200 bg-white dark:border-white/[.08] dark:bg-surface-side transition-[width,transform,box-shadow] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] will-change-[width] print:hidden lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
         } ${expanded ? 'lg:w-[252px]' : 'lg:w-[76px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-black/60' : ''}`}
       >
         <div className="flex h-[68px] shrink-0 items-center gap-3 border-b border-slate-200 px-5 dark:border-white/[.08]">
           <BrandMark subtitle="Workforce · POs · Invoices" onDark compact={compact} />
-          <button className="ml-auto rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
+          <button className="ml-auto rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#4e5058]/30 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
             <X size={16} />
           </button>
           <button onClick={togglePin} tabIndex={expanded ? 0 : -1} aria-hidden={!expanded}
-            className={`ml-auto hidden shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-cyan-700 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-cyan-200 lg:block ${fade}`}
+            className={`ml-auto hidden shrink-0 rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-cyan-700 dark:text-slate-400 dark:hover:bg-[#4e5058]/30 dark:hover:text-cyan-200 lg:block ${fade}`}
             title={pinned ? 'Collapse sidebar (Ctrl+B)' : 'Keep sidebar open (Ctrl+B)'} aria-label={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}>
             <Pin size={17} className={pinned ? '' : 'rotate-45'} />
           </button>
@@ -163,15 +163,15 @@ function Shell() {
                     className={({ isActive }) =>
                       `group relative flex h-11 w-full items-center gap-3 overflow-hidden rounded-xl px-[15px] text-left text-sm font-medium transition-colors duration-200 ${
                         isActive
-                          ? 'border border-cyan-200 bg-cyan-50 font-semibold text-cyan-900 dark:border-cyan-300/20 dark:bg-cyan-400/[.14] dark:text-white dark:shadow-[inset_0_0_18px_rgba(14,165,233,.08)]'
-                          : 'border border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-white/[.06] dark:hover:text-white'
+                          ? 'border border-cyan-200 bg-cyan-50 font-semibold text-cyan-900 dark:border-transparent dark:bg-[#404249] dark:text-white dark:shadow-none'
+                          : 'border border-transparent text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-200 dark:hover:bg-[#35373c] dark:hover:text-white'
                       }`
                     }
                   >
                     {({ isActive }) => (
                       <>
-                        {isActive && <span className="absolute bottom-2 left-0 top-2 w-[2px] rounded-full bg-cyan-500 shadow-[0_0_10px_#00b4d8] dark:bg-cyan-300" />}
-                        <Icon size={19} className={`shrink-0 ${isActive ? 'text-cyan-700 dark:text-cyan-200' : 'text-slate-500 group-hover:text-cyan-700 dark:text-slate-300 dark:group-hover:text-cyan-200'}`} />
+                        {isActive && <span className="absolute bottom-2 left-0 top-2 w-[2px] rounded-full bg-cyan-500 shadow-[0_0_10px_#00b4d8] dark:bg-white dark:shadow-none" />}
+                        <Icon size={19} className={`shrink-0 ${isActive ? 'text-cyan-700 dark:text-white' : 'text-slate-500 group-hover:text-cyan-700 dark:text-slate-400 dark:group-hover:text-slate-100'}`} />
                         <span className={`min-w-0 overflow-hidden whitespace-nowrap ${compact ? '' : 'text-ellipsis'} ${fade}`}>{label}</span>
                       </>
                     )}
@@ -183,7 +183,7 @@ function Shell() {
         </nav>
 
         <div className="border-t border-slate-200 p-3 dark:border-white/[.08]">
-          <button onClick={togglePin} className="mb-2 hidden h-9 w-full items-center gap-3 overflow-hidden rounded-lg px-[19px] text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[.05] dark:hover:text-white lg:flex"
+          <button onClick={togglePin} className="mb-2 hidden h-9 w-full items-center gap-3 overflow-hidden rounded-lg px-[19px] text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-[#4e5058]/30 dark:hover:text-white lg:flex"
             title={pinned ? 'Collapse sidebar (Ctrl+B)' : 'Keep sidebar open (Ctrl+B)'}>
             {pinned ? <ChevronsLeft size={14} className="shrink-0" /> : <Pin size={14} className="shrink-0" />}
             <span className={`whitespace-nowrap ${fade}`}>{pinned ? 'Collapse' : 'Keep open'}</span>
@@ -194,17 +194,17 @@ function Shell() {
 
       {/* Utility strip, and under it "Acting for …" while someone uses a delegation (both stay on screen) */}
       <div className="sticky top-0 z-30 print:hidden">
-      <header className="flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-[#080f1d]/85 print:hidden sm:px-6">
+      <header className="flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-surface-side/95 print:hidden sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
+          <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#4e5058]/30 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
           <SystemDateBar />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K"
-            className="hidden h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-600 transition hover:border-cyan-300/30 hover:text-slate-800 dark:border-white/[.09] dark:bg-white/[.035] dark:hover:text-slate-200 xl:flex">
+            className="hidden h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-600 transition hover:border-cyan-300/30 hover:text-slate-800 dark:border-white/[.09] dark:bg-white/[.035] dark:hover:text-slate-200 2xl:flex">
             <Search size={16} /> Search anything <kbd className="ml-3 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 dark:border-white/10 dark:bg-black/20 dark:text-slate-400">{IS_MAC ? '⌘ K' : 'Ctrl K'}</kbd>
           </button>
-          <button className={`${iconBtn} xl:hidden`} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search"><Search size={18} /></button>
+          <button className={`${iconBtn} 2xl:hidden`} onClick={() => setPaletteOpen(true)} aria-label="Search" title="Search"><Search size={18} /></button>
           <NotificationBell />
           <LwdReminders />
           <HireDateReminders />
@@ -266,7 +266,7 @@ function UserMenu() {
   const initials = user.fullName.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   return (
     <div className="relative" ref={ref}>
-      <button className="ml-1 flex items-center gap-2 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-white/[.05]" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+      <button className="ml-1 flex items-center gap-2 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-[#4e5058]/30" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
         {user.avatarId
           ? <img src={`/api/me/images/${user.avatarId}`} alt="" className="h-10 w-10 rounded-full border border-cyan-300/15 object-cover" />
           : <span className="grid h-10 w-10 place-items-center rounded-full border border-cyan-300/15 bg-gradient-to-br from-[#183c60] to-[#10233c] text-sm font-bold text-cyan-50">{initials}</span>}

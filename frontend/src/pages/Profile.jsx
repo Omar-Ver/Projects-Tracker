@@ -179,13 +179,13 @@ export default function Profile() {
               {/* only the picture overlaps the cover; the name always starts below it */}
               <div className="flex items-start gap-x-4 sm:gap-x-5">
                 <div className="festive-depth-2 relative -mt-12 shrink-0 sm:-mt-16">
-                  <div className={`h-24 w-24 overflow-hidden rounded-full ring-4 sm:h-32 sm:w-32 ${festive ? design.ring : 'ring-white dark:ring-[#0f1b30]'} bg-gradient-to-br from-[#183c60] to-[#10233c]`}>
+                  <div className={`h-24 w-24 overflow-hidden rounded-full ring-4 sm:h-32 sm:w-32 ${festive ? design.ring : 'ring-white dark:ring-surface-card'} bg-gradient-to-br from-[#183c60] to-[#10233c]`}>
                     {p.avatar
                       ? <img src={p.avatar.url} alt="Your profile picture" className="h-full w-full object-cover" />
                       : <span className="grid h-full w-full place-items-center text-2xl font-bold text-cyan-50 sm:text-3xl">{initials}</span>}
                   </div>
                   {festive && <AvatarDecor />}
-                  <button className="absolute bottom-0.5 right-0.5 rounded-full bg-indigo-600 p-2 text-white shadow-lg ring-2 ring-white hover:bg-indigo-700 dark:ring-[#0f1b30]"
+                  <button className="absolute bottom-0.5 right-0.5 rounded-full bg-indigo-600 p-2 text-white shadow-lg ring-2 ring-white hover:bg-indigo-700 dark:ring-surface-card"
                     onClick={() => pick('AVATAR')} aria-label={p.avatar ? 'Change your profile picture' : 'Add a profile picture'} title="Profile picture (square)">
                     <Camera className="h-4 w-4" />
                   </button>
@@ -247,7 +247,7 @@ export default function Profile() {
               ))}
             </div>
           ) : (
-            <button className={`mt-4 flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-sm ${festive ? 'border-white/20 text-slate-300 hover:bg-white/5' : 'border-slate-300 text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-white/5'}`} onClick={() => pick('PHOTO')}>
+            <button className={`mt-4 flex w-full flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-sm ${festive ? 'border-white/20 text-slate-300 hover:bg-white/5' : 'border-slate-300 text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:hover:bg-[#4e5058]/30'}`} onClick={() => pick('PHOTO')}>
               <ImagePlus className="h-7 w-7" />Add your first photo
             </button>
           )}

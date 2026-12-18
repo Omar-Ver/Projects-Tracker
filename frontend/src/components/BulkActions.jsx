@@ -18,7 +18,7 @@ export function BulkBar({ selected, onClear, onDone }) {
   const gone = (e) => e.status === 'RESIGNED' || e.status === 'CONTRACT_ENDED' || e.status === 'DROPPED'
   const stillHere = selected.filter((e) => !gone(e))
   const leftTip = stillHere.length ? (selected.length > stillHere.length ? (selected.length - stillHere.length === 1 ? '1 person who already left is skipped' : `${selected.length - stillHere.length} people who already left are skipped`) : undefined) : 'Everyone selected has already left: they keep their last working day'
-  const btn = 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white/80 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-white/10'
+  const btn = 'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-white/80 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-[#4e5058]/30'
   if (!selected.length && !result) return null
   return (
     <>

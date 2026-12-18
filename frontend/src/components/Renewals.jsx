@@ -19,9 +19,9 @@ const monoDate = (iso) => { if (!iso) return '—'; const [y, m, d] = iso.split(
 const cx = (...c) => c.filter(Boolean).join(' ')
 
 // design tokens (dark values from the command-center design; light values keep light mode usable)
-const groupBox = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:backdrop-blur'
-const pillSelect = 'rounded-lg bg-slate-100 px-3 py-2 text-[13px] text-slate-700 outline-none focus:ring-1 focus:ring-cyan-400 dark:bg-[#17253a] dark:text-slate-200'
-const field = 'h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white text-[13px] text-slate-800 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50 focus:ring-2 focus:ring-cyan-400/10 dark:border-white/[.1] dark:bg-[#17253a]/90 dark:text-slate-200'
+const groupBox = 'flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1.5 dark:border-white/[.09] dark:bg-surface-card dark:backdrop-blur'
+const pillSelect = 'rounded-lg bg-slate-100 px-3 py-2 text-[13px] text-slate-700 outline-none focus:ring-1 focus:ring-cyan-400 dark:bg-surface-raised dark:text-slate-200'
+const field = 'h-10 w-full min-w-0 rounded-xl border border-slate-200 bg-white text-[13px] text-slate-800 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/50 focus:ring-2 focus:ring-cyan-400/10 dark:border-white/[.1] dark:bg-surface-raised/90 dark:text-slate-200'
 const toolBtn = 'inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 transition disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[.12] dark:bg-white/[.025] dark:text-slate-300'
 
 /** "Upcoming renewals" tab: who is due, select people, renew / not renewed in bulk, SPOC renewal list PDF. */
@@ -126,7 +126,7 @@ export default function Renewals() {
             {[['CONTRACT', 'Contracts ending'], ['PO', 'POs ending']].map(([k, label]) => (
               <button key={k} role="tab" aria-selected={view === k && !late} onClick={() => switchView(k)}
                 className={cx('rounded-lg border px-3 py-2 text-[13px] font-semibold transition',
-                  view === k && !late ? 'border-cyan-300/15 bg-cyan-400/10 text-cyan-700 dark:text-cyan-200' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[.04] dark:hover:text-slate-100')}>
+                  view === k && !late ? 'border-cyan-300/15 bg-cyan-400/10 text-cyan-700 dark:text-cyan-200' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-[#4e5058]/30 dark:hover:text-slate-100')}>
                 {label}
               </button>
             ))}
@@ -139,14 +139,14 @@ export default function Renewals() {
           )}
         </div>
         <div className={groupBox} aria-label="Month">
-          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft size={16} /></button>
+          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#4e5058]/30 dark:hover:text-white" onClick={() => step(-1)} aria-label="Previous month"><ChevronLeft size={16} /></button>
           <select className={pillSelect} value={mon} onChange={(e) => pick(year, Number(e.target.value))} aria-label="Month">
             {MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
           </select>
           <select className={pillSelect} value={year} onChange={(e) => pick(Number(e.target.value), mon)} aria-label="Year">
             {(years.includes(year) ? years : [...years, year].sort()).map((y) => <option key={y} value={y}>{y}</option>)}
           </select>
-          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/[.05] dark:hover:text-white" onClick={() => step(1)} aria-label="Next month"><ChevronRight size={16} /></button>
+          <button className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#4e5058]/30 dark:hover:text-white" onClick={() => step(1)} aria-label="Next month"><ChevronRight size={16} /></button>
           <button onClick={() => { setMonth(null); setLate(false); clear() }} disabled={shownMonth === thisMonth && !late}
             className="whitespace-nowrap rounded-lg border border-cyan-300/15 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-700 transition hover:bg-cyan-400/15 disabled:opacity-50 dark:text-cyan-200">This month</button>
         </div>
@@ -171,7 +171,7 @@ export default function Renewals() {
           onClick={() => navigate('/employees?tab=employees')} />
       </section>
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[.09] dark:bg-[#0d182a]/85 dark:shadow-[0_18px_55px_rgba(0,0,0,.18)] dark:backdrop-blur-md">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/[.09] dark:bg-surface-card dark:shadow-[0_18px_55px_rgba(0,0,0,.18)] dark:backdrop-blur-md">
         {/* filters */}
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-white/[.08] xl:flex-row xl:items-center">
           <div className="relative min-w-0 flex-1">
@@ -313,7 +313,7 @@ function KpiCard({ icon: Icon, label, value, detail, tone = 'cyan', onClick }) {
   const t = TONES[tone]
   return (
     <button onClick={onClick}
-      className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:shadow-[0_10px_35px_rgba(0,0,0,.12)] dark:hover:border-cyan-300/30 dark:hover:bg-[#12223a]">
+      className="group relative min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/50 dark:border-white/[.09] dark:bg-surface-card dark:shadow-[0_10px_35px_rgba(0,0,0,.12)] dark:hover:border-cyan-300/30 dark:hover:bg-[#12223a]">
       <div className={`absolute inset-x-0 top-0 h-px bg-gradient-to-r opacity-80 ${t.line}`} />
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">

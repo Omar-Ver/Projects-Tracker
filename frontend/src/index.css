@@ -5,12 +5,30 @@
 @layer base {
   /* Default brand palette (Advansys ESC); replaced at runtime from Settings → Company. */
   :root {
+    --slate-50: 248 250 252; --slate-100: 241 245 249; --slate-200: 226 232 240; --slate-300: 203 213 225;
     --slate-400: 110 124 145;   /* light mode: a step darker than stock so hints and icons read clearly */
     --slate-500: 82 96 118;
+    --slate-600: 71 85 105; --slate-700: 51 65 85; --slate-800: 17 30 50; --slate-900: 15 23 42; --slate-950: 6 11 20; --slate-900: 15 23 42; --slate-950: 6 11 20;
+    --cyan-100: 207 250 254; --cyan-200: 165 243 252; --cyan-300: 103 232 249; --cyan-400: 34 211 238; --cyan-500: 6 182 212;
+    --emerald-300: 110 231 183; --emerald-400: 52 211 153; --emerald-500: 16 185 129;
+    --amber-300: 252 211 77; --amber-400: 251 191 36; --amber-500: 245 158 11;
+    --rose-300: 253 164 175; --rose-400: 251 113 133; --rose-500: 244 63 94; --rose-600: 225 29 72;
   }
+  /* Dark mode in Discord's colours.
+     Surfaces: page #313338 (main chat) · sidebar, top bar and cards #2B2D31 · hover and chips #383A40 · text inputs #1E1F22
+     · pop-ups and toasts #111214 · borders and dividers #3F4147.
+     Text: headings #F2F3F5 · body #DBDEE1 · secondary #B5BAC1 · muted #949BA4 / #6D6F78.
+     Accents: buttons blurple #5865F2 (hover #4752C4) · links #00A8FC · green #23A559 · yellow #F0B232 · red #F23F43. */
   .dark {
-    --slate-400: 178 191 208;   /* dark mode: a step lighter */
-    --slate-500: 148 163 184;
+    --surface-page: 49 51 56; --surface-side: 43 45 49; --surface-card: 43 45 49; --surface-raised: 56 58 64;
+    --slate-50: 255 255 255; --slate-100: 242 243 245; --slate-200: 219 222 225; --slate-300: 200 204 209;
+    --slate-400: 181 186 193; --slate-500: 148 155 164; --slate-600: 109 111 120; --slate-700: 78 80 88;
+    --slate-800: 63 65 71; --slate-900: 43 45 49; --slate-950: 30 31 34;
+    --cyan-300: 0 168 252; --cyan-400: 0 168 252; --cyan-500: 0 168 252;
+    --cyan-100: 255 255 255; --cyan-200: 255 255 255;   /* text that brightened on hover: white, as in Discord */
+    --emerald-300: 87 242 135; --emerald-400: 35 165 89; --emerald-500: 35 165 89;
+    --amber-300: 254 231 92; --amber-400: 240 178 50; --amber-500: 240 178 50;
+    --rose-300: 237 66 69; --rose-400: 242 63 67; --rose-500: 242 63 67; --rose-600: 242 63 67;
   }
   :root {
     --brand-50: 230 246 252; --brand-100: 196 235 249; --brand-200: 143 216 243; --brand-300: 56 189 248;
@@ -18,12 +36,14 @@
     --brand-800: 11 80 121; --brand-900: 11 58 94; --brand-950: 10 34 64;
   }
   body {
-    @apply bg-[#F4F7FA] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+    @apply bg-[#F4F7FA] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-200;
     font-feature-settings: 'cv11', 'ss01';
   }
   /* Dark command-center backdrop: faint cyan ambient light, an engineering dot grid and a low wave of light. */
   /* Command-center backdrop (from the design): ambient cyan light + an engineering dot grid at 40%. */
-  .dark body { background-color: #060b14; }
+  .dark body { background-color: rgb(var(--surface-page)); }
+  /* flat, like Discord: no glow or dot grid behind the pages */
+  .dark body::before { display: none; }
   .dark body::before {
     content: '';
     position: fixed;
@@ -38,9 +58,16 @@
   }
   #root { position: relative; z-index: 1; }
   :focus-visible { outline: 2px solid rgb(var(--brand-400)); outline-offset: 2px; }
-  .dark ::selection { background: rgba(0, 180, 216, 0.35); }
+  .dark ::selection { background: rgba(88, 101, 242, 0.45); }
+  /* headings bright, body text a step softer */
+  .dark h1, .dark h2, .dark h3 { color: #f2f3f5; }
+  /* links as in Discord: #00A8FC, underlined on hover; buttons that read as links too */
+  .dark a:not([class]),
+  .dark a[class*="text-indigo-"], .dark a[class*="text-cyan-"],
+  .dark button[class*="hover:underline"][class*="text-indigo-"], .dark button[class*="hover:underline"][class*="text-cyan-"] { color: #00a8fc; }
+  .dark a:not([class]):hover, .dark a[class*="text-indigo-"]:hover, .dark a[class*="text-cyan-"]:hover { color: #00a8fc; text-decoration: underline; }
   .dark { color-scheme: dark; }
-  .dark * { scrollbar-width: thin; scrollbar-color: #26364c transparent; }
+  .dark * { scrollbar-width: thin; scrollbar-color: #1e1f22 transparent; }
   input[type='date']::-webkit-calendar-picker-indicator,
   input[type='month']::-webkit-calendar-picker-indicator {
     cursor: pointer;
@@ -54,7 +81,7 @@
 @layer components {
   .card {
     @apply rounded-2xl border border-slate-200 bg-white shadow-sm
-      dark:border-white/[0.09] dark:bg-[#0f1b30]/80 dark:shadow-[0_10px_35px_rgba(0,0,0,0.12)] dark:backdrop-blur-md;
+      dark:border-slate-800 dark:bg-surface-card dark:shadow-none;
   }
   /* KPI card: translucent surface with a thin coloured top edge (set --edge). */
   .chip {
@@ -64,8 +91,8 @@
     @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400
       outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20
       disabled:cursor-not-allowed disabled:opacity-60
-      dark:rounded-xl dark:border-white/[0.1] dark:bg-[#17253a]/90 dark:text-slate-200 dark:placeholder-slate-500
-      dark:focus:border-cyan-400/50 dark:focus:ring-cyan-400/10;
+      dark:rounded-xl dark:border-transparent dark:bg-[#1e1f22] dark:text-slate-200 dark:placeholder-slate-500
+      dark:focus:border-[#5865f2]/70 dark:focus:ring-[#5865f2]/20;
   }
   .input-error {
     @apply border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-500 focus:ring-rose-500/30 dark:border-rose-500;
@@ -74,24 +101,23 @@
     @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-sm font-semibold transition
       disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
     @apply btn bg-indigo-600 text-white shadow-sm hover:bg-indigo-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500
-      dark:bg-gradient-to-r dark:from-[#00b4d8] dark:to-[#0ea5e9] dark:font-bold dark:text-[#03111c] dark:shadow-[0_5px_20px_rgba(14,165,233,0.15)]
-      dark:hover:brightness-110;
+      dark:bg-[#5865f2] dark:text-white dark:shadow-none dark:hover:bg-[#4752c4] dark:focus-visible:outline-[#5865f2];
   }
   .btn-secondary {
     @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50
-      dark:border-white/[0.12] dark:bg-white/[0.025] dark:text-slate-300
-      dark:hover:border-cyan-300/30 dark:hover:bg-cyan-400/10 dark:hover:text-cyan-100;
+      dark:border-transparent dark:bg-[#4e5058] dark:text-white
+      dark:hover:bg-[#6d6f78];
   }
   .btn-danger {
     @apply btn bg-rose-600 text-white hover:bg-rose-500;
   }
   .btn-ghost {
-    @apply btn text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.06] dark:hover:text-white;
+    @apply btn text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-surface-raised dark:hover:text-white;
   }
   .th {
     @apply whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 dark:tracking-[0.06em];
@@ -184,7 +210,7 @@
 .dark .viz-root {
   --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
   --series-other: #6f6e69;
-  --viz-surface: #0e1a2e; --viz-grid: rgba(255, 255, 255, 0.08); --viz-axis: rgba(255, 255, 255, 0.18); --viz-muted: #9a9993;
+  --viz-surface: #2b2d31; --viz-grid: rgba(255, 255, 255, 0.08); --viz-axis: rgba(255, 255, 255, 0.18); --viz-muted: #9a9993;
   --viz-ink: #f0efec; --viz-ink-2: #c3c2b7;
 }
 
@@ -303,3 +329,29 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @keyframes festive-tree-deer { 0% { opacity: 0; } 14% { opacity: .55; } 22% { opacity: .1; } 34% { opacity: .85; } 44% { opacity: .4; } 60%, 100% { opacity: 1; } }
 /* On festive profile pages the top bar sits over moving snow: no live blur behind it (it would be redone every frame). */
 html:has(.festive-scene) header.sticky, html:has(.ramadan-scene) header.sticky { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Phones: a table marked .table-stack becomes one card per row, each value under its column name
+   (the names are copied from the header by src/lib/tableStack.js). Wider screens keep the table. */
+@media (max-width: 767.98px) {
+  .table-stack { min-width: 0 !important; table-layout: auto !important; }
+  .table-stack colgroup, .table-stack thead { display: none; }
+  .table-stack, .table-stack > tbody { display: block; width: 100% !important; }
+  /* two columns: short values side by side; the title, the last cell (actions) and long text across the card */
+  .table-stack > tbody > tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0.625rem 0; }
+  .table-stack > tbody > tr > td:first-child, .table-stack > tbody > tr > td:last-child,
+  .table-stack > tbody > tr > td[colspan], .table-stack > tbody > tr > td[class*="min-w-"] { grid-column: 1 / -1; }
+  .table-stack > tbody > tr > td:not(.hidden) { display: block; width: 100% !important; padding: 0.25rem 1rem !important; text-align: left !important; border: 0; white-space: normal; }
+  .table-stack > tbody > tr > td:empty { display: none !important; }
+  .table-stack > tbody > tr > td[data-label]:not([data-label=''])::before {
+    content: attr(data-label); display: block; margin-bottom: 0.125rem;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: rgb(var(--slate-500));
+  }
+  .table-stack > tbody > tr > td > .justify-end, .table-stack > tbody > tr > td.text-right > div { justify-content: flex-start; }
+}
+/* Tablets and laptops: the same tables wrap their text instead of scrolling sideways */
+@media (min-width: 768px) and (max-width: 1535.98px) {
+  .table-stack th, .table-stack > tbody > tr > td { white-space: normal; padding-left: 0.625rem !important; padding-right: 0.625rem !important; }
+  .table-stack th.w-52 { width: auto; }
+  .table-stack > tbody > tr > td { overflow-wrap: anywhere; }
+  .table-stack > tbody > tr > td[class*="min-w-"] { min-width: 8rem !important; }
+}

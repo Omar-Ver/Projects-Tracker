@@ -101,7 +101,7 @@ export default function Projects() {
           {team && <span className="text-xs text-slate-500">{rows.length} project{rows.length === 1 ? '' : 's'} with {team === NO_TEAM ? 'people without a team' : <>the <b>{team}</b> team</>}</span>}
         </div>
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+          <table className="table-stack min-w-full divide-y divide-slate-200 dark:divide-slate-800">
             <thead><tr>
               <th className="th">Project</th><th className="th text-center">POs</th><th className="th text-center">PO value</th>
               <th className="th w-52 text-center">Utilized</th><th className="th text-center">Active staff</th><th className="th text-center">Open vacancies</th><th className="th" />
@@ -299,7 +299,7 @@ function ProjectPositions({ rows, onAssign, canAssign, onEdit }) {
       {shown.length === 0 ? <p className="text-sm text-slate-500">No positions here.</p> : (
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
           {/* fixed columns that wrap: no sideways scrolling */}
-          <table className="w-full table-fixed text-sm">
+          <table className="table-stack w-full table-fixed text-sm">
             <colgroup><col className="w-[26%]" /><col className="w-[24%]" /><col className="w-[13%]" /><col className={onEdit ? 'w-[17%]' : 'w-[20%]'} /><col className={onEdit ? 'w-[14%]' : 'w-[17%]'} />{onEdit && <col className="w-[6%]" />}</colgroup>
             <thead><tr className="text-left">
               <th className="th whitespace-normal">Title</th><th className="th whitespace-normal">Person</th><th className="th whitespace-normal">Status</th><th className="th whitespace-normal">PO</th><th className="th whitespace-normal">Dates</th>{onEdit && <th className="th" />}

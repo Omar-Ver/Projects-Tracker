@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Loader2, AlertTriangle, ChevronDown, Check, Search } from 'lucide-react'
+import { X, Loader2, AlertTriangle, ChevronDown, Check, Search, MoreHorizontal } from 'lucide-react'
 
 const STATUS_LABEL = { WAITING_TO_JOIN: 'Waiting to join', ON_HOLD: 'On hold', CONTRACT_ENDING: 'Contract ending', CONTRACT_ENDED: 'Contract ended', DROPPED: 'Dropped' }
 /** A candidate's badge status: a contract that was not renewed shows as Contract ending / ended (still counted with the resigned). */
@@ -178,15 +178,15 @@ export function ProgressBar({ value, max = 100, tone = 'bg-indigo-500' }) {
 
 export function Tabs({ tabs, active, onChange }) {
   return (
-    <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1.5 dark:border-white/[.09] dark:bg-[#0f1b30]/80 dark:backdrop-blur">
+    <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1.5 dark:border-transparent dark:bg-surface-card">
       {tabs.map((t) => (
         <button
           key={t.key}
           onClick={() => onChange(t.key)}
           className={`rounded-lg border px-3 py-2 text-[13px] font-semibold transition ${
             active === t.key
-              ? 'border-transparent bg-white text-slate-900 shadow-sm dark:border-cyan-300/15 dark:bg-cyan-400/10 dark:text-cyan-200 dark:shadow-none'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/[.04] dark:hover:text-slate-100'
+              ? 'border-transparent bg-white text-slate-900 shadow-sm dark:bg-[#404249] dark:text-white dark:shadow-none'
+              : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-[#949ba4] dark:hover:bg-[#4e5058]/30 dark:hover:text-[#dbdee1]'
           }`}
         >
           {t.label}
@@ -319,7 +319,7 @@ export function MultiSelect({ value = [], onChange, options, allLabel = 'All', l
       </button>
       {open && pos && createPortal(
         <div ref={pop} role="listbox" aria-label={label}
-          className="fixed z-[80] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-white/10 dark:bg-[#101c30]"
+          className="fixed z-[80] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-white/10 dark:bg-[#111214]"
           style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxH }}>
           {options.length > 8 && (
             <div className="relative p-1">
@@ -350,5 +350,50 @@ export function MultiSelect({ value = [], onChange, options, allLabel = 'All', l
         document.body,
       )}
     </div>
+  )
+}
+
+/**
+ * A "⋯" button opening a short list of actions (kept off the row until needed). Items: { label, icon, onClick, to, title, danger }.
+ * The list is rendered at the end of <body>, under (or above) the button, so table cells and cards can't clip it.
+ */
+export function ActionMenu({ items, label = 'More actions', className = '' }) {
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState(null)
+  const ref = useRef(null)
+  const pop = useRef(null)
+  const list = items.filter(Boolean)
+  useEffect(() => {
+    if (!open) return
+    const place = () => {
+      const r = ref.current?.getBoundingClientRect()
+      if (!r) return
+      const w = 216, below = window.innerHeight - r.bottom
+      setPos({ left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)), width: w, ...(below < 220 ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }) })
+    }
+    place()
+    const close = (e) => { if (!ref.current?.contains(e.target) && !pop.current?.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
+    window.addEventListener('scroll', place, true); window.addEventListener('resize', place)
+    return () => {
+      document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc)
+      window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place)
+    }
+  }, [open])
+  if (!list.length) return null
+  const itemCls = (danger) => `flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm ${danger ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'} hover:bg-slate-100 dark:hover:bg-[#4e5058]/30`
+  return (
+    <>
+      <button ref={ref} type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className={`btn-secondary px-2 py-1 text-xs ${className}`}><MoreHorizontal className="h-4 w-4" /></button>
+      {open && pos && createPortal(
+        <div ref={pop} role="menu" className="fixed z-[80] rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-white/10 dark:bg-[#111214]"
+          style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom }}>
+          {list.map(({ label: l, icon: Icon, onClick, to, title, danger }) => to
+            ? <a key={l} role="menuitem" href={to} title={title} className={itemCls(danger)} onClick={(e) => { e.preventDefault(); setOpen(false); onClick?.(to) }}>{Icon && <Icon className="h-4 w-4 shrink-0" />}{l}</a>
+            : <button key={l} role="menuitem" type="button" title={title} className={itemCls(danger)} onClick={() => { setOpen(false); onClick() }}>{Icon && <Icon className="h-4 w-4 shrink-0" />}{l}</button>)}
+        </div>, document.body)}
+    </>
   )
 }

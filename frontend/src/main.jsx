@@ -4,6 +4,9 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider, SettingsProvider, SystemProvider, ThemeProvider, ToastProvider } from './context'
 import './index.css'
+import { startTableStack } from './lib/tableStack'
+
+startTableStack()
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

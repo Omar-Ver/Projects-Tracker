@@ -318,7 +318,7 @@ export default function Reports() {
             <ul className="space-y-1">
               {saved.map((s) => (
                 <li key={s.id} className="flex items-center gap-1">
-                  <button className="flex-1 truncate rounded-md px-2 py-1 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-white/5" onClick={() => loadSetup(String(s.id))}>{s.name}</button>
+                  <button className="flex-1 truncate rounded-md px-2 py-1 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-[#4e5058]/30" onClick={() => loadSetup(String(s.id))}>{s.name}</button>
                   <button className="rounded-md p-1 text-slate-400 hover:text-rose-600" onClick={() => removeSetup(s.id)} aria-label={`Delete saved report ${s.name}`}><Trash2 className="h-3.5 w-3.5" /></button>
                 </li>
               ))}
@@ -353,7 +353,7 @@ export default function Reports() {
               </span>
               <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-cyan-300 xl:hidden">{showBuilder ? 'Close' : 'Change'}<ChevronDown className={`h-4 w-4 transition ${showBuilder ? 'rotate-180' : ''}`} /></span>
             </button>
-            <button className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-white/5 sm:flex"
+            <button className="hidden shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-[#4e5058]/30 sm:flex"
               onClick={() => setMaxi(true)} title="Open the settings full screen" aria-label="Expand the report settings">
               <Maximize2 className="h-4 w-4" />Expand
             </button>
@@ -363,7 +363,7 @@ export default function Reports() {
               <SettingsSection key={k} title={title} folded={folded.has(k)} onToggle={() => toggleFold(k)}>{content}</SettingsSection>
             ))}
             {/* phones and tablets: always within reach while scrolling the settings */}
-            <div className="sticky bottom-0 z-10 -mx-4 -mb-4 rounded-b-2xl border-t border-slate-100 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-[#0f1b30]/95 xl:hidden">
+            <div className="sticky bottom-0 z-10 -mx-4 -mb-4 rounded-b-2xl border-t border-slate-100 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-surface-card/95 xl:hidden">
               <button className="btn-primary w-full" onClick={seeReport}>
                 {loading ? <Spinner className="h-4 w-4" /> : <BarChart3 className="h-4 w-4" />}
                 See the report{rowsText}
@@ -411,19 +411,19 @@ function SettingsOverlay({ sections, summary, loading, onClose, onSee }) {
   const jump = (k) => bodyRef.current?.querySelector(`#rs-${k}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return (
     <div className="fixed inset-0 z-50 flex bg-slate-950/50 p-0 backdrop-blur-sm sm:p-4 lg:p-8" role="dialog" aria-modal="true" aria-label="Report settings" onClick={onClose}>
-      <div className="mx-auto flex h-full w-full max-w-7xl flex-col overflow-hidden bg-white shadow-2xl dark:bg-[#0f1b30] sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="mx-auto flex h-full w-full max-w-7xl flex-col overflow-hidden bg-white shadow-2xl dark:bg-surface-card sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-6">
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold">Report settings</h2>
             <p className="truncate text-xs text-slate-500">{summary}{loading && <Spinner className="ml-2 inline h-3 w-3" />}</p>
           </div>
           <button className="btn-primary" onClick={onSee}><BarChart3 className="h-4 w-4" />See the report</button>
-          <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5" onClick={onClose} aria-label="Back to the normal view" title="Back to the normal view (Esc)"><Minimize2 className="h-5 w-5" /></button>
+          <button className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-[#4e5058]/30" onClick={onClose} aria-label="Back to the normal view" title="Back to the normal view (Esc)"><Minimize2 className="h-5 w-5" /></button>
         </header>
         <div className="flex min-h-0 flex-1">
           <nav className="hidden w-52 shrink-0 space-y-0.5 overflow-y-auto border-r border-slate-200 p-3 dark:border-slate-800 md:block" aria-label="Settings sections">
             {sections.map(([k, title]) => (
-              <button key={k} onClick={() => jump(k)} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5">{title}</button>
+              <button key={k} onClick={() => jump(k)} className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#4e5058]/30">{title}</button>
             ))}
           </nav>
           <div ref={bodyRef} className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
@@ -755,7 +755,7 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
         )}
       </div>
 
-      <div className={full ? 'fixed inset-0 z-50 flex flex-col bg-white dark:bg-[#0f1b30]' : 'card overflow-hidden'}
+      <div className={full ? 'fixed inset-0 z-50 flex flex-col bg-white dark:bg-surface-card' : 'card overflow-hidden'}
         role={full ? 'dialog' : undefined} aria-modal={full || undefined} aria-label={full ? `${result.title}: table` : undefined}>
         {full && (
           <div className="flex items-start gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-6">
@@ -789,7 +789,7 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
                 <span className="hidden shrink-0 text-slate-400 sm:inline">· click a project or PO to fold it</span>
               </div>
             )}
-            <button className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+            <button className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#4e5058]/30"
               onClick={() => setFull((f) => !f)} title={full ? 'Back to the normal view (Esc)' : 'Show the table full screen'}>
               {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}{full ? 'Exit full screen' : 'Full screen'}
             </button>
@@ -802,7 +802,7 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
         ) : (
         <div className={full ? 'min-h-0 flex-1 overflow-auto' : 'max-h-[36rem] overflow-auto'}>
           <table className="min-w-full text-sm">
-            <thead className="sticky top-0 z-10 bg-white dark:bg-[#0f1b30]">
+            <thead className="sticky top-0 z-10 bg-white dark:bg-surface-card">
               <tr>{result.columns.map((c) => {
                 const on = sort?.by === c.key
                 return (

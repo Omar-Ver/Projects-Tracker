@@ -133,7 +133,7 @@ export default function ExcelExportModal({ source: initial = 'EMPLOYEES', select
                       <button type="button" className="font-semibold text-slate-500 hover:underline" onClick={() => setPicked(new Set())}>None</button>
                     </div>
                     {projectList.map((p) => (
-                      <label key={p} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1 hover:bg-slate-50 dark:hover:bg-white/5">
+                      <label key={p} className="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1 hover:bg-slate-50 dark:hover:bg-[#4e5058]/30">
                         <input type="checkbox" className="accent-indigo-600" checked={picked.has(p)} onChange={() => toggle(p)} />
                         <span className={p === NO_PROJECT ? 'italic text-slate-500' : ''}>{p}</span>
                       </label>

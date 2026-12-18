@@ -126,7 +126,7 @@ export default function AuditLog() {
           <Lock className="h-3.5 w-3.5" />{rows ? `${filtered.length} of ${rows.length} entries` : 'Loading…'}
         </div>
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+          <table className="table-stack min-w-full divide-y divide-slate-200 dark:divide-slate-800">
             <thead><tr><th className="th">When</th><th className="th">User</th><th className="th">Action</th><th className="th">Record</th><th className="th">Details</th></tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filtered.slice(0, 1000).map((r) => {

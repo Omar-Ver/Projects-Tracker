@@ -143,7 +143,7 @@ export default function PoFileUpdate({ po, parsed, qtyIsHeadcount, onBack, onClo
           </div>
           <div className="max-h-[22rem] overflow-auto">
             <table className="min-w-full text-sm">
-              <thead className="sticky top-0 bg-white dark:bg-[#0f1b30]"><tr>
+              <thead className="sticky top-0 bg-white dark:bg-surface-card"><tr>
                 <th className="th w-10"></th><th className="th">Line</th><th className="th">What changes</th><th className="th text-right">Budget</th>
               </tr></thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">

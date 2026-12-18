@@ -6,7 +6,7 @@ import { addDays, fmtDate } from '../format'
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const group = 'flex items-center gap-2 rounded-xl border border-slate-300 bg-white p-1.5 dark:border-white/[.14] dark:bg-white/[.05]'
-const step = 'rounded-md px-2 py-1 text-[13px] font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white'
+const step = 'rounded-md px-2 py-1 text-[13px] font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:text-slate-200 dark:hover:bg-[#4e5058]/30 dark:hover:text-white'
 
 /** Pulsing badge: cyan "Simulation" on the real date, amber "Simulated" when the date has been moved. */
 function ModeBadge({ simulated, label }) {
@@ -71,7 +71,7 @@ export default function SystemDateBar() {
 
   return (
     <>
-      <div className={`${group} hidden sm:flex`}>
+      <div className={`${group} hidden shrink-0 sm:flex`}>
         <ModeBadge simulated={date.simulated} label={date.simulated ? 'Simulated' : 'Simulation'} />
         <input aria-label="Simulation date" type="date" value={date.systemDate} disabled={busy}
           onChange={(e) => setTo(e.target.value)}
@@ -86,7 +86,7 @@ export default function SystemDateBar() {
           </button>
         )}
         <button onClick={runJob} disabled={running || busy}
-          className="ml-1 flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-sky-500 px-3 py-1.5 text-xs font-bold text-[#04111d] shadow-[0_0_18px_rgba(14,165,233,.18)] transition hover:brightness-110 disabled:opacity-60"
+          className="ml-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-gradient-to-r from-cyan-500 to-sky-500 px-3 py-1.5 text-xs font-bold text-[#04111d] shadow-[0_0_18px_rgba(14,165,233,.18)] transition hover:brightness-110 disabled:opacity-60 dark:bg-none dark:bg-[#5865f2] dark:text-white dark:shadow-none dark:hover:bg-[#4752c4] dark:hover:brightness-100"
           title="Run the daily lifecycle job now">
           <Play size={13} fill="currentColor" />{running ? 'Running…' : 'Run job'}
         </button>
@@ -96,7 +96,7 @@ export default function SystemDateBar() {
         <span className={`h-2 w-2 shrink-0 animate-pulse rounded-full ${date.simulated ? 'bg-amber-300' : 'bg-cyan-300'}`} />
         <span className="whitespace-nowrap font-mono text-xs font-semibold">{Number(date.systemDate.slice(8))} {MONTHS_SHORT[Number(date.systemDate.slice(5, 7)) - 1]}</span>
         <button onClick={runJob} disabled={running} title="Run the daily lifecycle job now" aria-label="Run job"
-          className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-cyan-500 px-2 py-1.5 text-xs font-bold text-slate-950 disabled:opacity-60">
+          className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-cyan-500 px-2 py-1.5 text-xs font-bold text-slate-950 disabled:opacity-60 dark:bg-[#5865f2] dark:text-white">
           <Play size={12} fill="currentColor" /><span className="max-[359px]:hidden">{running ? 'Running…' : 'Run job'}</span>
         </button>
       </div>

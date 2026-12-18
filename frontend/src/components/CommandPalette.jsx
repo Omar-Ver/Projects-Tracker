@@ -85,7 +85,7 @@ export default function CommandPalette({ open, onClose, groups }) {
   let lastSection = null
   return createPortal(
     <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/60 px-4 pt-[16vh] backdrop-blur-sm print:hidden" onClick={onClose} onKeyDown={onKey}>
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#101c30]" onClick={(e) => e.stopPropagation()}
+      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#111214]" onClick={(e) => e.stopPropagation()}
         role="dialog" aria-modal="true" aria-label="Search and commands">
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-4 dark:border-white/10">
           <Command size={16} className="shrink-0 text-cyan-500 dark:text-cyan-300" />
