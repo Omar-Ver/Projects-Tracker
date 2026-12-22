@@ -13,14 +13,14 @@ export const clientColor = (c) => c?.color || CLIENT_COLORS[((c?.id || 0) + 2) %
 export const clientInitials = (c) => (c?.code
   || (c?.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('')).toUpperCase().slice(0, 4)
 
-/** The client's picture when it has one (whole, on white), else its colour with its initials. */
+/** The client's picture when it has one (whole, nothing behind it, so a see-through logo stays see-through), else its colour with its initials. */
 export function ClientLogo({ client, size = 'md' }) {
   const [broken, setBroken] = useState(null)   // an address that didn't load
   const s = { sm: 'h-8 w-8 rounded-lg text-[10px]', md: 'h-11 w-11 rounded-xl text-sm', lg: 'h-14 w-14 rounded-2xl text-lg' }[size]
   const src = client?.logoUrl
   if (src && src !== broken) {
     return (
-      <span className={`grid shrink-0 place-items-center overflow-hidden bg-white ring-1 ring-inset ring-slate-200 dark:ring-white/10 ${size === 'sm' ? 'p-0.5' : 'p-1'} ${s}`} aria-hidden>
+      <span className={`grid shrink-0 place-items-center overflow-hidden ${s}`} aria-hidden>
         <img src={src} alt="" className="h-full w-full min-h-0 min-w-0 object-contain" onError={() => setBroken(src)} />
       </span>
     )

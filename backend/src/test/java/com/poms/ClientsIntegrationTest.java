@@ -99,6 +99,18 @@ class ClientsIntegrationTest {
         assertThat(javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(shown.getContentAsByteArray())).getWidth()).isEqualTo(256);
         String jpg = logo(admin, id, picture("jpg", 80, 80), 200).get("logoUrl").asText();
         assertThat(jpg).isNotEqualTo(png);   // a new address, so no browser keeps the old one
+        // a see-through picture stays see-through, whether full colour or a palette PNG: nothing is painted behind it
+        for (int type : new int[]{java.awt.image.BufferedImage.TYPE_INT_ARGB, java.awt.image.BufferedImage.TYPE_BYTE_INDEXED}) {
+            var clear = type == java.awt.image.BufferedImage.TYPE_INT_ARGB ? new java.awt.image.BufferedImage(600, 600, type)
+                    : new java.awt.image.BufferedImage(600, 600, type, new java.awt.image.IndexColorModel(8, 2, new byte[]{0, (byte) 230}, new byte[]{0, 0}, new byte[]{0, 0}, 0));
+            for (int x = 200; x < 400; x++) for (int y = 200; y < 400; y++) clear.setRGB(x, y, 0xFFE60000);
+            var bytes = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(clear, "png", bytes);
+            String at = logo(admin, id, bytes.toByteArray(), 200).get("logoUrl").asText();
+            var back = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(viewer.perform(get(at)).andReturn().getResponse().getContentAsByteArray()));
+            assertThat(back.getRGB(0, 0) >>> 24).isZero();
+            assertThat(back.getRGB(128, 128)).isEqualTo(0xFFE60000);
+        }
         // a GIF is kept byte for byte (it may be animated)
         byte[] gif = picture("gif", 64, 64);
         String url = logo(admin, id, gif, 200).get("logoUrl").asText();

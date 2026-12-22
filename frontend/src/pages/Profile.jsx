@@ -5,7 +5,7 @@
 // The designs (Christmas, Ramadan, …) live in components/festives.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Check, CirclePlus, Pencil, Camera, ChevronLeft, ChevronRight, ImagePlus, Mail, BadgeCheck, AtSign, Sparkles, Trash2, X, Plus } from 'lucide-react'
+import { Check, Pencil, Camera, ChevronLeft, ChevronRight, ImagePlus, Mail, BadgeCheck, AtSign, Sparkles, Trash2, X, Plus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSettings, useToast } from '../context'
 import { ConfirmDialog, Modal, CardSkeleton, Skeleton } from '../components/ui'
@@ -14,6 +14,7 @@ import StickerMaker from '../components/StickerMaker'
 import { Tilt } from '../components/Festive'
 import { FESTIVES, FESTIVE_LIST } from '../components/festives'
 import { DelegationPanel } from '../components/Delegation'
+import { ExtraStar } from '../components/ExtraPermissions'
 
 const TILTS = [-6, 4, -3, 6, -4]
 
@@ -209,7 +210,7 @@ export default function Profile() {
                 <div className="min-w-0 flex-1 pt-3">
                   <h2 className={`text-xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-3xl ${festive ? 'font-serif' : ''} ${p.extraPermissions?.length ? (festive ? 'text-fuchsia-300' : 'text-fuchsia-700 dark:text-fuchsia-300') : festive ? 'text-white' : ''}`}>{p.fullName}
                     {/* fuchsia name + symbol: they have permissions on top of their role */}
-                    {p.extraPermissions?.length > 0 && <span className="ml-2 inline-block align-middle" role="img" title={`On top of the role: ${extraNames}`} aria-label={`Has permissions on top of the role: ${extraNames}`}><CirclePlus className="h-5 w-5 sm:h-6 sm:w-6" /></span>}</h2>
+                    {p.extraPermissions?.length > 0 && <span className="ml-2 inline-block align-middle" role="img" title={`On top of the role: ${extraNames}`} aria-label={`Has permissions on top of the role: ${extraNames}`}><ExtraStar className="h-5 w-5 sm:h-6 sm:w-6" /></span>}</h2>
                   {/* the title is theirs; the role (what they may do) is said separately */}
                   {titleDraft !== null ? (
                     <form onSubmit={saveTitle} className="mt-1.5 flex max-w-md items-center gap-1.5">

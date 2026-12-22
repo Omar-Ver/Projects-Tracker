@@ -90,20 +90,7 @@ export function KeyDates({ emp, upd, today, quick, quickSaved }) {
   )
 }
 
-export function Info({ label, value, icon: Icon, strong, updated, add, boxed = false }) {
-  // boxed: the field in a little container of its own; the "Updated" tag drops under the label when there's no
-  // room beside it and never leaves the box
-  if (boxed) {
-    return (
-      <div className="min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/[.03]">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <p className="label mb-0">{label}</p>
-          {updated && <UpdatedTag u={updated} className="max-w-full overflow-hidden" />}
-        </div>
-        {add || <div className={`flex items-start gap-1.5 text-sm [overflow-wrap:anywhere] ${strong ? 'font-semibold' : ''}`}>{Icon && <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />}{value}</div>}
-      </div>
-    )
-  }
+export function Info({ label, value, icon: Icon, strong, updated, add }) {
   return (
     <div className="min-w-0">
       <p className="label flex flex-wrap items-center gap-x-2 gap-y-1">{label}{updated && <UpdatedTag u={updated} className="ml-auto" />}</p>
@@ -145,8 +132,8 @@ export const NUMERIC = ['monthlySalary', 'positionBudget', 'experienceYears']
  * A "+" next to an empty profile field: opens a small box right there to fill just that field, saved like the Edit
  * window (same checks, recorded in the profile's history). Enter saves, Esc cancels.
  */
-/** request: save it some other way than the profile update (e.g. the work e-mail's own endpoint); gets the value. */
-export function QuickAdd({ emp, field, label, type = 'text', placeholder, onSaved, request }) {
+/** button: what the closed button says. request: save it some other way than the profile update (e.g. the work e-mail's own endpoint); gets the value. */
+export function QuickAdd({ emp, field, label, type = 'text', placeholder, onSaved, request, button = 'Add' }) {
   const toast = useToast()
   const [open, setOpen] = useState(false)
   const [value, setValue] = useState('')
@@ -171,12 +158,12 @@ export function QuickAdd({ emp, field, label, type = 'text', placeholder, onSave
     return (
       <button type="button" onClick={() => setOpen(true)} title={`Add ${label}`} aria-label={`Add ${label}`}
         className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-600 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300">
-        <Plus className="h-3.5 w-3.5" />Add
+        <Plus className="h-3.5 w-3.5" />{button}
       </button>
     )
   }
   return (
-    <div className="mt-1">
+    <div className="mt-1 w-full">
       <div className="flex items-center gap-1.5">
         <input autoFocus type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined}
           className={`input h-8 min-w-0 flex-1 px-2 py-1 text-sm ${error ? 'input-error' : ''}`} value={value} placeholder={placeholder} disabled={saving}
@@ -194,7 +181,7 @@ export function QuickAdd({ emp, field, label, type = 'text', placeholder, onSave
  * Seniority right on the profile: a dropdown (Junior, Mid, Senior, Custom…). A level saves as soon as it is picked;
  * "Custom…" opens a box to type your own level, saved with the Save button or Enter.
  */
-export function SeniorityPicker({ emp, onSaved }) {
+export function SeniorityPicker({ emp, onSaved, pill = false }) {
   const toast = useToast()
   const current = emp.seniority || ''
   const known = SENIORITY_LEVELS.includes(current)
@@ -217,8 +204,8 @@ export function SeniorityPicker({ emp, onSaved }) {
     setCustom(false); save(v)
   }
   return (
-    <div className="mt-0.5 flex items-center gap-1.5">
-      <select className={`input h-8 px-2 py-1 text-sm ${custom ? 'w-32 shrink-0' : 'w-full max-w-[12rem]'}`} disabled={saving} aria-label="Seniority"
+    <div className={`flex max-w-full items-center gap-1.5 ${pill ? 'flex-wrap' : 'mt-0.5'}`}>
+      <select className={pill ? 'input h-8 !w-auto max-w-full !rounded-full !border-transparent !bg-indigo-50 py-0 pl-3.5 text-[13px] font-semibold !text-indigo-700 dark:!bg-cyan-400/10 dark:!text-cyan-300 [&>option]:bg-white [&>option]:text-slate-900 dark:[&>option]:bg-[#1e1f22] dark:[&>option]:text-slate-200' : `input h-8 px-2 py-1 text-sm ${custom ? 'w-32 shrink-0' : 'w-full max-w-[12rem]'}`} disabled={saving} aria-label="Seniority"
         value={custom ? '__custom__' : known ? current : ''} onChange={pick}>
         <option value="">Not set</option>
         {SENIORITY_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}

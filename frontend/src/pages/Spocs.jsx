@@ -6,7 +6,7 @@ import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
 import { Empty, Field, Modal, PageHeader, StatusBadge, useDebounced, CardSkeleton } from '../components/ui'
 import { SpocProfileModal, spocPath } from './SpocProfile'
-import { ClientFilter, ClientLogoButton, useClients } from '../components/Clients'
+import { ClientFilter, useClients } from '../components/Clients'
 import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
 import { spocPositions } from '../components/SpocPositions'
 
@@ -111,10 +111,7 @@ export default function Spocs() {
                   {g.clientIds?.length > 0 && (
                     <div className="my-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">Client:
                       {g.clientIds.map((id) => clientsInfo.byId.get(id)).filter(Boolean).map((c) => (
-                        <span key={c.id} className="inline-flex items-center gap-1.5">
-                          <Link to={`/clients/${c.id}`} className="font-medium text-slate-700 hover:text-indigo-600 hover:underline dark:text-slate-200 dark:hover:text-indigo-300">{c.name}</Link>
-                          <ClientLogoButton client={c} size="sm" />
-                        </span>
+                        <Link key={c.id} to={`/clients/${c.id}`} className="font-medium text-slate-700 hover:text-indigo-600 hover:underline dark:text-slate-200 dark:hover:text-indigo-300">{c.name}</Link>
                       ))}
                     </div>
                   )}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Search, Users, UserPlus, Briefcase, Ban, Link2, Plus, Pause, Play, Check, Trash2 } from 'lucide-react'
+import { Search, Users, UserPlus, Briefcase, Ban, Link2, Plus, Pause, Play, Trash2 } from 'lucide-react'
 import { api, errorText } from '../../api'
 import { useAuth, useSystem, useToast } from '../../context'
 import { fmtDate, money } from '../../format'
@@ -10,6 +10,7 @@ import { ExcelExportButton } from '../../components/ExcelExport'
 import { CancelVacancyModal, DeleteVacancyDialog, HoldVacancyModal, VacancyLinksModal } from '../../components/VacancyEdit'
 import { NO_TEAM, TeamFilter, TeamInput, teamMatches } from '../../components/Teams'
 import { sortRows, SortPicker, SortHeader, PositionFilter, facetRows, facetOptions, positionMatches, PersonLink } from './listTools'
+import { FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
 import { ClientFilter, clientMatches, useClients } from '../../components/Clients'
 
 export const days = (n) => `${n ?? 0} day${n === 1 ? '' : 's'}`
@@ -84,8 +85,13 @@ export function VacancyTable() {
   const teamRows = useMemo(() => facetRows(rows, tests, 'team'), [rows, tests])
   const teamChoices = useMemo(() => facetOptions(teamRows.map((v) => v.team), team, NO_TEAM), [teamRows, team])
   const positionRows = useMemo(() => facetRows(rows, tests, 'position'), [rows, tests])
-  const toggleStatus = (k) => setStatuses((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
-  const allStatuses = !statuses.length || statuses.length === VACANCY_STATUSES.length
+  const active = [
+    client && { key: 'client', label: 'Client', value: clientsInfo.byId.get(String(client))?.name || '…', clear: () => { setClient(''); setProject('') } },
+    project && { key: 'project', label: 'Project', value: project, clear: () => setProject('') },
+    team && { key: 'team', label: 'Team', value: team === NO_TEAM ? 'No team' : team, clear: () => setTeam('') },
+    positions.length > 0 && { key: 'positions', label: 'Position', value: someOf(positions), clear: () => setPositions([]) },
+  ].filter(Boolean)
+  const clearFilters = () => { setClient(''); setProject(''); setTeam(''); setPositions([]) }
 
   // the team of a position: set or changed in place
   const [teamEdit, setTeamEdit] = useState(null) // { id, value }
@@ -134,44 +140,31 @@ export function VacancyTable() {
   }
 
   return (
-    <div className="card overflow-hidden">
-      <div className="space-y-3 border-b border-slate-200 p-4 dark:border-slate-800">
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
+    <div className="card">
+      <FilterBar tabs={VACANCY_STATUSES.map(([key, label, dot]) => ({ key, label, dot, count: rows ? counts[key] : undefined }))} total={rows ? matching.length : undefined}
+        statuses={statuses} onStatuses={setStatuses} active={active} onClear={clearFilters}
+        sort={<SortPicker value={sort} onChange={setSort} sorts={VACANCY_SORTS} />}
+        action={can.po.positions && <button className="btn-primary w-full shrink-0 justify-center whitespace-nowrap md:w-auto" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
+        search={(
+          <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="input pl-9" placeholder="Search by role, PO, line, project, notes, or who it replaces…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vacancies" />
+            <input className="input pl-9" placeholder="Search role, PO, line, project, notes, or who it replaces…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vacancies" />
           </div>
-          {can.po.positions && <button className="btn-secondary shrink-0" onClick={() => setOpening(true)}><Plus className="h-4 w-4" /><span className="hidden sm:inline">Open position</span></button>}
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          <ClientFilter value={client} onChange={(v) => { setClient(v); setProject('') }} clients={clientsInfo.list} className="w-full" />
-          <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-            <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <TeamFilter value={team} onChange={setTeam} teams={teamChoices} noTeam={team === NO_TEAM || teamRows.some((v) => !v.team?.trim())} className="w-full" />
-          <PositionFilter rows={positionRows} value={positions} onChange={setPositions} />
-          <SortPicker value={sort} onChange={setSort} sorts={VACANCY_SORTS} />
-        </div>
-        {/* status: tick one or several; "All" ticks every one */}
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Status (tick one or several)">
-          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Status</span>
-          <button type="button" onClick={() => setStatuses([])} aria-pressed={allStatuses}
-            className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 transition ${allStatuses ? 'bg-indigo-600 text-white ring-indigo-600' : 'text-slate-600 ring-slate-200 hover:bg-slate-100 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}`}>
-            All <span className="tabular-nums opacity-80">{matching.length}</span>
-          </button>
-          {VACANCY_STATUSES.map(([k, l, dot]) => {
-            const on = statuses.includes(k)
-            return (
-              <button key={k} type="button" onClick={() => toggleStatus(k)} aria-pressed={on}
-                className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 transition ${on ? 'bg-indigo-50 text-indigo-800 ring-indigo-300 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-400/40' : 'text-slate-600 ring-slate-200 hover:bg-slate-100 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}`}>
-                <span className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300 dark:border-slate-600'}`}>{on && <Check className="h-3 w-3" />}</span>
-                <span className={`h-2 w-2 rounded-full ${dot}`} />{l}<span className="tabular-nums text-slate-500 dark:text-slate-400">{counts[k]}</span>
-              </button>
-            )
-          })}
-          {statuses.length > 1 && !allStatuses && <span className="text-xs text-slate-500">· {statuses.length} statuses</span>}
-        </div>
-      </div>
+        )}>
+        <FilterGroup title="Where it is">
+          {(clientsInfo.list.length > 1 || client) && <FilterField label="Client"><ClientFilter value={client} onChange={(v) => { setClient(v); setProject('') }} clients={clientsInfo.list} className="w-full" /></FilterField>}
+          <FilterField label="Project">
+            <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+              <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          </FilterField>
+          <FilterField label="Team"><TeamFilter value={team} onChange={setTeam} teams={teamChoices} noTeam={team === NO_TEAM || teamRows.some((v) => !v.team?.trim())} className="w-full" /></FilterField>
+        </FilterGroup>
+        <FilterGroup title="The position">
+          <FilterField label="Position"><PositionFilter rows={positionRows} value={positions} onChange={setPositions} /></FilterField>
+        </FilterGroup>
+      </FilterBar>
+      <div className="overflow-hidden rounded-b-2xl">
       {rows && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">
           <span>{shown.length} of {rows.length} positions</span>
@@ -268,6 +261,7 @@ export function VacancyTable() {
         {!rows && <TableSkeleton rows={8} cols={5} />}
         {rows && shown.length > 0 && <Pager paged={paged} noun="positions" className="border-t border-slate-200 px-4 py-3 dark:border-slate-800" />}
         {rows && shown.length === 0 && <Empty icon={Briefcase} title={rows.length ? "No matching vacancies" : "No vacancies"}>{rows.length ? "Change the search, project or status filter." : "Vacancies are created when a departing employee needs a replacement, or with Open position."}</Empty>}
+      </div>
       </div>
       <PositionModal open={opening} onClose={() => setOpening(false)} />
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />

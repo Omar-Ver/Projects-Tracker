@@ -2,7 +2,7 @@ import { SeniorityBadge } from '../../components/Seniority'
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { lazy } from '../../lib/lazy'
 import { useNavigate } from 'react-router-dom'
-import { Search, Users, ArrowRightLeft, Plus, Check, AlertCircle, CalendarDays, X } from 'lucide-react'
+import { Search, Users, ArrowRightLeft, Plus, AlertCircle } from 'lucide-react'
 import MultiSelect from '../../components/MultiSelect'
 import { api, errorText, qs } from '../../api'
 import { useAuth, useSystem, useToast } from '../../context'
@@ -14,7 +14,12 @@ import { HrCode } from '../../components/FieldUpdates'
 import { SpecialPriceTag } from '../../components/UnitPrice'
 import { updateBody } from '../../components/employeeUpdate'
 import { sortRows, SortPicker, SortHeader, PositionFilter, facetRows, facetOptions, positionMatches, digits } from './listTools'
+import { FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
 import { ClientFilter, clientMatches, useClients } from '../../components/Clients'
+
+const EMPLOYEE_TABS = [['WAITING_TO_JOIN', 'Waiting to join'], ['HIRED', 'Hired'], ['RESIGNING', 'Resigning'], ['RESIGNED', 'Resigned'], ['DROPPED', 'Dropped']]
+/** Which tab someone is under: dropped offers have their own, ended contracts are with the resigned. */
+const tabOf = (e) => (employeeStatus(e) === 'DROPPED' ? 'DROPPED' : e.status)
 
 // ---- "what happened in a month": who joined, was waiting to join at its end, resigned, left or dropped the offer
 export const MONTH_EVENTS = [
@@ -218,7 +223,6 @@ export function EmployeeTable() {
   const [q, setQ] = useKept('emp.q', '')
   const [field, setField] = useKept('emp.field', '')
   const [statuses, setStatuses] = useKept('emp.statuses', [])   // one status or several; none = everyone
-  const status = statuses.join(',')
   const [project, setProject] = useKept('emp.project', '')
   const clientsInfo = useClients()
   const [client, setClient] = useKept('emp.client', '')   // '' all, 'none', or a client id
@@ -227,8 +231,9 @@ export function EmployeeTable() {
   const [rows, setRows] = useState(null)
 
   useEffect(() => {
-    api.get('/api/employees' + qs({ q: dq, status, field })).then(setRows).catch(() => setRows([]))
-  }, [dq, status, field, version])
+    // every status at once: the tabs pick here, so each can show its count
+    api.get('/api/employees' + qs({ q: dq, field })).then(setRows).catch(() => setRows([]))
+  }, [dq, field, version])
 
   // a month: only people something happened to in it (and which of those things)
   const [month, setMonth] = useKept('emp.month', '')
@@ -250,22 +255,26 @@ export function EmployeeTable() {
   const sorts = useMemo(() => [...EMPLOYEE_SORTS, { key: 'missing', label: 'Missing info', get: (e) => missingCount(e, missingPicked), type: 'count' }], [missingPicked])
   // the filters narrow each other: each one lists only what the others leave
   const tests = useMemo(() => ({
+    status: (e) => !statuses.length || statuses.includes(tabOf(e)),
     client: (e) => clientMatches(client, clientsInfo.clientOfName(e.projectName)),
     project: (e) => !project || e.projectName === project,
     team: (e) => teamMatches(e.team, team),
     position: (e) => positionMatches(e.role, positions),
     missing: (e) => missingMatches(e, missingPicked),
     month: (e) => !monthEvents || (monthEvents.get(e.id) || []).some((x) => !monthKinds.length || monthKinds.includes(x.kind)),
-  }), [client, clientsInfo, project, team, positions, missingPicked, monthEvents, monthKinds])
+  }), [statuses, client, clientsInfo, project, team, positions, missingPicked, monthEvents, monthKinds])
   const monthCounts = useMemo(() => {
     if (!monthEvents) return {}
     const left = facetRows(rows, tests, 'month'), c = {}
     left.forEach((e) => (monthEvents.get(e.id) || []).forEach((x) => { c[x.kind] = (c[x.kind] || 0) + 1 }))
     return c
   }, [rows, tests, monthEvents])
+  // each tab counts what the other filters leave, so the numbers always add up to what you'd see
+  const matching = useMemo(() => facetRows(rows, tests, 'status'), [rows, tests])
+  const statusCounts = useMemo(() => matching.reduce((c, e) => { const k = tabOf(e); c[k] = (c[k] || 0) + 1; return c }, {}), [matching])
   const shown = useMemo(() => sortRows(facetRows(rows, tests), sorts, sort), [rows, tests, sort, sorts])
   // pages over what the search and filters found: a new search or filter starts again from page 1
-  const paged = usePaged(shown, 'employees', JSON.stringify([dq, status, field, client, project, team, positions, missingPicked, month, monthKinds, sort]))
+  const paged = usePaged(shown, 'employees', JSON.stringify([dq, statuses, field, client, project, team, positions, missingPicked, month, monthKinds, sort]))
   const listTop = useRef(null)
   const goPage = (p) => { paged.setPage(p); listTop.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
   const projects = useMemo(() => facetOptions(facetRows(rows, tests, 'project').map((e) => e.projectName), project), [rows, tests, project])
@@ -280,6 +289,17 @@ export function EmployeeTable() {
     return [{ value: 'ANY', label: `Anything missing (${any})` }, ...MISSING_FIELDS.filter(([k]) => n(k) > 0 || missingPicked.includes(k)).map(([k, l]) => ({ value: k, label: `${l} (${n(k)})` }))]
   }, [rows, tests, missingPicked])
   const today = date?.systemDate || ''
+  // the filters in use, shown as tags under the search
+  const active = [
+    client && { key: 'client', label: 'Client', value: clientsInfo.byId.get(String(client))?.name || '…', clear: () => { setClient(''); setProject('') } },
+    project && { key: 'project', label: 'Project', value: project, clear: () => setProject('') },
+    team && { key: 'team', label: 'Team', value: team === NO_TEAM ? 'No team' : team, clear: () => setTeam('') },
+    positions.length > 0 && { key: 'positions', label: 'Position', value: someOf(positions), clear: () => setPositions([]) },
+    missingPicked.length > 0 && { key: 'missing', label: 'Missing info', value: someOf(missingPicked.map((k) => (k === 'ANY' ? 'anything' : MISSING_LABEL[k]))), clear: () => setMissingPicked([]) },
+    month && { key: 'month', label: 'In the month', clear: () => { setMonth(''); setMonthKinds([]) },
+      value: [new Date(`${month}-01T00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), someOf(monthKinds.map((k) => EVENT[k].label))].filter(Boolean).join(' · ') },
+  ].filter(Boolean)
+  const clearFilters = () => { setClient(''); setProject(''); setTeam(''); setPositions([]); setMissingPicked([]); setMonth(''); setMonthKinds([]) }
 
   // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
   const terms = useMemo(() => dq.split(/[,;|\t\r\n]+/).map((t) => t.trim()).filter(Boolean), [dq])
@@ -315,67 +335,58 @@ export function EmployeeTable() {
   )
 
   return (
-    <div className="card overflow-hidden">
-      <div className="space-y-3 border-b border-slate-200 p-4 dark:border-slate-800">
-        {/* a month: what happened in it, from waiting to join to resignations; above the other filters, only as wide as it needs */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2 dark:bg-slate-800/40">
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            <CalendarDays className="h-4 w-4 text-indigo-500" />In the month
-            <input type="month" className="input h-9 w-40 py-1 text-sm" value={month} max={today ? today.slice(0, 7) : undefined}
-              onChange={(e) => { setMonth(e.target.value); setMonthKinds([]) }} aria-label="Month" />
-          </label>
-          {month && <>
-            {MONTH_EVENTS.map(([k, label, cls]) => {
-              const on = monthKinds.includes(k)
-              return (
-                <button key={k} type="button" onClick={() => setMonthKinds((ks) => (on ? ks.filter((x) => x !== k) : [...ks, k]))}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition ${on ? cls : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-100 dark:bg-transparent dark:text-slate-300 dark:ring-slate-700'}`}
-                  aria-pressed={on}>{label} {monthCounts[k] || 0}</button>
-              )
-            })}
-            <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => { setMonth(''); setMonthKinds([]) }}><X className="h-3.5 w-3.5" />Clear</button>
-          </>}
-        </div>
-        {!month && <span className="text-xs text-slate-500">Pick a month to see who joined, was waiting to join, resigned, left or dropped the offer in it.</span>}
-        </div>
-        <div className="flex gap-2">
-          <select className="input w-36 shrink-0" value={field} onChange={(e) => setField(e.target.value)} aria-label="Search in">
-            {SEARCH_FIELDS.map((f) => <option key={f.key} value={f.key}>{f.key ? f.label : 'All fields'}</option>)}
-          </select>
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="input pl-9" aria-label="Search employees"
-              placeholder={field ? `Search by ${fieldLabel}… (several: separate with commas or paste a list)` : 'Search by HR code, name, email, phone, role, PO or project… (several: separate with commas or paste a list)'}
-              value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Separate several values with commas, or paste a column from Excel" />
+    <div className="card">
+      <FilterBar tabs={EMPLOYEE_TABS.map(([key, label]) => ({ key, label, count: rows ? statusCounts[key] || 0 : undefined }))} total={rows ? matching.length : undefined}
+        statuses={statuses} onStatuses={setStatuses} active={active} onClear={clearFilters}
+        sort={<SortPicker value={sort} onChange={setSort} sorts={sorts} />}
+        search={(
+          <div className="flex overflow-hidden rounded-lg border border-slate-300 bg-white transition focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:rounded-xl dark:border-transparent dark:bg-[#1e1f22]">
+            <select className="input !w-32 shrink-0 !rounded-none !border-0 !bg-transparent !ring-0 text-slate-500 dark:text-slate-400" value={field} onChange={(e) => setField(e.target.value)} aria-label="Search in">
+              {SEARCH_FIELDS.map((f) => <option key={f.key} value={f.key}>{f.key ? f.label : 'All fields'}</option>)}
+            </select>
+            <div className="relative min-w-0 flex-1 border-l border-slate-200 dark:border-white/10">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input className="input !rounded-none !border-0 !bg-transparent !ring-0 pl-9" aria-label="Search employees"
+                placeholder={field ? `Search by ${fieldLabel}…` : 'Search name, HR code, email, phone, role, PO or project…'}
+                value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Several at once: separate them with commas, or paste a column from Excel" />
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
-          <ClientFilter value={client} onChange={(v) => { setClient(v); setProject('') }} clients={clientsInfo.list} className="w-full" />
-          <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-            <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <TeamFilter value={team} onChange={setTeam} teams={teamChoices} noTeam={team === NO_TEAM || teamRows.some((e) => !e.team?.trim())} className="w-full" />
-          <PositionFilter rows={positionRows} value={positions} onChange={setPositions} />
-          <MultiSelect options={missingOptions} value={missingPicked} onChange={setMissingPicked} allLabel="Missing info: any or none" noun="missing fields" icon={AlertCircle} ariaLabel="Missing info" />
-          <SortPicker value={sort} onChange={setSort} sorts={sorts} />
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {/* tick one status or several; "All" clears them */}
-          {['', 'WAITING_TO_JOIN', 'HIRED', 'RESIGNING', 'RESIGNED', 'DROPPED'].map((s) => {
-            const on = s ? statuses.includes(s) : statuses.length === 0
-            return (
-              <button key={s || 'all'} type="button" aria-pressed={on}
-                onClick={() => setStatuses((cur) => (!s ? [] : cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]))}
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${on ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>
-                {s && on && <Check className="h-3 w-3" />}
-                {s === 'WAITING_TO_JOIN' ? 'Waiting to join' : s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'}
-              </button>
-            )
-          })}
-          {statuses.length > 1 && <span className="self-center text-xs text-slate-500">{statuses.length} statuses</span>}
-        </div>
-      </div>
+        )}>
+        <FilterGroup title="Where they work">
+          {(clientsInfo.list.length > 1 || client) && <FilterField label="Client"><ClientFilter value={client} onChange={(v) => { setClient(v); setProject('') }} clients={clientsInfo.list} className="w-full" /></FilterField>}
+          <FilterField label="Project">
+            <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+              <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          </FilterField>
+          <FilterField label="Team"><TeamFilter value={team} onChange={setTeam} teams={teamChoices} noTeam={team === NO_TEAM || teamRows.some((e) => !e.team?.trim())} className="w-full" /></FilterField>
+        </FilterGroup>
+        <FilterGroup title="About them">
+          <FilterField label="Position"><PositionFilter rows={positionRows} value={positions} onChange={setPositions} /></FilterField>
+          <FilterField label="Missing info"><MultiSelect options={missingOptions} value={missingPicked} onChange={setMissingPicked} allLabel="Any or none" noun="missing fields" icon={AlertCircle} ariaLabel="Missing info" /></FilterField>
+        </FilterGroup>
+        <FilterGroup title="What happened in a month">
+          <FilterField label="Month">
+            <input type="month" className="input" value={month} max={today ? today.slice(0, 7) : undefined}
+              onChange={(e) => { setMonth(e.target.value); setMonthKinds([]) }} aria-label="Month" />
+          </FilterField>
+          {month ? (
+            <FilterField label="Only those who (pick one or several)" wide>
+              <div className="flex flex-wrap gap-1.5">
+                {MONTH_EVENTS.map(([k, label, cls]) => {
+                  const on = monthKinds.includes(k)
+                  return (
+                    <button key={k} type="button" onClick={() => setMonthKinds((ks) => (on ? ks.filter((x) => x !== k) : [...ks, k]))}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold ring-1 ring-inset transition ${on ? cls : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-100 dark:bg-transparent dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-white/5'}`}
+                      aria-pressed={on}>{label} {monthCounts[k] || 0}</button>
+                  )
+                })}
+              </div>
+            </FilterField>
+          ) : <p className="self-end pb-2 text-xs text-slate-500">Who joined, was waiting to join, resigned, left or dropped the offer in it.</p>}
+        </FilterGroup>
+      </FilterBar>
+      <div className="overflow-hidden rounded-b-2xl">
       {rows && (
         <div ref={listTop} className="flex scroll-mt-20 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">
           <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-600 dark:text-slate-300" title="Every person the search and filters found, on all pages">
@@ -486,7 +497,8 @@ export function EmployeeTable() {
       </ul>
       {!rows && <TableSkeleton rows={10} cols={6} />}
       {rows && shown.length > 0 && <Pager paged={{ ...paged, setPage: goPage }} noun="people" className="border-t border-slate-200 px-4 py-3 dark:border-slate-800" />}
-      {rows && shown.length === 0 && <Empty icon={Users} title="No employees found">Adjust the search, project or status filter.</Empty>}
+      {rows && shown.length === 0 && <Empty icon={Users} title="No employees found">Adjust the search, status or filters.</Empty>}
+      </div>
       {move && <Suspense fallback={null}><ReallocateModal open onClose={() => setMove(null)} onSaved={refresh}
         emp={move && { id: move.id, employeeId: move.employeeId, fullName: move.fullName, hireDate: move.hireDate, positionBudget: move.positionBudget }}
         current={move?.currentPoNumber ? { poNumber: move.currentPoNumber, projectName: move.projectName, lineNumber: move.currentLineNumber,

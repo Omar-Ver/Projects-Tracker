@@ -3,7 +3,7 @@ import { updateBody } from '../components/employeeUpdate'
 import { Suspense, useEffect, useState } from 'react'
 import { lazy } from '../lib/lazy'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Building2, Mail, Phone, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2, Users, Clock, IdCard, Plus, CalendarX2, UserX, Ban, Undo2 } from 'lucide-react'
+import { ArrowLeft, Building2, Mail, Phone, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2, Clock, IdCard, Plus, CalendarX2, UserX, Ban, Undo2 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
@@ -17,7 +17,8 @@ import { SpecialPriceTag, UnitPriceInfo } from '../components/UnitPrice'
 import { EarlierEmployment, RehireButton } from '../components/Rehire'
 import { NotesSection } from '../components/Notes'
 import { BlacklistBanner, BlacklistModal } from '../components/Blacklist'
-import { Info, QuickAdd, SeniorityPicker, KeyDates, HireDatePendingBanner } from './employee-profile/fields'
+import { RoleTeam } from './employee-profile/RoleTeam'
+import { Info, QuickAdd, KeyDates, HireDatePendingBanner } from './employee-profile/fields'
 import { SalaryChanges } from './employee-profile/SalaryChanges'
 import { ProfileSkeleton } from './employee-profile/ProfileSkeleton'
 
@@ -378,25 +379,7 @@ export default function EmployeeProfile() {
             </div> : <Info icon={Lock} label="Email, work e-mail & phone" value="Hidden by your role" />}
           </section>
 
-          {/* Title, seniority and team together */}
-          <section className="card space-y-4 p-5">
-            <h2 className="flex items-center gap-2 font-semibold"><IdCard className="h-4 w-4 text-indigo-500" />Role & team</h2>
-            {/* each detail in its own box, side by side where there's room */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3">
-              <div className="col-span-full"><Info boxed label="Title / role" value={emp.role} strong updated={upd.role} /></div>
-              {(emp.seniority || quickFor('hr')) ? <Info boxed label="Seniority" value={<SeniorityBadge value={emp.seniority} size="md" />} updated={upd.seniority}
-                add={quickFor('hr') && <SeniorityPicker emp={emp} onSaved={quickSaved} />} /> : <Info boxed label="Seniority" value="—" />}
-              {(emp.team || (quick && can.teams)) ? <Info boxed icon={Users} label="Team" value={emp.team} updated={upd.team}
-                add={!emp.team && <QuickAdd emp={emp} field="team" label="team" onSaved={quickSaved} />} /> : <Info boxed icon={Users} label="Team" value="—" />}
-              {(emp.experienceYears != null || quickFor('skills')) && <div className="col-span-full"><Info boxed label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears}
-                add={emp.experienceYears == null && <QuickAdd emp={emp} field="experienceYears" label="years of experience" type="number" placeholder="Years" onSaved={quickSaved} />} /></div>}
-              {emp.skills && (
-                <div className="col-span-full"><Info boxed label="Skills" updated={upd.skills}
-                  value={<div className="flex flex-wrap gap-1.5">{emp.skills.split(',').map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{s.trim()}</span>)}</div>} /></div>
-              )}
-              {!emp.skills && quickFor('skills') && <div className="col-span-full"><Info boxed label="Skills" add={<QuickAdd emp={emp} field="skills" label="skills" placeholder="Comma-separated, e.g. Java, SQL" onSaved={quickSaved} />} /></div>}
-            </div>
-          </section>
+          <RoleTeam emp={emp} upd={upd} mayLevel={quickFor('hr')} mayTeam={quick && can.teams} maySkills={quickFor('skills')} onSaved={quickSaved} />
 
           {/* Every date in order: hired, contract end / resignation, last working day */}
           <KeyDates emp={emp} upd={upd} today={today} quick={quickFor('hr')} quickSaved={quickSaved} />
