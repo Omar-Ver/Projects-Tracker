@@ -17,7 +17,9 @@ public final class SettingsDtos {
             boolean dateSimulationAllowedByServer,
             List<String> brandColors, List<String> locales,
             /* full registered name for billing documents; blank = use companyName */
-            String legalName) {
+            String legalName,
+            /* Talent Pool: both assessments needed to accept; days before a position / a candidate shows as waiting too long */
+            boolean talentMandatory, int talentPositionDays, int talentCandidateDays) {
         /** The name to print on billing documents. */
         public String billingName() { return legalName == null || legalName.isBlank() ? companyName : legalName; }
     }
@@ -33,7 +35,11 @@ public final class SettingsDtos {
             @NotBlank @Pattern(regexp = "^[A-Za-z][A-Za-z0-9_-]{0,9}$", message = "1-10 letters/digits, may end with '-', e.g. INV-") String invoicePrefix,
             @Size(max = 1000, message = "Footer is limited to 1000 characters") String invoiceFooter,
             boolean dateSimulationEnabled,
-            @Size(max = 150, message = "Legal name is limited to 150 characters") String legalName) {}
+            @Size(max = 150, message = "Legal name is limited to 150 characters") String legalName,
+            /* not sent = unchanged */
+            Boolean talentMandatory,
+            @Min(value = 1, message = "At least 1 day") @Max(value = 365, message = "At most 365 days") Integer talentPositionDays,
+            @Min(value = 1, message = "At least 1 day") @Max(value = 365, message = "At most 365 days") Integer talentCandidateDays) {}
 
     /** What the sign-in page may show before anyone has signed in. */
     public record PublicSettings(String companyName, String logoDataUrl, String brandColor) {}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Building2, FileText, CalendarDays, UserPlus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { addDays, fmtDate, money } from '../format'
+import { addDays, fmtDate, money, posId } from '../format'
 import { Field, Modal, Spinner } from './ui'
 
 /**
@@ -83,7 +83,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
   // the position budget follows the chosen position: the vacancy's or the PO line's, else the person's current one
   const ownBudget = emp?.positionBudget ?? person?.positionBudget ?? ''
   useEffect(() => {
-    if (target?.positionBudget != null) { setBudget(target.positionBudget); setBudgetFrom(target.type === 'VACANCY' ? `vacancy #${target.vacancyId}` : `${target.poNumber} line ${target.lineNumber}`) }
+    if (target?.positionBudget != null) { setBudget(target.positionBudget); setBudgetFrom(target.type === 'VACANCY' ? `vacancy ${posId(target.vacancyId)}` : `${target.poNumber} line ${target.lineNumber}`) }
     else { setBudget(ownBudget); setBudgetFrom('') }
   }, [slot, po, ownBudget]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,7 +189,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
                       <span className="font-semibold">Line {o.lineNumber}</span> · {o.description}
                       <span className="block text-xs text-slate-500">
                         {o.type === 'VACANCY'
-                          ? <>Open vacancy #{o.vacancyId}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}{o.availableFrom ? ` · from ${fmtDate(o.availableFrom)}` : ''}</>
+                          ? <>Open vacancy {posId(o.vacancyId)}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}{o.availableFrom ? ` · from ${fmtDate(o.availableFrom)}` : ''}</>
                           : <>{o.availableSlots} free slot{o.availableSlots > 1 ? 's' : ''}</>}
                       </span>
                     </span>
@@ -268,7 +268,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
                 {current && <li><b>{current.poNumber}</b> is billed up to <b>{fmtDate(addDays(effectiveDate, -1))}</b>.</li>}
                 <li><b>{target.poNumber}</b> is billed from <b>{fmtDate(effectiveDate)}</b> at {money(target.monthlyRate, target.currency)}/mo.</li>
                 {current && <li>The month of the change shows both POs, each pro-rated by its days.</li>}
-                {target.type === 'VACANCY' && <li>Fills open vacancy #{target.vacancyId}.</li>}
+                {target.type === 'VACANCY' && <li>Fills open vacancy {posId(target.vacancyId)}.</li>}
                 <li>{titleAsked && titleMode === 'position'
                   ? <>Title changes{currentTitle && <> from <b>{currentTitle}</b></>} to <b>{positionTitle}</b>.</>
                   : <>Title stays <b>{currentTitle || 'as it is'}</b>.</>}</li>

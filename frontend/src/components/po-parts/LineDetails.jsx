@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { Plus, Trash2, Pencil, Receipt } from 'lucide-react'
 import { api, errorText } from '../../api'
 import { useToast } from '../../context'
-import { fmtDate, plainAmount, fmtHc, todayIso } from '../../format'
+import { fmtDate, plainAmount, fmtHc, todayIso, posId } from '../../format'
 import { Field, IconButton, Modal, ProgressBar } from '../ui'
 import PastWorkModal from '../PastWork'
 
@@ -153,12 +153,12 @@ export function LineUsers({ li, po, canEdit, canAddPast, canRatePast, onChanged 
           ))}
           {li.vacancies.map((v) => (
             <tr key={`v${v.id}`} className="align-top">
-              <td className="px-3 py-2"><p className={`font-medium ${v.onHold ? "text-violet-700 dark:text-violet-300" : "text-sky-700 dark:text-sky-300"}`}>{v.onHold ? "On hold" : "Open"} vacancy #{v.id}</p><p className="text-slate-500">{v.role}</p></td>
+              <td className="px-3 py-2"><p className={`font-medium ${v.onHold ? "text-violet-700 dark:text-violet-300" : "text-sky-700 dark:text-sky-300"}`}>{v.onHold ? "On hold" : "Open"} vacancy {posId(v.id)}</p><p className="text-slate-500">{v.role}</p></td>
               <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
                 <p>from {fmtDate(v.availableFrom) || 'now'}</p>
                 <p className={Number(v.monthlyRate) !== Number(li.monthlyRate) ? 'font-semibold text-amber-700 dark:text-amber-400' : 'text-slate-400'}>{plainAmount(v.monthlyRate)}/mo</p>
                 {canEdit && <button className="mt-0.5 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
-                  onClick={() => setEditing({ kind: 'vacancy', id: v.id, name: `vacancy #${v.id}`, rate: v.monthlyRate })}>Change rate</button>}
+                  onClick={() => setEditing({ kind: 'vacancy', id: v.id, name: `vacancy ${posId(v.id)}`, rate: v.monthlyRate })}>Change rate</button>}
               </td>
               <td className="px-3 py-2 text-right text-slate-400" colSpan={3}>billed once filled</td>
             </tr>

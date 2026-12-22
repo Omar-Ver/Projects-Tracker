@@ -39,6 +39,8 @@ public class EmployeeReward {
     /** Merge: moves to the employee record that is kept. */
     public void setEmployee(Employee employee) { this.employee = employee; }
     public PoLineItem getLineItem() { return lineItem; }
+    /** Correction: the person was on the wrong line by mistake. */
+    public void setLineItem(PoLineItem lineItem) { this.lineItem = lineItem; }
     public int getBillingYear() { return billingYear; }
     public int getBillingMonth() { return billingMonth; }
     public YearMonth getMonth() { return YearMonth.of(billingYear, billingMonth); }

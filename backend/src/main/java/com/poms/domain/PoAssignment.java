@@ -32,6 +32,9 @@ public class PoAssignment {
     /** Entered on purpose for dates after the PO ended: billed past the PO end (otherwise billing stops at the PO end). */
     @Column(name = "bill_past_po_end", nullable = false)
     private boolean billPastPoEnd;
+    /** Confirmed: still invoiced on the PO after its end, through this day (as far as the line's money goes). */
+    @Column(name = "past_end_until")
+    private LocalDate pastEndUntil;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -55,6 +58,8 @@ public class PoAssignment {
     public void setLineItem(PoLineItem lineItem) { this.lineItem = lineItem; }
     public boolean isBillPastPoEnd() { return billPastPoEnd; }
     public void setBillPastPoEnd(boolean v) { this.billPastPoEnd = v; }
+    public LocalDate getPastEndUntil() { return pastEndUntil; }
+    public void setPastEndUntil(LocalDate d) { this.pastEndUntil = d; }
 
     /**
      * The last day this entry can be billed: its own end and the person's last working day, and the PO end unless the
@@ -64,6 +69,7 @@ public class PoAssignment {
         LocalDate end = endDate == null ? employee.getLastWorkingDay()
                 : employee.getLastWorkingDay() == null || endDate.isBefore(employee.getLastWorkingDay()) ? endDate : employee.getLastWorkingDay();
         LocalDate poEnd = lineItem.getPurchaseOrder().getEndDate();
+        if (pastEndUntil != null && poEnd != null && pastEndUntil.isAfter(poEnd)) poEnd = pastEndUntil;
         if (billPastPoEnd && endDate != null) return end;
         return end == null ? poEnd : poEnd == null || end.isBefore(poEnd) ? end : poEnd;
     }

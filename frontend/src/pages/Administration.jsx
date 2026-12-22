@@ -122,7 +122,7 @@ function UserCard({ u, self, catalog, busy, onEdit, onConfirm, onEnable }) {
           </p>
           {u.title && <p className="mt-0.5 text-[13px] font-medium">{u.title}</p>}
           <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600 dark:text-slate-300"><span>{u.roleLabel}</span><ExtraBadge count={u.extraPermissions?.length} /></p>
-          <p className="truncate font-mono text-xs text-slate-500">{u.username}</p>
+          <p className="truncate font-mono text-xs text-slate-500">{u.username}{u.loginName && ` · ${u.loginName}`}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <button className="btn-secondary h-10 w-10 px-0" onClick={onEdit} title="Edit user" aria-label={`Edit ${u.fullName}`}><Pencil className="h-4 w-4" /></button>
@@ -162,7 +162,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
     if (show === 'inactive' && u.enabled) return false
     if (show === 'extra' && !u.extraPermissions?.length) return false
     const n = q.trim().toLowerCase()
-    return !n || [u.fullName, u.title, u.username, u.roleLabel, u.hrCode, u.email].some((s) => s?.toLowerCase().includes(n))
+    return !n || [u.fullName, u.title, u.username, u.loginName, u.roleLabel, u.hrCode, u.email].some((s) => s?.toLowerCase().includes(n))
   }), [rows, q, show])
 
   const setEnabled = async (u, enabled) => {
@@ -226,7 +226,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
                   <td className="td">
                     <p className="font-semibold">{u.fullName}{self && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}</p>
                     {u.title && <p className="text-[13px] text-slate-700 dark:text-slate-200">{u.title}</p>}
-                    <p className="font-mono text-xs text-slate-500">{u.username}</p>
+                    <p className="font-mono text-xs text-slate-500">{u.username}{u.loginName && ` · ${u.loginName}`}</p>
                     {(u.hrCode || u.email) && <p className="text-[11px] text-slate-500">{[u.hrCode, u.email].filter(Boolean).join(' · ')}</p>}
                     <p className="text-[11px] text-slate-400">Last sign-in: {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'never'}</p>
                   </td>

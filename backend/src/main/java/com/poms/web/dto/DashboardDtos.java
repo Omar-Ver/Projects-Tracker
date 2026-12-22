@@ -38,10 +38,17 @@ public final class DashboardDtos {
                         LocalDate startDate, LocalDate endDate, Metrics metrics, List<LineRow> lineItems, String spocName,
                         int overLimitLines) {}
 
-    public record ProjectRow(Long projectId, String projectName, String clientName, int poCount, Metrics metrics) {}
+    /** waitingForPo: people working on it without a PO yet, not in metrics. */
+    public record ProjectRow(Long projectId, String projectName, String clientName, int poCount, Metrics metrics, long waitingForPo) {}
 
     /** openWithoutPo: open positions not on a PO yet, included in metrics.openVacancies (they belong to no PO row). */
-    public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics, long openWithoutPo) {}
+    public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics, long openWithoutPo, WaitingPeople waiting) {}
+
+    /**
+     * People working today without a running PO. active and resigning hold a position without a PO, so metrics does not count
+     * them; poEnded are still on a PO that ended, and metrics does. withoutPrice: how many of all of them have no price yet.
+     */
+    public record WaitingPeople(long active, long resigning, long poEnded, long withoutPrice) {}
 
     /** Billed amount (pro-rata, like the invoice) for one month on the filtered lines. */
     public record Revenue(int year, int month, BigDecimal amount, String currency, int lines, long employees, long proRated,
@@ -71,6 +78,33 @@ public final class DashboardDtos {
                               int pos, List<String> clients) {}
 
     /**
+     * One month of the revenue card, per currency. planned: a month still to come. salaries is null without "Net revenue & margin";
+     * revenue includes the rewards, which are passed on in full, and waiting: the work of people without a running PO at their
+     * temporary (or last PO) price, not invoiced until a PO covers it.
+     */
+    public record MoneyMonth(String month, boolean planned, java.util.Map<String, BigDecimal> revenue, java.util.Map<String, BigDecimal> rewards,
+                             java.util.Map<String, BigDecimal> salaries, int lines, long people, long proRated, int withoutSalary,
+                             java.util.Map<String, BigDecimal> waiting, long waitingPeople) {}
+    /** targets: the monthly target per currency, only for figures of the whole company (null when filtered or partly hidden). */
+    public record MoneyYear(int year, LocalDate today, List<MoneyMonth> months, java.util.Map<String, BigDecimal> targets, boolean mayTarget) {}
+
+    /** An open position: how long it has been empty and what it could have billed since. rate and missed need "Unit prices". */
+    public record Seat(Long vacancyId, String role, String projectName, String poNumber, String lineNumber, LocalDate since, long days,
+                       BigDecimal monthlyRate, String currency, BigDecimal missed) {}
+    /**
+     * How long a PO's money lasts at what it is billed per month today. lastsUntil is null when nothing is billed now.
+     * lineNumber / lineLastsUntil: its first line to run out.
+     */
+    public record RunOut(Long poId, String poNumber, String projectName, String currency, BigDecimal left, BigDecimal monthlySpend,
+                         LocalDate lastsUntil, LocalDate endDate, boolean beforeEnd, Long lineItemId, String lineNumber, LocalDate lineLastsUntil) {}
+    /** kind: PO_END, LEAVING, CONTRACT_END or JOINING. */
+    public record Upcoming(String key, String kind, LocalDate date, String title, String detail, String link) {}
+    /** tone: bad, warn or info. assignedTo / assignedBy are names; snoozedUntil is the signed-in user's own. */
+    public record Alert(String key, String kind, String tone, String title, String detail, LocalDate date, String link, Long poId, Long employeePk,
+                        Long vacancyId, String assignedTo, boolean assignedToMe, String assignedBy, boolean assignedByMe, String note, LocalDate snoozedUntil) {}
+    public record Overview(LocalDate today, List<Seat> seats, List<RunOut> runOuts, List<Upcoming> upcoming, List<Alert> alerts) {}
+
+    /**
      * Net revenue of one month: what each person is billed (the PO unit price, pro-rated like the invoice) minus their
      * current monthly salary pro-rated over the same days. One-time rewards are billed but passed on in full: shown apart, not in the net.
      */
@@ -89,8 +123,8 @@ public final class DashboardDtos {
     public record NetTotal(String currency, BigDecimal billed, BigDecimal salaries, BigDecimal net, Double marginPct,
                            BigDecimal rewards, int people) {}
 
-    /** One person in the month: days billed of the month's days, unit price, salary, both pro-rated, and the difference. */
+    /** One person in the month: days billed of the month's days, unit price, salary, both pro-rated, and the difference. noPo: null, WAITING (no PO yet) or PO_ENDED when some of it is on no running PO. */
     public record NetPerson(String employeeId, String name, String project, String poNumbers, String currency, int days, int totalDays,
                             BigDecimal unitPrice, BigDecimal billed, BigDecimal salary, BigDecimal salaryCost, BigDecimal net,
-                            Double marginPct, BigDecimal rewards) {}
+                            Double marginPct, BigDecimal rewards, String noPo) {}
 }

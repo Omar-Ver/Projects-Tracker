@@ -16,7 +16,7 @@ public final class DtoMapper {
         boolean price = com.poms.security.Access.seesUnitPrice();
         return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
                 li.getDescription(), a.getStartDate(), a.getEndDate(), price ? a.getMonthlyRate() : null, a.isActive(), a.getEndReason(), po.getCurrency(),
-                po.getId(), price ? li.getMonthlyRate() : null, a.isBillPastPoEnd(), a.effectiveProject().getClientName());
+                po.getId(), price ? li.getMonthlyRate() : null, a.isBillPastPoEnd(), a.effectiveProject().getClientName(), po.getEndDate(), a.getPastEndUntil(), po.getStatus() == PoStatus.CLOSED);
     }
 
     public static VacancyDto vacancy(VacantPosition v, java.time.LocalDate today) {
@@ -39,7 +39,7 @@ public final class DtoMapper {
                 v.getRequestedFor() == null ? null : v.getRequestedFor().getId(),
                 v.getRequestedFor() == null ? null : v.getRequestedFor().getEmployeeId(),
                 v.getRequestedFor() == null ? null : v.getRequestedFor().getFullName(),
-                from == null ? null : from.getId(), by == null ? null : by.getId());
+                from == null ? null : from.getId(), by == null ? null : by.getId(), v.level());
     }
 
     /** The day the position was opened. */
@@ -78,7 +78,16 @@ public final class DtoMapper {
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
                 current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null || !price ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
                 e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                li == null || !price ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, missing(e, con, sal, bud), e.getSeniority(), e.isBlacklisted(), con ? e.getWorkEmail() : null);
+                li == null || !price ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, missing(e, con, sal, bud), e.getSeniority(), e.isBlacklisted(), con ? e.getWorkEmail() : null, poState(current, today));
+    }
+
+    /** See EmployeeSummary.poState. */
+    private static String poState(PoAssignment a, java.time.LocalDate today) {
+        if (a == null) return null;
+        PurchaseOrder po = a.getLineItem().getPurchaseOrder();
+        if (po.getStatus() == PoStatus.CLOSED) return "CLOSED";
+        if (po.getEndDate() == null || !po.getEndDate().isBefore(today)) return null;
+        return a.getPastEndUntil() != null && !a.getPastEndUntil().isBefore(today) ? "CONTINUES" : "ENDED";
     }
 
 
@@ -104,7 +113,7 @@ public final class DtoMapper {
     /** The hiring date as shown: empty while it isn't known yet (a placeholder is stored). */
     static java.time.LocalDate hire(Employee e) { return e.isHireDatePending() ? null : e.getHireDate(); }
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today,
-                                        List<com.poms.web.dto.EmployeeDtos.ReplacementStep> chain) {
+                                        List<com.poms.web.dto.EmployeeDtos.ReplacementStep> chain, com.poms.web.dto.EmployeeDtos.WaitingForPo waiting) {
         PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
         // the current PO card and the PO history log are each given on their own
         List<AssignmentDto> history = !com.poms.security.Access.can(com.poms.domain.Permission.SEE_PO_HISTORY) ? List.of()
@@ -119,7 +128,9 @@ public final class DtoMapper {
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
                 margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain, e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, e.getSeniority(),
                 e.isBlacklisted(), e.isBlacklisted() && BlacklistService.seesReason() ? e.getBlacklistReason() : null,
-                e.isBlacklisted() ? e.getBlacklistedBy() : null, e.isBlacklisted() ? e.getBlacklistedOn() : null, e.isHireDatePending(), con ? e.getWorkEmail() : null);
+                e.isBlacklisted() ? e.getBlacklistedBy() : null, e.isBlacklisted() ? e.getBlacklistedOn() : null, e.isHireDatePending(), con ? e.getWorkEmail() : null,
+                com.poms.security.Access.can(com.poms.domain.Permission.SEE_ACTIVE_PO) ? waiting : null,
+                com.poms.security.Access.can(com.poms.domain.Permission.SEE_EMPLOYEES) ? e.getLinkedin() : null, com.poms.security.Access.can(com.poms.domain.Permission.SEE_EMPLOYEES) ? e.getPictureAt() : null);
     }
 
     /** Unit price minus a cost, for roles that may see margins. */

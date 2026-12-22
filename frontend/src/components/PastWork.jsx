@@ -4,9 +4,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, History, Search } from 'lucide-react'
 import { api, errorText } from '../api'
-import { useSystem, useToast } from '../context'
-import { fmtDate } from '../format'
-import { Field, Modal, Spinner } from './ui'
+import { useAuth, useSystem, useToast } from '../context'
+import { fmtDate, money, posId } from '../format'
+import { ConfirmDialog, Field, Modal, Spinner } from './ui'
 import { PoPeriodFields } from './po-parts/period'
 
 const dayBefore = (iso) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) }
@@ -231,5 +231,119 @@ export function EditHistoryEntryModal({ employee, entry, onClose, onSaved }) {
         </Field>
       </div>
     </Modal>
+  )
+}
+
+/**
+ * They were put on the wrong PO line by mistake: the same entry goes to the right line or open position (or gets its
+ * right start), and nothing of the mistake stays in the PO history. cur: the profile's current PO.
+ */
+export function CorrectPoModal({ employee, cur, onClose, onSaved }) {
+  const toast = useToast()
+  const { can } = useAuth()
+  const [options, setOptions] = useState(null)
+  const [pos, setPos] = useState([])
+  const [poNumber, setPoNumber] = useState(cur.poNumber)
+  const [pick, setPick] = useState('same')   // 'same', l<line id> or v<position id>
+  const [start, setStart] = useState(cur.startDate)
+  const [rate, setRate] = useState('')
+  const [reason, setReason] = useState('')
+  const [errors, setErrors] = useState({})
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api.get('/api/allocation-options').then(setOptions).catch(() => setOptions([]))
+    api.get('/api/purchase-orders').then(setPos).catch(() => {})
+  }, [])
+  const keyOf = (o) => (o.type === 'VACANCY' ? `v${o.vacancyId}` : `l${o.lineItemId}`)
+  const here = (options || []).filter((o) => o.poNumber === poNumber && !(o.type === 'LINE_ITEM' && o.lineItemId === cur.lineItemId))
+  const poNumbers = [...new Set([cur.poNumber, ...(options || []).map((o) => o.poNumber)])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  const projectOf = (n) => pos.find((p) => p.poNumber === n)?.projectName
+  const target = here.find((o) => keyOf(o) === pick)
+  const po = pos.find((p) => p.poNumber === poNumber)
+  const choose = (k) => {
+    setPick(k); setErrors({})
+    const o = here.find((x) => keyOf(x) === k)
+    setRate(o?.monthlyRate != null ? String(o.monthlyRate) : '')
+    // the time before the new PO (and the month leading to it) can't be on it
+    if (o && po) { const d = new Date(`${po.startDate}T00:00:00Z`); const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10); setStart(cur.startDate < first ? po.startDate : cur.startDate) }
+    else setStart(cur.startDate)
+  }
+  const ready = target || (pick === 'same' && start && start !== cur.startDate)
+  const save = async () => {
+    setBusy(true); setErrors({})
+    try {
+      await api.put(`/api/employees/${employee.id}/assignments/${cur.id}`, target
+        ? { lineItemId: target.lineItemId, vacancyId: target.type === 'VACANCY' ? target.vacancyId : null, startDate: start, monthlyRate: rate === '' || !can.see.unitPrice ? null : Number(rate), reason }
+        : { startDate: start })
+      toast.success('PO corrected', target ? `${employee.fullName} is on ${target.poNumber} line ${target.lineNumber} since ${fmtDate(start)}` : `Starts on ${fmtDate(start)}`)
+      onSaved()
+    } catch (err) { setErrors(err.fieldErrors || {}); toast.error('Could not correct it', errorText(err)) } finally { setBusy(false) }
+  }
+  return (
+    <Modal open onClose={onClose} title={`Correct PO · ${employee.fullName}`} width="max-w-2xl"
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!ready || !start || busy} onClick={save}>{busy ? <Spinner className="h-4 w-4" /> : <Check className="h-4 w-4" />}Save correction</button></>}>
+      <div className="space-y-4">
+        <p className="text-sm text-slate-600 dark:text-slate-400">For a PO or line chosen by mistake. {cur.poNumber} line {cur.lineNumber} is replaced as if it never happened, and the correction is kept in the change history. If they really worked on it and are moving now, use Re-allocate PO.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Right PO number" required>
+            <select className="input" value={poNumber} disabled={!options} onChange={(e) => { setPoNumber(e.target.value); setPick(e.target.value === cur.poNumber ? 'same' : ''); setStart(cur.startDate); setErrors({}) }}>
+              {poNumbers.map((n) => <option key={n} value={n}>{n}{projectOf(n) ? ` · ${projectOf(n)}` : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="Right line or open position" required error={errors.lineItemId} hint="Only lines with a free slot and open positions are listed">
+            <select className="input" value={pick} disabled={!options} onChange={(e) => choose(e.target.value)}>
+              {poNumber === cur.poNumber ? <option value="same">Line {cur.lineNumber} (as now)</option> : <option value="">{here.length ? 'Choose…' : 'Nothing free on this PO'}</option>}
+              {here.map((o) => <option key={keyOf(o)} value={keyOf(o)}>{o.type === 'VACANCY' ? `${posId(o.vacancyId)} · line ${o.lineNumber} · ${o.title || o.description}` : `Line ${o.lineNumber} · ${o.description}`}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="On it since" required error={errors.startDate} hint={po && target ? `${po.poNumber} runs ${fmtDate(po.startDate)} to ${fmtDate(po.endDate)}` : undefined}>
+            <input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
+          </Field>
+          {target && can.see.unitPrice && <Field label="Monthly rate" error={errors.monthlyRate} hint={`Was ${money(cur.monthlyRate, cur.currency)}`}>
+            <input type="number" min="0" step="0.01" className="input" value={rate} onChange={(e) => setRate(e.target.value)} />
+          </Field>}
+        </div>
+        {target && <Field label="Reason (optional)" error={errors.reason}>
+          <input className="input" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Picked the wrong line when onboarding" />
+        </Field>}
+        {target && <p className="text-xs text-slate-500">{target.type === 'VACANCY' ? `They fill ${posId(target.vacancyId)}. If they filled a position on the wrong line, it opens again.` : 'If they filled a position on the wrong line, it moves with them.'}</p>}
+      </div>
+    </Modal>
+  )
+}
+
+/** Deletes a PO entry made by mistake: a past one, or (current) the line they are on now. */
+export function RemovePoModal({ employee, entry, cur, onClose, onSaved }) {
+  const toast = useToast()
+  const { can } = useAuth()
+  const current = entry.id === cur?.id
+  // the entry ended the day before the current PO started: the current one may take its time over
+  const follows = !current && cur && can.emp.move && cur.startDate && dayBefore(cur.startDate) === entry.endDate
+  const [extend, setExtend] = useState(!!follows)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const where = `${entry.poNumber} line ${entry.lineNumber}`
+  const remove = async () => {
+    setBusy(true); setError(null)
+    try {
+      await api.del(`/api/employees/${employee.id}/past-assignments/${entry.id}${current ? '?current=true' : follows && extend ? '?extendCurrent=true' : ''}`)
+      toast.success(current ? 'Current PO deleted' : 'Removed from the PO history', `${employee.fullName} · ${where}`)
+      onSaved()
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <ConfirmDialog open onClose={onClose} onConfirm={remove} busy={busy} title={current ? 'Delete the current PO?' : 'Remove this PO entry?'} confirmLabel={current ? 'Delete PO' : 'Remove'}>
+      <p><b>{where}</b> ({fmtDate(entry.startDate)} – {entry.endDate ? fmtDate(entry.endDate) : 'now'}) is taken off {employee.fullName}, for an allocation made by mistake. The change history keeps a record of it.</p>
+      {current && <p>They stay in their position, <b>waiting for a PO</b>, and nothing is invoiced for them until you assign one. If you already know the right PO, use Correct PO instead.</p>}
+      {follows && (
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-0.5" checked={extend} onChange={(e) => setExtend(e.target.checked)} />
+          <span>{cur.poNumber} line {cur.lineNumber} was right from the start: count it from {fmtDate(entry.startDate)} instead of {fmtDate(cur.startDate)}.</span>
+        </label>
+      )}
+      {error && <p className="font-medium text-rose-600 dark:text-rose-400" role="alert">{error}</p>}
+    </ConfirmDialog>
   )
 }

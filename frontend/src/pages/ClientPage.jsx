@@ -7,6 +7,7 @@ import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
 import { ConfirmDialog, Empty, Tabs, Skeleton, CardSkeleton, StatusBadge, employeeStatus, TableSkeleton } from '../components/ui'
 import { ClientAccessModal, ClientLogoButton, ClientModal, RestrictedTag, useClients } from '../components/Clients'
+import { PoStateTag } from '../components/PoTiming'
 import { AssignPoModal, OpenPositionsList } from '../components/Positions'
 import HistoryTimeline from '../components/History'
 
@@ -82,7 +83,7 @@ export default function ClientPage() {
     ['Active POs', dash ? String((dash.purchaseOrders || []).filter((p) => p.status === 'ACTIVE').length) : null],
     ['Total PO value', dash ? (dash.purchaseOrders ? perCurrency((po) => Number(po.metrics?.totalValue || 0)) : '—') : null],
     ['Billing now / mo', dash ? (dash.purchaseOrders ? perCurrency(billingOf) : '—') : null],
-    ['Active staff', dash ? (t?.metrics ? `${t.metrics.activeEmployees}${t.metrics.resigningEmployees ? ` · ${t.metrics.resigningEmployees} resigning` : ''}` : String(myPeople.length)) : null],
+    ['Active staff', dash ? (t?.metrics ? `${t.metrics.activeEmployees + t.waiting.active}${t.metrics.resigningEmployees + t.waiting.resigning ? ` · ${t.metrics.resigningEmployees + t.waiting.resigning} resigning` : ''}${t.waiting.active + t.waiting.resigning ? ` · ${t.waiting.active + t.waiting.resigning} no PO yet` : ''}` : String(myPeople.length)) : null],
     ['Open positions', dash ? String(t?.metrics?.openVacancies ?? myOpen.length) : null],
   ]
 
@@ -203,7 +204,7 @@ function StaffList({ people }) {
                 <td className="td"><Link className="font-medium text-indigo-600 hover:underline dark:text-indigo-400" to={`/employees/${e.id}`}>{e.fullName}</Link><p className="text-xs text-slate-500">{e.employeeId}</p></td>
                 <td className="td">{e.role || '—'}</td>
                 <td className="td">{e.projectName}</td>
-                <td className="td text-sm">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : '—'}</td>
+                <td className="td text-sm">{e.currentPoNumber ? <>{e.currentPoNumber} · L{e.currentLineNumber} <PoStateTag state={e.poState} /></> : '—'}</td>
                 <td className="td"><StatusBadge status={employeeStatus(e)} /></td>
               </tr>
             ))}

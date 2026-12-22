@@ -42,7 +42,10 @@ public final class EmployeeDtos {
             /* optional special unit price for this person (default: the vacancy's or the PO line's); needs "Unit prices & billing dates" */
             @PositiveOrZero BigDecimal unitPrice,
             /* the position is filled but the hiring date isn't known yet (hireDate empty): set later, with reminders */
-            Boolean hireDatePending) {}
+            Boolean hireDatePending,
+            /* hired from the Talent Pool: the accepted candidate they were */
+            Long talentCandidateId,
+            /* null = not given (a CV or the Talent Pool may fill it); "" = none */ @Size(max = 300) String linkedin) {}
 
     /** HR-sheet details shared by onboarding and editing (all optional). */
     public record Extra(@Size(max = 100) String shortName, @Size(max = 100) String team, @Size(max = 100) String recruiter,
@@ -82,8 +85,13 @@ public final class EmployeeDtos {
                                         @NotNull(message = "Choose the end date") LocalDate endDate,
                                         @PositiveOrZero BigDecimal monthlyRate, Long projectId) {}
 
-    /** Fix a PO history entry: its PO line, period and rate (an ended entry), or the start of the current line. Empty = unchanged. */
-    public record HistoryEntryRequest(Long lineItemId, LocalDate startDate, LocalDate endDate, @PositiveOrZero BigDecimal monthlyRate) {}
+    /**
+     * Fix a PO history entry: its PO line, period and rate. The current line: its start, or (put on the wrong line by
+     * mistake) the right line or open position. Empty = unchanged.
+     */
+    public record HistoryEntryRequest(Long lineItemId, LocalDate startDate, LocalDate endDate, @PositiveOrZero BigDecimal monthlyRate,
+                                      /* current line only: the open position they belong in */ Long vacancyId,
+                                      @Size(max = 300, message = "At most 300 characters") String reason) {}
 
     /** Merge two records: everything of {@code removeId} moves into {@code keepId}, which is kept. */
     public record MergeRequest(@NotNull(message = "Choose the record to keep") Long keepId,
@@ -153,7 +161,9 @@ public final class EmployeeDtos {
                                   /* blacklisted: can't be added again or re-hired without approval */
                                   boolean blacklisted,
                                   /* company e-mail (only for those who see contact details) */
-                                  String workEmail) {}
+                                  String workEmail,
+                                  /* the current PO is over: ENDED, CLOSED, or CONTINUES (still invoiced after its end); null while it is active */
+                                  String poState) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
@@ -163,7 +173,9 @@ public final class EmployeeDtos {
                                 /* entered for dates after its PO ended: billed past the PO end while the line has budget */
                                 boolean pastPoEnd,
                                 /* the project's client (e.g. Vodafone) */
-                                String clientName) {}
+                                String clientName,
+                                /* the PO's end, and the last day still invoiced after it once that was confirmed */
+                                LocalDate poEndDate, LocalDate pastEndUntil, boolean poClosed) {}
 
     public record VacancyDto(Long id, String status, String role, BigDecimal monthlyRate, Long lineItemId,
                              String poNumber, String projectName, String lineNumber, String lineDescription,
@@ -182,7 +194,9 @@ public final class EmployeeDtos {
                              /* requested for this candidate from their profile (Reserve the position) */
                              Long requestedForId, String requestedForEmployeeId, String requestedForName,
                              /* profile ids, for links: who left the position and who filled it */
-                             Long vacatedById, Long filledById) {}
+                             Long vacatedById, Long filledById,
+                             /* the level it asks for: chosen, from the title, or that of the person who left */
+                             String seniority) {}
 
     /**
      * From a candidate's profile: the leaver's exact position (their PO line, rate and role). RESERVE opens it
@@ -219,7 +233,8 @@ public final class EmployeeDtos {
     /** The details of an open or on-hold position (its PO line and rate have their own actions). */
     public record VacancyDetailsRequest(@NotBlank(message = "Job title is required") @Size(max = 150) String role,
                                         @Size(max = 100) String team, Long projectId, LocalDate availableFrom,
-                                        @PositiveOrZero BigDecimal positionBudget, @Size(max = 500) String notes) {}
+                                        @PositiveOrZero BigDecimal positionBudget, @Size(max = 500) String notes,
+                                        /* null = leave it; "" = back to the one in the title */ @Size(max = 50) String seniority) {}
 
     /** Who the vacancy replaces and who filled it (the final state; null clears). */
     public record VacancyLinksRequest(Long vacatedByEmployeeId, Long filledByEmployeeId) {}
@@ -241,7 +256,20 @@ public final class EmployeeDtos {
                                  /* the hiring date isn't known yet (hireDate is then empty) */
                                  boolean hireDatePending,
                                  /* company e-mail (only for those who see contact details) */
-                                 String workEmail) {}
+                                 String workEmail,
+                                 /* working (or joining) without a PO: the position held until it arrives; null otherwise */
+                                 WaitingForPo waitingForPo,
+                                 /* their LinkedIn profile, and when their picture was set (null = none) */
+                                 String linkedin, java.time.Instant pictureAt) {}
+
+    /** since: works without a PO from this day. monthlyRate: the temporary unit price (null: not set, or not shown to this user). */
+    public record WaitingForPo(Long vacancyId, String projectName, LocalDate since, BigDecimal monthlyRate, String currency,
+                               /* on a PO that started later: the last day it doesn't cover, and what those days are worth */
+                               LocalDate uncoveredUntil, BigDecimal uncoveredAmount) {}
+
+    /** The temporary unit price until the PO arrives; empty clears it. */
+    public record TemporaryPriceRequest(@Positive(message = "Enter a price above zero, or clear it")
+                                        @Digits(integer = 12, fraction = 2, message = "At most 2 decimals") BigDecimal monthlyRate) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 

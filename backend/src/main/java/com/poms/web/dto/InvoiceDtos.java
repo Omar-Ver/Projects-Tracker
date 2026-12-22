@@ -22,7 +22,8 @@ public final class InvoiceDtos {
                                  /* how many things to check before invoicing it (see PoIssue) */
                                  int issues) {}
 
-    public record MonthBillingState(int year, int month, List<PoBillingState> pos, int notInvoiced, int partly) {}
+    public record MonthBillingState(int year, int month, List<PoBillingState> pos, int notInvoiced, int partly,
+                                    /* projects with people working without a PO that month */ List<Long> waitingProjectIds) {}
 
     public record InvoiceRequest(@NotNull @Min(2000) @Max(2100) Integer year,
                                  @NotNull @Min(1) @Max(12) Integer month,
@@ -103,19 +104,35 @@ public final class InvoiceDtos {
                                  /* amounts left out: people billed above their line item's price with no split for the rest */
                                  List<ActionNeeded> actions,
                                  /* things to check before issuing, per PO (a line over its budget, a PO closed, already invoiced, ...) */
-                                 List<PoIssue> issues) {
+                                 List<PoIssue> issues,
+                                 /* people working without a PO yet: for information, never part of the lines, the total or an issued invoice */
+                                 List<WaitingLine> waiting) {
         public InvoicePreview(int year, int month, LocalDate periodStart, LocalDate periodEnd, int totalDays, Long projectId,
                               String projectName, String poNumber, String currency, List<InvoiceLineDto> lines,
                               List<PoSubtotal> subtotals, BigDecimal total) {
-            this(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, List.of(), List.of());
+            this(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, List.of(), List.of(), List.of());
         }
         public InvoicePreview withActions(List<ActionNeeded> a) {
-            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, a, issues);
+            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, a, issues, waiting);
         }
         public InvoicePreview withIssues(List<PoIssue> i) {
-            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, actions, i);
+            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, actions, i, waiting);
+        }
+        public InvoicePreview withWaiting(List<WaitingLine> w) {
+            return new InvoicePreview(year, month, periodStart, periodEnd, totalDays, projectId, projectName, poNumber, currency, lines, subtotals, total, actions, issues, w);
         }
     }
+
+    /**
+     * Someone working in the month without a PO: what it is worth at their temporary unit price (monthlyRate and the amounts
+     * are null until one is set). Days before a PO started stay listed in later months too (activeDays 0) until a PO covers them. since / soFar: when they started without a PO, and the total from then to this period's end.
+     */
+    public record WaitingLine(Long vacancyId, Long employeePk, String employeeId, String employeeName, String role, Long projectId, String projectName,
+                              LocalDate periodFrom, LocalDate periodTo, int activeDays, int totalDays, BigDecimal monthlyRate, BigDecimal amount,
+                              LocalDate since, BigDecimal soFar, String currency,
+                              /* set once they are on a PO that starts later: the last day it doesn't cover */ LocalDate uncoveredUntil,
+                              /* still on a PO that ended, and nobody confirmed yet how to go on: that PO and its end (vacancyId is null) */
+                              String poNumber, LocalDate poEnded) {}
 
     /**
      * Someone whose price is above their PO line item's: the line bills only its own price, the rest (missingAmount for
@@ -133,7 +150,11 @@ public final class InvoiceDtos {
 
     public record InvoiceSummary(Long id, String invoiceNumber, int year, int month, String projectName,
                                  String poNumber, BigDecimal totalAmount, String currency, int lineCount,
-                                 Instant issuedAt) {}
+                                 Instant issuedAt,
+                                 /* the project it was issued for (null = several), and what it bills on each of its POs */
+                                 Long projectId, List<InvoicedPo> pos) {}
+
+    public record InvoicedPo(String poNumber, BigDecimal amount) {}
 
     public record IssuedInvoice(InvoiceSummary summary, InvoicePreview content) {}
 }

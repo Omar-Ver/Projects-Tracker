@@ -77,7 +77,7 @@ class DropAndPersonalDocumentsIntegrationTest {
                 "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(11).toString(),
                 "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 2))), 201);
         long line = po.get("lineItems").get(0).get("id").asLong();
-        long vacancy = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Java Dev", "lineItemId", line), 201).get("id").asLong();
+        long vacancy = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Java Dev", "seniority", "Mid", "lineItemId", line), 201).get("id").asLong();
         Map<String, Object> p = new HashMap<>(Map.of("autoGenerateId", true, "fullName", "Late Starter", "email", "late@example.test",
                 "phone", "+201240009901", "role", "Java Dev", "hireDate", t.plusDays(20).toString(), "vacancyId", vacancy));
         long pk = call(admin, post("/api/employees"), p, 201).get("id").asLong();

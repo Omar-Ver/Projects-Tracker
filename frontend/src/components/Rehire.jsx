@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { RotateCcw, History } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money } from '../format'
+import { fmtDate, money, posId } from '../format'
 import { Field, Modal } from './ui'
 import { sendForApproval } from './Blacklist'
 
@@ -58,7 +58,7 @@ function RehireModal({ emp, onClose, onDone }) {
       // blacklisted: the same details go to an approver, who carries them out
       try {
         const summary = [`Re-hire from ${fmtDate(f.hireDate)}`,
-          target ? (target.type === 'VACANCY' ? `on position #${target.vacancyId} (${target.title || target.description})` : `on ${target.poNumber} line ${target.lineNumber}`) : 'no PO yet',
+          target ? (target.type === 'VACANCY' ? `on position ${posId(target.vacancyId)} (${target.title || target.description})` : `on ${target.poNumber} line ${target.lineNumber}`) : 'no PO yet',
           newInfo && f.role ? `as ${f.role}` : null].filter(Boolean).join(' · ')
         await sendForApproval(emp.id, 'REHIRE', body, summary)
         toast.success('Sent for approval', `You'll be told in the bell when ${emp.fullName}'s re-hire is approved or declined.`)
@@ -126,7 +126,7 @@ function RehireModal({ emp, onClose, onDone }) {
             <optgroup label="Open vacancies">
               {options.filter((o) => o.type === 'VACANCY').map((o) => (
                 <option key={`v${o.vacancyId}`} value={`v${o.vacancyId}`}>
-                  {o.poNumber} · L{o.lineNumber} · vacancy #{o.vacancyId}{o.title ? ` ${o.title}` : ''}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''} · {o.projectName}
+                  {o.poNumber} · L{o.lineNumber} · vacancy {posId(o.vacancyId)}{o.title ? ` ${o.title}` : ''}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''} · {o.projectName}
                 </option>))}
             </optgroup>
             <optgroup label="PO lines with a free slot">

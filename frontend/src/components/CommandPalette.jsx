@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { Command, X, ChevronRight, UserPlus, CalendarClock, Briefcase, Moon, Sun, User, FileStack, Play } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useTheme, useToast } from '../context'
+import { matchesPosId, posId } from '../format'
 import { useDebounced } from './ui'
 
 /**
@@ -20,6 +21,7 @@ export default function CommandPalette({ open, onClose, groups }) {
   const [active, setActive] = useState(0)
   const [people, setPeople] = useState([])
   const [pos, setPos] = useState(null)
+  const [positions, setPositions] = useState([])
   const input = useRef(null)
   const list = useRef(null)
   const dq = useDebounced(q, 200)
@@ -28,6 +30,7 @@ export default function CommandPalette({ open, onClose, groups }) {
     if (!open) return
     setQ(''); setActive(0); setPeople([])
     api.get('/api/purchase-orders').then(setPos).catch(() => setPos([]))
+    api.get('/api/vacancies').then(setPositions).catch(() => setPositions([]))
   }, [open])
 
   useEffect(() => {
@@ -64,9 +67,14 @@ export default function CommandPalette({ open, onClose, groups }) {
       key: 'po' + p.id, section: 'Purchase orders', icon: FileStack, label: p.poNumber, mono: true,
       hint: [p.projectName, p.status].filter(Boolean).join(' · '), run: () => navigate('/purchase-orders' + qs({ po: p.poNumber })),
     })) : []
+    // a position by its ID (POS-0063, #63)
+    const slots = /^(#|pos[\s-]*)\d/.test(needle) ? positions.filter((v) => matchesPosId(v.id, needle)).slice(0, 5).map((v) => ({
+      key: 'v' + v.id, section: 'Positions', icon: Briefcase, label: posId(v.id), mono: true,
+      hint: [v.role, v.projectName, v.status.toLowerCase().replace('_', ' ')].filter(Boolean).join(' · '), run: () => navigate('/positions' + qs({ position: posId(v.id) })),
+    })) : []
     // a number is most likely a PO number: list POs first
-    return /^\d{4,}$/.test(needle) ? [...orders, ...emps, ...pages, ...actions] : [...emps, ...orders, ...pages, ...actions]
-  }, [q, groups, people, pos, can, dark, navigate, toggle, date, refresh, toast])
+    return /^\d{4,}$/.test(needle) ? [...orders, ...emps, ...pages, ...actions] : [...slots, ...emps, ...orders, ...pages, ...actions]
+  }, [q, groups, people, pos, positions, can, dark, navigate, toggle, date, refresh, toast])
 
   useEffect(() => { setActive(0) }, [q])
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, BookmarkPlus, ChevronDown, Trash2, Users, Lock } from 'lucide-react'
+import { Bookmark, BookmarkPlus, Trash2, Users, Lock } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { Field, Modal } from './ui'
@@ -25,8 +25,9 @@ export default function SavedFilters({ scope, current, active, onApply }) {
   useEffect(() => {
     if (!open) return
     const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
   }, [open])
   // show the applied filter's name until the filters are changed by hand
   useEffect(() => {
@@ -63,16 +64,15 @@ export default function SavedFilters({ scope, current, active, onApply }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="min-w-0 flex-1 sm:flex-none">
       <div ref={ref} className="relative">
-        <button type="button" className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <Bookmark className="h-3.5 w-3.5" />{applied ? applied.name : 'Saved filters'}{list.length > 0 && !applied && <span className="text-slate-400">({list.length})</span>}
-          <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+        <button type="button" className={`btn-secondary w-full ${applied ? '!border-indigo-400 !bg-indigo-50 !text-indigo-700 dark:!border-cyan-400/50 dark:!bg-cyan-400/10 dark:!text-cyan-300' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Saved views">
+          <Bookmark className="h-4 w-4 shrink-0" /><span className="max-w-[9rem] truncate">{applied ? applied.name : 'Saved'}</span>
         </button>
         {open && (
-          <div className="card absolute left-0 z-[25] mt-1 w-72 overflow-hidden p-1 shadow-lg">
+          <div className="card absolute right-0 z-[25] mt-1 w-72 overflow-hidden p-1 shadow-lg">
             {list.length === 0
-              ? <p className="px-3 py-3 text-xs text-slate-500">No saved filters yet. Set some filters, then click “Save filter”.</p>
+              ? <p className="px-3 py-3 text-xs text-slate-500">Nothing saved yet. Set some filters, then save them here to come back to them.</p>
               : list.map((f) => (
                 <div key={f.id} role="button" tabIndex={0} onClick={() => apply(f)} onKeyDown={(e) => e.key === 'Enter' && apply(f)}
                   className="group flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -89,13 +89,14 @@ export default function SavedFilters({ scope, current, active, onApply }) {
                   </button>}
                 </div>
               ))}
+            <button type="button" disabled={!active} onClick={() => { setName(applied?.name || ''); setShared(false); setOpen(false); setSaving(true) }}
+              className="mt-1 flex w-full items-center gap-2 border-t border-slate-200 px-2 pb-1.5 pt-2 text-left text-sm font-semibold text-indigo-600 disabled:opacity-50 dark:border-slate-700 dark:text-cyan-300"
+              title={active ? 'Save the current filters to reuse them later' : 'Set some filters first'}>
+              <BookmarkPlus className="h-4 w-4" />Save these filters…
+            </button>
           </div>
         )}
       </div>
-      <button type="button" className="btn-ghost px-2.5 py-1.5 text-xs" disabled={!active} onClick={() => { setName(applied?.name || ''); setShared(false); setSaving(true) }}
-        title={active ? 'Save the current filters to reuse them later' : 'Set some filters first'}>
-        <BookmarkPlus className="h-3.5 w-3.5" />Save filter
-      </button>
 
       <Modal open={saving} onClose={() => setSaving(false)} title="Save filter"
         footer={<><button className="btn-secondary" onClick={() => setSaving(false)}>Cancel</button><button className="btn-primary" disabled={!name.trim()} onClick={save}>Save</button></>}>

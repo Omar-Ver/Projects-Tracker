@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { SeniorityBadge } from '../../components/Seniority'
 import { Search, Users, UserPlus, Briefcase, Ban, Link2, Plus, Pause, Play, Trash2 } from 'lucide-react'
 import { api, errorText } from '../../api'
 import { useAuth, useSystem, useToast } from '../../context'
-import { fmtDate, money } from '../../format'
+import { fmtDate, money, matchesPosId, posId } from '../../format'
 import { ActionMenu, Empty, Pager, StatusBadge, useDebounced, useKept, usePaged, TableSkeleton } from '../../components/ui'
 import { AssignPoModal, PoMissingBadge, PositionModal } from '../../components/Positions'
 import { ExcelExportButton } from '../../components/ExcelExport'
@@ -23,7 +24,19 @@ export const VACANCY_STATUS_ORDER = { VACANT: 0, REPLACEMENT: 1, ON_HOLD: 2, CAN
 
 export const positionKind = (v) => (v.status === 'OPEN' ? (v.vacatedById || v.vacatedByEmployeeId ? 'REPLACEMENT' : 'VACANT') : v.status)
 
+// The search box can look in one detail only
+const SEARCH_FIELDS = [
+  { key: '', label: 'All fields' },
+  { key: 'id', label: 'Position ID' },
+  { key: 'role', label: 'Role', get: (v) => [v.role] },
+  { key: 'po', label: 'PO number', get: (v) => [v.poNumber] },
+  { key: 'project', label: 'Project', get: (v) => [v.projectName] },
+  { key: 'team', label: 'Team', get: (v) => [v.team] },
+  { key: 'person', label: 'Person', get: (v) => [v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName] },
+]
+
 export const VACANCY_SORTS = [
+  { key: 'id', label: 'Position ID', get: (v) => v.id, type: 'number' },
   { key: 'role', label: 'Position', get: (v) => v.role?.trim(), type: 'text' },
   { key: 'project', label: 'Project', get: (v) => v.projectName, type: 'text' },
   { key: 'team', label: 'Team', get: (v) => v.team?.trim(), type: 'text' },
@@ -41,12 +54,24 @@ export function VacancyTable() {
   const [positions, setPositions] = useKept('vac.positions', [])
   const [sort, setSort] = useKept('vac.sort', '')
   const [q, setQ] = useKept('vac.q', '')
+  const [field, setField] = useKept('vac.field', '')
+  // opened from the quick search (Ctrl+K) on one position
+  const [params, setParams] = useSearchParams()
+  const wanted = params.get('position')
+  useEffect(() => {
+    if (!wanted) return
+    setField('id'); setQ(wanted); setStatuses([]); setPositions([]); setClient(''); setProject(''); setTeam('')
+    setParams({}, { replace: true })
+  }, [wanted]) // eslint-disable-line react-hooks/exhaustive-deps
   const [project, setProject] = useKept('vac.project', '')
   const clientsInfo = useClients()
   const [client, setClient] = useKept('vac.client', '')   // '' all, 'none', or a client id
   const [team, setTeam] = useKept('vac.team', '')
   const dq = useDebounced(q, 200)
-  const [rows, setRows] = useState(null)
+  const [all, setAll] = useState(null)
+  // an ID finds its position whatever became of it, so filled ones are looked at too
+  const byId = field === 'id' && !!dq.trim()
+  const rows = useMemo(() => all && (byId ? all : all.filter((v) => v.status !== 'FILLED')), [all, byId])
   const [assigning, setAssigning] = useState(null)
   const [opening, setOpening] = useState(false)
   // rows ticked for an Excel export (only for users given "Excel exports")
@@ -55,32 +80,32 @@ export function VacancyTable() {
 
   useEffect(() => {
     // every status at once: the status chips filter here, so ticking more never waits for the server
-    // filled ones stay only while they still wait for their PO (Assign PO is done here)
-    api.get('/api/vacancies').then((r) => setRows(r.filter((v) => v.status !== 'FILLED'))).catch(() => setRows([]))
+    api.get('/api/vacancies').then(setAll).catch(() => setAll([]))
   }, [version])
 
   // the filters narrow each other: each one (status chips included) lists only what all the others leave, so ticking
   // "Vacant" offers only projects, teams and positions that have a vacant one, and combining them narrows further.
-  // Same search as for employees: role, recruiting notes, PO, line, project, who it replaces or who filled it, #id
+  // Same search as for employees: role, recruiting notes, PO, line, project, who it replaces or who filled it, position ID
   const tests = useMemo(() => {
     const needle = dq.trim().toLowerCase()
+    const one = SEARCH_FIELDS.find((f) => f.key === field)?.get
     return {
-      search: (v) => !needle || [
+      search: (v) => !needle || (field === 'id' ? matchesPosId(v.id, needle) : (one ? one(v) : [
         v.role, v.team, v.notes, v.poNumber, `l${v.lineNumber}`, v.lineDescription, v.projectName,
-        v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, `#${v.id}`, String(v.id),
-      ].some((x) => x && String(x).toLowerCase().includes(needle)),
+        v.vacatedByEmployeeId, v.vacatedByName, v.filledByEmployeeId, v.filledByName, posId(v.id), `#${v.id}`,
+      ]).some((x) => x && String(x).toLowerCase().includes(needle))),
       status: (v) => !statuses.length || statuses.includes(positionKind(v)),
       client: (v) => clientMatches(client, clientsInfo.clientOf(v.projectId)),
       project: (v) => !project || v.projectName === project,
       team: (v) => teamMatches(v.team, team),
       position: (v) => positionMatches(v.role, positions),
     }
-  }, [dq, statuses, client, clientsInfo, project, team, positions])
+  }, [dq, field, statuses, client, clientsInfo, project, team, positions])
   // the chips count what the other filters leave, so the numbers always add up to what you'd see
   const matching = useMemo(() => facetRows(rows, tests, 'status'), [rows, tests])
   const counts = useMemo(() => Object.fromEntries(VACANCY_STATUSES.map(([k]) => [k, matching.filter((v) => positionKind(v) === k).length])), [matching])
   const shown = useMemo(() => sortRows(facetRows(rows, tests), VACANCY_SORTS, sort), [rows, tests, sort])
-  const paged = usePaged(shown, 'vacancies', JSON.stringify([dq, statuses, positions, client, project, team, sort]))
+  const paged = usePaged(shown, 'vacancies', JSON.stringify([dq, field, statuses, positions, client, project, team, sort]))
   const projects = useMemo(() => facetOptions(facetRows(rows, tests, 'project').map((v) => v.projectName), project), [rows, tests, project])
   const teamRows = useMemo(() => facetRows(rows, tests, 'team'), [rows, tests])
   const teamChoices = useMemo(() => facetOptions(teamRows.map((v) => v.team), team, NO_TEAM), [teamRows, team])
@@ -98,7 +123,7 @@ export function VacancyTable() {
   const saveTeam = async () => {
     try {
       await api.put(`/api/vacancies/${teamEdit.id}/team`, { team: teamEdit.value.trim() || null })
-      toast.success('Team saved', `#${teamEdit.id}: ${teamEdit.value.trim() || 'no team'}`)
+      toast.success('Team saved', `${posId(teamEdit.id)}: ${teamEdit.value.trim() || 'no team'}`)
       setTeamEdit(null); refresh()
     } catch (e) { toast.error('Could not save the team', errorText(e)) }
   }
@@ -134,7 +159,7 @@ export function VacancyTable() {
     setResuming(v.id)
     try {
       const r = await api.post(`/api/vacancies/${v.id}/resume`)
-      toast.success('Vacancy open again', `#${v.id}: ${r.daysOnHold} day${r.daysOnHold === 1 ? '' : 's'} on hold in all`)
+      toast.success('Vacancy open again', `${posId(v.id)}: ${r.daysOnHold} day${r.daysOnHold === 1 ? '' : 's'} on hold in all`)
       refresh()
     } catch (e) { toast.error('Could not resume', errorText(e)) } finally { setResuming(null) }
   }
@@ -146,9 +171,15 @@ export function VacancyTable() {
         sort={<SortPicker value={sort} onChange={setSort} sorts={VACANCY_SORTS} />}
         action={can.po.positions && <button className="btn-primary w-full shrink-0 justify-center whitespace-nowrap md:w-auto" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
         search={(
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="input pl-9" placeholder="Search role, PO, line, project, notes, or who it replaces…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search vacancies" />
+          <div className="flex overflow-hidden rounded-lg border border-slate-300 bg-white transition focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:rounded-xl dark:border-transparent dark:bg-[#1e1f22]">
+            <select className="input !w-32 shrink-0 !rounded-none !border-0 !bg-transparent !ring-0 text-slate-500 dark:text-slate-400" value={field} onChange={(e) => setField(e.target.value)} aria-label="Search in">
+              {SEARCH_FIELDS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+            </select>
+            <div className="relative min-w-0 flex-1 border-l border-slate-200 dark:border-white/10">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input className="input !rounded-none !border-0 !bg-transparent !ring-0 pl-9" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search positions"
+                placeholder={field === 'id' ? 'POS-0063, or several with commas…' : field ? `Search by ${SEARCH_FIELDS.find((f) => f.key === field)?.label}…` : 'Search ID, role, PO, person…'} />
+            </div>
           </div>
         )}>
         <FilterGroup title="Where it is">
@@ -178,7 +209,7 @@ export function VacancyTable() {
             <span className="font-semibold text-indigo-700 dark:text-indigo-300">{picked.size} selected</span>
             <button type="button" className="underline underline-offset-2" onClick={() => setPicked(new Map())}>clear</button>
             <ExcelExportButton key={picked.size} className="btn-secondary px-2 py-1 text-xs" label={`Export ${picked.size} to Excel`} source="VACANCIES"
-              selected={[...picked.values()].map((v) => ({ id: v.id, label: v.role }))} />
+              selected={[...picked.values()].map((v) => ({ id: v.id, label: `${posId(v.id)} · ${v.role}` }))} />
           </>}
         </div>
       )}
@@ -200,8 +231,9 @@ export function VacancyTable() {
                 <td className="px-4 py-3 text-sm">
                   <p className="break-words font-semibold">
                     {can.exportExcel && <input type="checkbox" className="mr-2 h-4 w-4 cursor-pointer align-[-2px] accent-indigo-600" checked={picked.has(v.id)}
-                      onChange={() => pick(v)} aria-label={`Select vacancy #${v.id}`} />}
-                    {v.role} <span className="font-mono text-xs font-normal text-slate-400">#{v.id}</span></p>
+                      onChange={() => pick(v)} aria-label={`Select vacancy ${posId(v.id)}`} />}
+                    {v.role} <SeniorityBadge value={v.seniority} className="ml-1 align-middle" /></p>
+                  <p className="font-mono text-xs font-medium text-slate-500 dark:text-slate-400">{posId(v.id)}</p>
                   {teamEdit?.id === v.id ? (
                     <div className="mt-1 flex items-center gap-1">
                       <TeamInput className="input h-7 px-2 py-0.5 text-xs" value={teamEdit.value} autoFocus id={`team-names-${v.id}`}

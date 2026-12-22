@@ -27,6 +27,15 @@ public class Employee {
     private String workEmailNormalized;
     @Column(unique = true)
     private String phoneNormalized;
+    /** Their LinkedIn profile, https://www.linkedin.com/in/name. */
+    @Column(length = 300)
+    private String linkedin;
+    /** When their picture was set (null = none); the picture itself is in employee_pictures. */
+    private java.time.Instant pictureAt;
+    public String getLinkedin() { return linkedin; }
+    public void setLinkedin(String v) { this.linkedin = v; }
+    public java.time.Instant getPictureAt() { return pictureAt; }
+    public void setPictureAt(java.time.Instant v) { this.pictureAt = v; }
     @Column(length = 100)
     private String team;
     @Column(length = 100)

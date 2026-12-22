@@ -11,6 +11,9 @@ import java.util.Optional;
 
 public interface EmployeeRepository extends JpaRepository<Employee, Long> {
     Optional<Employee> findByEmployeeIdIgnoreCase(String employeeId);
+    /** Several people by their employee IDs, given in upper case. */
+    @Query("select e from Employee e where upper(e.employeeId) in :upperIds")
+    List<Employee> findByEmployeeIds(java.util.Collection<String> upperIds);
     Optional<Employee> findByEmailNormalized(String emailNormalized);
     Optional<Employee> findByWorkEmailNormalized(String workEmailNormalized);
     Optional<Employee> findByPhoneNormalized(String phoneNormalized);

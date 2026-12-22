@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard, FileWarning, Link2, AlertOctagon } from 'lucide-react'
+import { Bell, ArrowRightLeft, LogOut, Ban, CheckCircle2, ExternalLink, IdCard, FileWarning, Link2, AlertOctagon, UserPlus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money, plainAmount, fmtHc } from '../format'
+import { fmtDate, fmtDateTime, money, plainAmount, fmtHc, posId } from '../format'
 import { Modal, Spinner, StatusBadge } from './ui'
 import ReallocateModal from './ReallocateModal'
 import { AssignPoModal, PoMissingBadge } from './Positions'
 import { CancelVacancyModal } from './VacancyEdit'
 import FilledNotices, { ChangeNotices, DecisionNotices, NOTIFICATIONS_CHANGED } from './FilledNotices'
 import { ApprovalNotices } from './Blacklist'
+import { PoEndedModal } from './PoEnded'
 
 const REASON = {
   PO_CLOSED: { label: 'PO closed', tone: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' },
@@ -47,7 +48,10 @@ export default function ActionCenter({ open, onClose, poId, poNumber, animateExi
   const overLimit = data?.overLimit || []
   const approvals = data?.approvals || []
   const decisions = data?.decisions || []
+  const assigned = data?.assigned || []
   const [assigning, setAssigning] = useState(null)
+  const [ended, setEnded] = useState(null)   // employees whose PO ended: how they go on
+  const overItems = items.filter((i) => i.kind === 'EMPLOYEE' && i.reason === 'PO_EXPIRED')
   const keepId = async (n) => {
     setBusy(true)
     try {
@@ -77,7 +81,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber, animateExi
       <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl" animateExit={animateExit}
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Notifications'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
-        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && overLimit.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 && approvals.length === 0 && decisions.length === 0 ? (
+        {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && overLimit.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 && approvals.length === 0 && decisions.length === 0 && assigned.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-slate-500">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <p className="font-semibold text-slate-700 dark:text-slate-200">Nothing to do</p>
@@ -85,6 +89,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber, animateExi
           </div>
         ) : (
           <div className="space-y-7">
+          <GivenAlerts items={assigned} onOpen={onClose} />
           <ApprovalNotices items={approvals} onOpen={onClose} />
           {decisions.length > 0 && <DecisionNotices items={decisions} onOpen={onClose} />}
           {filled.length > 0 && <FilledNotices items={filled} onOpen={onClose} />}
@@ -129,7 +134,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber, animateExi
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold">{n.role}</span><PoMissingBadge />{n.filledByName && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">Hired without PO: {n.filledByName}{n.filledByEmployeeId ? ` (${n.filledByEmployeeId})` : ''}</span>}</p>
                       <p className="mt-1 text-xs text-slate-500">
-                        {n.projectName} · #{n.vacancyId} · opened {fmtDate(n.openedOn)} ({n.daysWaiting === 0 ? 'today' : `${n.daysWaiting} day${n.daysWaiting === 1 ? '' : 's'} waiting`})
+                        {n.projectName} · {posId(n.vacancyId)} · opened {fmtDate(n.openedOn)} ({n.daysWaiting === 0 ? 'today' : `${n.daysWaiting} day${n.daysWaiting === 1 ? '' : 's'} waiting`})
                         {n.availableFrom ? ` · needed from ${fmtDate(n.availableFrom)}` : ''}{n.notes ? ` · ${n.notes}` : ''}
                       </p>
                     </div>
@@ -147,8 +152,9 @@ export default function ActionCenter({ open, onClose, poId, poNumber, animateExi
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Each person below is still allocated to a PO that is closed, has ended, or ends within 30 days.
               <b> Re-allocate</b> them to another PO from a chosen date, or <b>set a last working day</b> if they are leaving.
-              Until then they keep being billed on the old PO.
+              Billing stops on the PO's end date. Once it has ended, you can also <b>confirm</b> that the same PO is still invoiced while it has money, or that they wait for a new one.
             </p>
+            {overItems.length > 0 && can.po.prices && <button className="btn-primary px-3 py-1.5 text-xs" onClick={() => setEnded(new Set(overItems.map((i) => i.employeePk)))}><CheckCircle2 className="h-3.5 w-3.5" />Confirm {overItems.length} on ended POs</button>}
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
               {items.map((i) => (
                 <li key={key(i)} className="p-3">
@@ -200,6 +206,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber, animateExi
           </div>
         )}
       </Modal>
+      {ended && <PoEndedModal only={(r) => ended.has(r.employeePk)} onClose={() => setEnded(null)} onSaved={refresh} />}
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
       {cancelling && <CancelVacancyModal vacancy={cancelling} onClose={() => setCancelling(null)} onDone={() => { setCancelling(null); refresh() }} />}
       <ReallocateModal open={!!moving} onClose={() => setMoving(null)} onSaved={refresh}
@@ -284,6 +291,37 @@ function MissingLwd({ items, onOpen }) {
               <p className="mt-1 text-xs text-slate-500">{[n.role, n.projectName, n.poNumber && `PO ${n.poNumber}`, n.reason && `reason: ${n.reason}`].filter(Boolean).join(' · ')}</p>
             </div>
             <Link to={`/employees/${n.employeePk}`} onClick={onOpen} className="btn-primary whitespace-nowrap px-3 py-1.5 text-xs">Set last working day</Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Dashboard alerts a colleague gave to this user: each stays until they say it is done. */
+function GivenAlerts({ items, onOpen }) {
+  const toast = useToast()
+  const { can } = useAuth()
+  const [busy, setBusy] = useState(false)
+  if (!items.length) return null
+  const done = async (a) => {
+    setBusy(true)
+    try { await api.post('/api/dashboard/alerts/release', { keys: [a.key] }); toast.success('Marked as done', a.title); window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED)) }
+    catch (e) { toast.error('Could not save', errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <div className="space-y-3">
+      <h3 className="flex items-center gap-2 text-sm font-semibold"><UserPlus className="h-4 w-4 text-violet-500" />Given to you ({items.length})</h3>
+      <ul className="divide-y divide-slate-100 rounded-xl border border-violet-200 dark:divide-slate-800 dark:border-violet-500/30">
+        {items.map((a) => (
+          <li key={a.key} className="flex flex-wrap items-center gap-3 p-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">{a.title}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{a.detail ? `${a.detail} · ` : ''}from {a.by} · {fmtDateTime(a.at)}</p>
+              {a.note && <p className="mt-1 text-sm">“{a.note}”</p>}
+            </div>
+            {a.link && (a.link.startsWith('/purchase') ? can.see.pos : can.see.employees) && <Link to={a.link} onClick={onOpen} className="btn-secondary px-3 py-1.5 text-xs">Open</Link>}
+            <button className="btn-primary px-3 py-1.5 text-xs" disabled={busy} onClick={() => done(a)}>Done</button>
           </li>
         ))}
       </ul>

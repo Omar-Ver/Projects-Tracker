@@ -52,6 +52,15 @@ public class InvoiceController {
         return file(p, "Invoice (draft) " + String.format("%04d-%02d", req.year(), req.month()), name, format, null, null);
     }
 
+    @GetMapping("/waiting/export")
+    @Operation(summary = "Billing sheet (xlsx) of the people working in the month without a PO, at their temporary unit price")
+    public ResponseEntity<byte[]> exportWaiting(@Valid @ModelAttribute InvoiceRequest req) {
+        String name = String.format("waiting-for-po-%04d-%02d-sheet.xlsx", req.year(), req.month());
+        return ResponseEntity.ok().contentType(XLSX)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString())
+                .body(sheet.waitingXlsx(service.preview(req)));
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Issue (save) the invoice - stores an immutable snapshot with an invoice number")

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Building2, Mail, Phone, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2, Clock, IdCard, Plus, CalendarX2, UserX, Ban, Undo2 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money } from '../format'
+import { fmtDate, money, posId } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, StatusBadge, Tabs, employeeStatus, CardSkeleton } from '../components/ui'
 import HistoryTimeline from '../components/History'
 import { RewardsSection } from '../components/Rewards'
@@ -14,12 +14,16 @@ import { CostSplitSection } from '../components/CostSplits'
 import { ReplacementSection } from '../components/Replacements'
 import { HrCode, ProfileUpdates, byField } from '../components/FieldUpdates'
 import { SpecialPriceTag, UnitPriceInfo } from '../components/UnitPrice'
+import { UncoveredDaysInfo, WaitingForPoInfo } from '../components/WaitingForPo'
+import { PoEndInfo } from '../components/PoEnded'
+import { PoStateTag, poStateOf } from '../components/PoTiming'
 import { EarlierEmployment, RehireButton } from '../components/Rehire'
 import { NotesSection } from '../components/Notes'
 import { BlacklistBanner, BlacklistModal } from '../components/Blacklist'
 import { RoleTeam } from './employee-profile/RoleTeam'
 import { Info, QuickAdd, KeyDates, HireDatePendingBanner } from './employee-profile/fields'
 import { SalaryChanges } from './employee-profile/SalaryChanges'
+import { EmployeePicture, LinkedinLine } from './employee-profile/PictureLinkedin'
 import { ProfileSkeleton } from './employee-profile/ProfileSkeleton'
 
 // pop-ups and the Personal tab: downloaded the first time they are opened, so the profile itself opens lighter
@@ -33,6 +37,8 @@ const ReplacementEmailDialog = lazy(() => import('../components/ReplacementEmail
 const ReallocateModal = lazy(() => import('../components/ReallocateModal'))
 const PastWorkModal = lazy(() => import('../components/PastWork'))
 const EditHistoryEntryModal = lazy(() => import('../components/PastWork'), 'EditHistoryEntryModal')
+const CorrectPoModal = lazy(() => import('../components/PastWork'), 'CorrectPoModal')
+const RemovePoModal = lazy(() => import('../components/PastWork'), 'RemovePoModal')
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -55,11 +61,8 @@ export default function EmployeeProfile() {
   const [dropOpen, setDropOpen] = useState(false)       // a candidate waiting to join dropped the offer
   const [blacklistOpen, setBlacklistOpen] = useState(false)
   const [requests, setRequests] = useState([])          // requests to re-hire them (blacklisted)
-  const removePast = async (a) => {
-    if (!window.confirm(`Remove ${a.poNumber} line ${a.lineNumber} (${fmtDate(a.startDate)} to ${fmtDate(a.endDate)}) from ${emp.fullName}'s PO history? Use this for an entry added by mistake.`)) return
-    try { await api.del(`/api/employees/${id}/past-assignments/${a.id}`); toast.success('Removed from the PO history'); refresh() }
-    catch (e) { toast.error('Could not remove it', errorText(e)) }
-  }
+  const [removingPo, setRemovingPo] = useState(null)   // a PO entry (past or current) made by mistake
+  const [correcting, setCorrecting] = useState(false)  // the current PO or line was chosen by mistake
   const [saving, setSaving] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [focusId, setFocusId] = useState(false)
@@ -110,6 +113,9 @@ export default function EmployeeProfile() {
   }
   const cur = emp.currentAssignment
   const today = date?.systemDate
+  // the card says what the PO is now: active, over, or none yet
+  const poState = resigned ? null : cur ? poStateOf(cur, today) : emp.waitingForPo ? 'WAITING' : null
+  const poTitle = poState === 'ENDED' || poState === 'CLOSED' ? 'Last PO' : cur && !poState ? 'Current active PO' : 'Current PO'
   const joinsLater = emp.status === 'WAITING_TO_JOIN'
   const keepId = async () => {
     try {
@@ -157,6 +163,8 @@ export default function EmployeeProfile() {
       setDeleteOpen(false)
     } finally { setDeleting(false) }
   }
+  // their picture and LinkedIn: whoever may edit their name, contact or HR details
+  const canPicture = (can.edit.nameId || can.edit.contacts || can.edit.hr || can.admin) && (!resigned || can.admin)
 
   return (
     <div>
@@ -164,9 +172,7 @@ export default function EmployeeProfile() {
 
       {/* Header */}
       <div className="card mb-6 flex flex-col gap-4 p-5 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-lg font-bold text-white">
-          {emp.fullName.split(' ').map((p) => p[0]).slice(0, 2).join('')}
-        </div>
+        <EmployeePicture emp={emp} canEdit={canPicture} onChanged={refresh} />
         <div className="min-w-0 flex-1 sm:min-w-[18rem]">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold">{emp.fullName}</h1>
@@ -240,7 +246,7 @@ export default function EmployeeProfile() {
           <span>Replaced by <Link to={`/employees/${replacedBy.employeePk}`} className="font-semibold underline decoration-emerald-400 underline-offset-2 hover:text-emerald-700 dark:hover:text-emerald-100">{replacedBy.fullName}</Link>
             {' '}<span className="font-mono text-xs">{replacedBy.employeeId}</span>
             {replacedBy.replacedOn ? <> since <b>{fmtDate(replacedBy.replacedOn)}</b></> : null}
-            {replacedBy.vacancyId ? <> · vacancy #{replacedBy.vacancyId}</> : null}</span>
+            {replacedBy.vacancyId ? <> · vacancy {posId(replacedBy.vacancyId)}</> : null}</span>
         </div>
       )}
 
@@ -264,7 +270,12 @@ export default function EmployeeProfile() {
         <div className="space-y-7 lg:col-span-2">
           {/* Current PO (a permission of its own) */}
           {can.see.activePo && <section className="card p-5">
-            <h2 className="mb-4 flex items-center gap-2 font-semibold"><Briefcase className="h-4 w-4 text-indigo-500" />Current active PO</h2>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <h2 className="flex flex-1 flex-wrap items-center gap-2 font-semibold"><Briefcase className="h-4 w-4 text-indigo-500" />{poTitle}<PoStateTag state={poState} /></h2>
+              {/* for a PO given by mistake; a real move is Re-allocate PO */}
+              {cur && can.pastWork && can.emp.move && !resigned && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setCorrecting(true)} title="The PO or line was chosen by mistake: put them on the right one"><Pencil className="h-3.5 w-3.5" />Correct PO</button>}
+              {cur && can.del.pastWork && can.emp.move && !resigned && <button className="btn-secondary px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400" onClick={() => setRemovingPo(cur)} title="Given by mistake: take them off it"><Trash2 className="h-3.5 w-3.5" />Delete</button>}
+            </div>
             {pendingMove && (
               <p className="mb-4 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
                 <Clock className="mt-0.5 h-4 w-4 shrink-0" />
@@ -273,6 +284,7 @@ export default function EmployeeProfile() {
             )}
             {cur ? (
               <div className="space-y-4">
+                {!resigned && <PoEndInfo emp={emp} cur={cur} onSaved={refresh} />}
                 {/* the short facts side by side (as many columns as fit), the line's description on its own row below */}
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-4">
                   <div className="min-w-0">
@@ -283,6 +295,7 @@ export default function EmployeeProfile() {
                   <Info label="Project" value={cur.projectName} />
                   {can.see.unitPrice && <UnitPriceInfo emp={emp} cur={cur} onChanged={refresh} />}
                   <Info label={cur.startDate > (today || '') ? 'Starts on' : 'Assigned since'} value={fmtDate(cur.startDate)} />
+                  {(poState === 'ENDED' || poState === 'CONTINUES') && <Info label="PO ended on" value={fmtDate(cur.poEndDate)} />}
                 </div>
                 {cur.lineDescription && (
                   <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-white/[.04]">
@@ -293,8 +306,9 @@ export default function EmployeeProfile() {
                     ))}</p>
                   </div>
                 )}
+                {emp.waitingForPo?.uncoveredUntil && <UncoveredDaysInfo emp={emp} />}
               </div>
-            ) : (
+            ) : emp.waitingForPo ? <WaitingForPoInfo emp={emp} onSaved={refresh} /> : (
               <Empty icon={Briefcase} title="No active PO allocation">{dropped ? 'They dropped the offer before joining, so they were taken off the PO line.' : resigned ? 'Allocation closed on the last working day.' : 'Use “Assign to PO” to allocate.'}</Empty>
             )}
           </section>}
@@ -324,9 +338,9 @@ export default function EmployeeProfile() {
                         <td className="td">{a.projectName}</td><td className="td">{fmtDate(a.startDate)}</td><td className="td">{fmtDate(a.endDate)}{a.pastPoEnd && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300" title="Entered for dates after the PO ended: billed while the line has budget">After PO end</span>}</td>
                         {can.see.unitPrice && <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}<SpecialPriceTag price={a.monthlyRate} linePrice={a.linePrice} currency={a.currency} className="ml-1" /></td>}
                         <td className="td">
-                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason === 'LEFT' ? 'Left' : a.endReason || '—'}</span>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason === 'LEFT' ? 'Left' : a.endReason === 'PO_ENDED' ? 'PO ended' : a.endReason || '—'}</span>
                           {can.pastWork && <button className="ml-2 text-xs font-medium text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => setFixing(a)} title="Fix this entry: PO, line, dates or rate">Edit</button>}
-                          {can.del.pastWork && <button className="ml-2 text-xs text-rose-600 hover:underline" onClick={() => removePast(a)} title="Remove this entry (entered by mistake)">Remove</button>}
+                          {can.del.pastWork && <button className="ml-2 text-xs text-rose-600 hover:underline" onClick={() => setRemovingPo(a)} title="Remove this entry (entered by mistake)">Remove</button>}
                         </td>
                       </tr>
                     ))}
@@ -350,7 +364,7 @@ export default function EmployeeProfile() {
               <ul className="space-y-2 text-sm">
                 {emp.vacanciesCreated.map((v) => (
                   <li key={v.id} className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={v.status} /> Vacancy #{v.id} on {v.poNumber} line {v.lineNumber} · available from {v.availableFrom ? fmtDate(v.availableFrom) : 'the day after the last working day (not set yet)'}
+                    <StatusBadge status={v.status} /> Vacancy {posId(v.id)} on {v.poNumber} line {v.lineNumber} · available from {v.availableFrom ? fmtDate(v.availableFrom) : 'the day after the last working day (not set yet)'}
                     {v.filledByEmployeeId && <span className="text-slate-500">— filled by {v.filledById
                       ? <Link to={`/employees/${v.filledById}`} className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">{v.filledByName}</Link>
                       : v.filledByName} <span className="font-mono text-xs">{v.filledByEmployeeId}</span>{v.filledAt ? ` on ${fmtDate(v.filledAt)}` : ''}</span>}
@@ -377,6 +391,7 @@ export default function EmployeeProfile() {
               <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} updated={upd.phone}
                 add={!emp.phone && quickFor('contacts') && <QuickAdd emp={emp} field="phone" label="phone" type="tel" onSaved={quickSaved} />} />
             </div> : <Info icon={Lock} label="Email, work e-mail & phone" value="Hidden by your role" />}
+            <LinkedinLine emp={emp} canEdit={canPicture} updated={upd.linkedin} onChanged={refresh} />
           </section>
 
           <RoleTeam emp={emp} upd={upd} mayLevel={quickFor('hr')} mayTeam={quick && can.teams} maySkills={quickFor('skills')} onSaved={quickSaved} />
@@ -486,6 +501,8 @@ export default function EmployeeProfile() {
       {blacklistOpen && <BlacklistModal emp={emp} onClose={() => setBlacklistOpen(false)} onDone={() => { setBlacklistOpen(false); refresh() }} />}
       {dropOpen && <DropModal emp={emp} onClose={() => setDropOpen(false)} onDone={(r) => { setDropOpen(false); r.messages.forEach((m, i) => (i === 0 ? toast.success('Marked as dropped', m) : toast.info('Workflow', m))); refresh() }} />}
       {pastOpen && <PastWorkModal employee={emp} onClose={() => setPastOpen(false)} onSaved={() => { setPastOpen(false); refresh() }} />}
+      {correcting && cur && <CorrectPoModal employee={emp} cur={cur} onClose={() => setCorrecting(false)} onSaved={() => { setCorrecting(false); refresh() }} />}
+      {removingPo && <RemovePoModal employee={emp} entry={removingPo} cur={cur} onClose={() => setRemovingPo(null)} onSaved={() => { setRemovingPo(null); refresh() }} />}
       {fixing && <EditHistoryEntryModal employee={emp} entry={fixing} onClose={() => setFixing(null)} onSaved={() => { setFixing(null); refresh() }} />}
       {editOpen && <EditModal open onClose={() => { setEditOpen(false); setFocusId(false) }} emp={emp} onSaved={refresh} focusId={focusId} />}
       {transferOpen && <ReallocateModal open onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />}

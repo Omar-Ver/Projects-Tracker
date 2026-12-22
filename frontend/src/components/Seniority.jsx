@@ -4,12 +4,13 @@ import { useState } from 'react'
 export const SENIORITY_LEVELS = ['Junior', 'Mid', 'Senior']
 
 /**
- * Seniority picker: Junior, Mid or Senior, or "Custom…" to type a custom level (e.g. Lead, Principal).
+ * Seniority picker: Junior, Mid or Senior, or "Custom…" to type a custom level (e.g. Lead, Principal). empty: what no choice means.
  * value / onChange work with the plain text ('' = not set).
  */
-export function SeniorityInput({ value, onChange, className = 'input' }) {
+export function SeniorityInput({ value, onChange, className = 'input', empty = 'Not set' }) {
   const known = SENIORITY_LEVELS.find((l) => l.toLowerCase() === (value || '').trim().toLowerCase())
-  const [custom, setCustom] = useState(!!value && !known)
+  const [typing, setCustom] = useState(false)
+  const custom = typing || (!!value && !known)   // also for one filled in later
   const pick = (e) => {
     const v = e.target.value
     if (v === '__other__') { setCustom(true); onChange(known ? '' : value || '') }
@@ -18,11 +19,11 @@ export function SeniorityInput({ value, onChange, className = 'input' }) {
   return (
     <div className="flex gap-2">
       <select className={`${className} ${custom ? 'w-36 shrink-0' : ''}`} value={custom ? '__other__' : known || ''} onChange={pick} aria-label="Seniority">
-        <option value="">Not set</option>
+        <option value="">{empty}</option>
         {SENIORITY_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
         <option value="__other__">Custom…</option>
       </select>
-      {custom && <input className={`${className} min-w-0 flex-1`} value={value || ''} maxLength={50} autoFocus placeholder="e.g. Lead, Principal"
+      {custom && <input className={`${className} min-w-0 flex-1`} value={value || ''} maxLength={50} autoFocus={typing} placeholder="e.g. Lead, Principal"
         onChange={(e) => onChange(e.target.value)} aria-label="Custom seniority" />}
     </div>
   )
@@ -35,6 +36,12 @@ const LEVEL_STYLE = {
   Senior: { step: 3, pill: 'bg-amber-50 text-amber-800 ring-amber-600/25 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-400/30', bar: 'bg-amber-500 dark:bg-amber-400' },
 }
 const CUSTOM_STYLE = 'bg-slate-100 text-slate-700 ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-500/30'
+
+/** The level word in a job title ("Senior QA Engineer"), as the server reads it; '' when there is none, or more than one. */
+export const levelInTitle = (t) => {
+  const found = new Set([...String(t || '').matchAll(/(?<![\p{L}\p{N}])(senior|junior|sr|jr|mid)(?![\p{L}\p{N}])/giu)].map((m) => ({ s: 'Senior', j: 'Junior', m: 'Mid' })[m[1][0].toLowerCase()]))
+  return found.size === 1 ? [...found][0] : ''
+}
 
 /** The level as one of Junior / Mid / Senior (any letter case), or null for a custom level. */
 export const knownLevel = (s) => SENIORITY_LEVELS.find((l) => l.toLowerCase() === (s || '').trim().toLowerCase()) || null

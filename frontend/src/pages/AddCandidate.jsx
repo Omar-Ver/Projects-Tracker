@@ -1,15 +1,16 @@
 import { SeniorityInput } from '../components/Seniority'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw, IdCard, Mail, CalendarDays, Wallet } from 'lucide-react'
+import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw, IdCard, Mail, CalendarDays, Wallet, Linkedin } from 'lucide-react'
+import { linkedinUrl } from '../components/TakePicture'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { contractEndFromHire, fmtDate, money } from '../format'
+import { contractEndFromHire, fmtDate, money, posId } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
 import { TeamInput } from '../components/Teams'
 import { BlacklistedAddDialog, sendForApproval } from '../components/Blacklist'
 
-const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', seniority: '', noticePeriod: '', positionBudget: '', contractEndDate: '', resignedOn: '' }
+const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', linkedin: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', seniority: '', noticePeriod: '', positionBudget: '', contractEndDate: '', resignedOn: '' }
 
 // One-click demo presets (mirror the seeded data so the duplicate rules can be tried instantly).
 const PRESETS = [
@@ -20,6 +21,8 @@ const PRESETS = [
   { key: 'resigned', label: 'Phone of a resigned employee', tone: 'rose',
     data: { fullName: 'Mike Brownson', email: 'mike.brownson@example.com', phone: '+1-555-010-6006', role: 'Business Analyst', experienceYears: 6, skills: 'BPMN, SQL', monthlySalary: 5000 } },
 ]
+
+const LABELS = { employeeId: 'employee ID', fullName: 'full name', role: 'role', seniority: 'seniority', hireDate: 'hire date' }
 
 export default function AddCandidate() {
   const { can, user } = useAuth()   // salary and position budget fields follow the role's field access
@@ -33,7 +36,7 @@ export default function AddCandidate() {
   const endByHand = useRef(false)   // contract end typed in by hand: stop following the hire date
   // contract end follows the hire date (including the default hire date and resume parsing)
   useEffect(() => {
-    if (endByHand.current || !form.hireDate) return
+    if (endByHand.current || !form.hireDate || hireUnknown) return
     const end = contractEndFromHire(form.hireDate, date?.systemDate)
     setForm((f) => (f.contractEndDate === end ? f : { ...f, contractEndDate: end }))
   }, [form.hireDate, date?.systemDate])
@@ -56,10 +59,25 @@ export default function AddCandidate() {
   const [vacancyId, setVacancyId] = useState(params.get('vacancy') || '')
   const [poStartDate, setPoStartDate] = useState('')
   // the hiring date isn't known yet: the position is filled now, the date set later (with reminders)
-  const [hireUnknown, setHireUnknown] = useState(false)
+  const [hireUnknown, setHireUnknown] = useState(() => !!params.get('talent'))   // from the Talent Pool: waiting to join until a date is given
   const [parsed, setParsed] = useState(null)
   const [resumeFile, setResumeFile] = useState(null)   // the resume parsed: saved as the caliber CV once they are added
   const [parsing, setParsing] = useState(false)
+  // hired from the Talent Pool: the accepted candidate this form starts from
+  const [talent, setTalent] = useState(null)
+  const talentId = params.get('talent')
+  useEffect(() => {
+    if (!talentId) return
+    let gone = false
+    api.get(`/api/talent/hire/${talentId}`).then((t) => {
+      if (gone) return
+      // the position's own job title wins over the candidate's, as for every vacancy: theirs only fills an empty box
+      if (!autoRole.current.role) autoRole.current.role = t.role || null
+      setTalent(t); setAllocMode('vacancy'); setVacancyId(String(t.vacancyId))
+      setForm((f) => ({ ...f, fullName: t.fullName, email: t.email || '', phone: t.phone || '', linkedin: t.linkedin || '', seniority: t.seniority || f.seniority, role: f.role || t.role || '', experienceYears: t.experienceYears ?? '', skills: t.skills || '', monthlySalary: t.expectedSalary ?? '' }))
+    }).catch((e) => !gone && toast.error('Could not start from the Talent Pool', e.message))
+    return () => { gone = true }
+  }, [talentId]) // eslint-disable-line react-hooks/exhaustive-deps
   const [dragOver, setDragOver] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const fileRef = useRef()
@@ -67,7 +85,7 @@ export default function AddCandidate() {
   // defaults: next Employee ID, hire date = system date, allocation options
   const loadNextId = () => api.get('/api/employees/next-id').then((r) => setForm((f) => ({ ...f, employeeId: r.employeeId }))).catch(() => {})
   useEffect(() => { if (autoId) loadNextId() }, [autoId])
-  useEffect(() => { if (date && !form.hireDate) setForm((f) => ({ ...f, hireDate: date.systemDate })) }, [date]) // eslint-disable-line
+  useEffect(() => { if (date && !form.hireDate && !talentId) setForm((f) => ({ ...f, hireDate: date.systemDate })) }, [date]) // eslint-disable-line
   // full lines are listed too: a new hire there can only replace someone on the line
   // someone entered after they already left (resignation date passed) can be put on any line, closed POs too
   // a contract end that has already passed (no resignation date) means the same: they left on it, added as history
@@ -178,8 +196,6 @@ export default function AddCandidate() {
   const errorFor = (k) => (blMatch && (blMatch.fields || []).includes(k)
     ? `Belongs to ${blMatch.fullName} (${blMatch.employeeId}), who is blacklisted: adding needs approval.`
     : conflicts[k] || serverErrors[k])
-  const required = ['employeeId', 'fullName', 'role', ...(hireUnknown ? [] : ['hireDate'])]
-  const missing = required.filter((k) => !String(form[k] || '').trim())
   const allocationMissing = !selected
   const hasConflicts = Object.keys(conflicts).some((k) => !blFields.includes(k))
   const occupied = !pastLeaver && allocMode === 'line' && occ && (occ.people.length > 0 || occ.openVacancies.length > 0)
@@ -188,11 +204,14 @@ export default function AddCandidate() {
     ? (occ?.people.find((p) => String(p.employeePk) === replaces)
       || (() => { const c = candidates.find((x) => String(x.employeePk) === replaces); return c && { ...c, name: c.fullName } })())
     : null
+  const levelNeeded = !pastLeaver && (allocMode === 'vacancy' || !!leaver)   // a position is filled at a known level
+  const required = ['employeeId', 'fullName', 'role', ...(levelNeeded ? ['seniority'] : []), ...(hireUnknown ? [] : ['hireDate'])]
+  const missing = required.filter((k) => !String(form[k] || '').trim())
   // a replacement takes over the role (and seniority) of the person replaced, or of the vacancy: filled in for them.
   // What the user typed is kept; what we filled in is swapped when they pick someone else.
   const takeOver = leaver ? { role: leaver.role, seniority: leaver.seniority, from: leaver.name }
     : selected?.type === 'VACANCY' && (selected.role || selected.seniority)
-      ? { role: selected.role, seniority: selected.seniority, from: selected.vacatedByEmployeeId ? `the person who left (${selected.vacatedByEmployeeId})` : `vacancy #${selected.vacancyId}` }
+      ? { role: selected.role, seniority: selected.seniority, from: selected.vacatedByEmployeeId ? `the person who left (${selected.vacatedByEmployeeId})` : `vacancy ${posId(selected.vacancyId)}` }
       : null
   const autoRole = useRef({ role: null, seniority: null })
   const takeOverKey = takeOver ? `${takeOver.role}|${takeOver.seniority}` : ''
@@ -210,9 +229,11 @@ export default function AddCandidate() {
   }, [takeOverKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const roleTaken = takeOver?.role && form.role === takeOver.role
   const seniorityTaken = takeOver?.seniority && form.seniority === takeOver.seniority
+  const offLevel = takeOver?.seniority && form.seniority.trim() && form.seniority.trim().toLowerCase() !== takeOver.seniority.toLowerCase()
+  const badLinkedin = !!form.linkedin.trim() && !linkedinUrl(form.linkedin)
 
   const answerMissing = (occupied && !replaces) || (leaver?.status === 'HIRED' && !leaverLwd)
-  const canSubmit = !missing.length && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
+  const canSubmit = !missing.length && !badLinkedin && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
 
   // ---- resume upload
   const handleFile = async (file) => {
@@ -234,7 +255,7 @@ export default function AddCandidate() {
     setParsed({ fileName: r.fileName, skills: r.skills || [], warnings: r.warnings || [], preview: r.textPreview })
     setForm((f) => ({
       ...f,
-      fullName: r.fullName || f.fullName, email: r.email || f.email, phone: r.phone || f.phone, // a replacement keeps the role of the person replaced, whatever the CV says
+      fullName: r.fullName || f.fullName, email: r.email || f.email, phone: r.phone || f.phone, linkedin: r.linkedin || f.linkedin, // a replacement keeps the role of the person replaced, whatever the CV says
       role: f.role && f.role === autoRole.current.role ? f.role : r.role || f.role,
       experienceYears: r.experienceYears ?? f.experienceYears, skills: (r.skills || []).join(', ') || f.skills,
     }))
@@ -254,7 +275,7 @@ export default function AddCandidate() {
 
   const reset = () => {
     endByHand.current = false
-    setResumeFile(null)
+    setResumeFile(null); setTalent(null); setHireUnknown(false)
     setForm({ ...EMPTY, recruiter: me, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({}); setBlMatch(null)
     if (autoId) loadNextId()
   }
@@ -264,7 +285,7 @@ export default function AddCandidate() {
     setBlSending(true)
     try {
       const where = selected ? (selected.type === 'VACANCY'
-        ? `position #${selected.vacancyId} (${selected.title || selected.description})`
+        ? `position ${posId(selected.vacancyId)} (${selected.title || selected.description})`
         : `${selected.poNumber} line ${selected.lineNumber}`) : 'no position'
       const rehire = {
         hireDate: form.hireDate,
@@ -310,6 +331,8 @@ export default function AddCandidate() {
         additionalHeadcount: occupied && replaces === 'extra' ? true : null,
         email: form.email.trim() || null,
         phone: form.phone.trim() || null,
+        talentCandidateId: talent?.candidateId ?? null,
+        linkedin: form.linkedin.trim(),
         extra: {
           shortName: form.shortName, team: form.team, recruiter: form.recruiter, seniority: form.seniority, noticePeriod: form.noticePeriod,
           positionBudget: form.positionBudget === '' ? null : Number(form.positionBudget),
@@ -326,7 +349,7 @@ export default function AddCandidate() {
       toast.success('Employee onboarded', created.status === 'RESIGNED'
         ? `${created.employeeId} · ${created.fullName} recorded on ${where}, resigned ${created.lastWorkingDay}`
         : `${created.employeeId} · ${created.fullName} assigned to ${where}`)
-      if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position #${vacancyId} is now closed.`)
+      if (allocMode === 'vacancy') toast.info('Vacancy filled', `Vacant position ${posId(vacancyId)} is now closed.`)
       if (leaver) toast.info('Replacement recorded', `${created.fullName} replaces ${leaver.name} (${leaver.employeeId}) on ${where}.`)
       // the resume they were added from: kept on their profile as the caliber CV
       if (resumeFile) {
@@ -353,6 +376,12 @@ export default function AddCandidate() {
       <PageHeader title="Add Candidate / Resume Upload" subtitle="Manual entry or drag-and-drop a resume. Employee ID, email and phone must be unique across all employees — including resigned ones." />
       {blDialog && blMatch && <BlacklistedAddDialog match={blMatch} busy={blSending} onSend={sendBlacklisted}
         onCancel={() => { setBlDialog(false); if (blMatch.canRequest) { reset(); toast.info('Not added', `${blMatch.fullName} was not added.`) } }} />}
+
+      {talent && (
+        <div className="mb-5 rounded-xl border border-emerald-300/70 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
+          <b>{talent.fullName} was accepted in the Talent Pool for {posId(talent.vacancyId)}.</b> Fill in what is missing, then onboard them: the position is filled and they count as <b>Waiting to join</b> until their hiring date. Untick “Not known yet” to give the date now. Whatever the pool has of their CV and picture goes to their employee profile.
+        </div>
+      )}
 
       <div className="grid gap-7 lg:grid-cols-5">
         {/* Left column: resume + presets */}
@@ -428,11 +457,14 @@ export default function AddCandidate() {
             <FormSection icon={Mail} title="Contact">
               <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
               <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
+              <Field label="LinkedIn profile" className="sm:col-span-2" error={badLinkedin ? 'Enter a profile address, like linkedin.com/in/their-name.' : serverErrors.linkedin} hint={form.linkedin ? 'Check that it is theirs' : 'Read from the resume when it is there'}>
+                <div className="flex gap-2"><input className={`input ${badLinkedin ? 'input-error' : ''}`} value={form.linkedin} onChange={set('linkedin')} placeholder="linkedin.com/in/their-name" />
+                  {linkedinUrl(form.linkedin) && <a className="btn-secondary shrink-0 px-3" href={linkedinUrl(form.linkedin)} target="_blank" rel="noopener noreferrer" title="Open their LinkedIn profile" aria-label="Open their LinkedIn profile"><Linkedin className="h-4 w-4 text-sky-700 dark:text-sky-300" /></a>}</div></Field>
             </FormSection>
             <FormSection icon={Briefcase} title="Role & experience">
               <Field label="Role" required error={errorFor('role')} hint={roleTaken ? `Same as ${takeOver.from}` : undefined}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Java Developer, Frontend (seniority goes in its own field)" /></Field>
-              <Field label="Seniority" hint={seniorityTaken ? `Same as ${takeOver.from}` : undefined}><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
-              <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy #${selected.vacancyId}` : undefined}>
+              <Field label="Seniority" required={levelNeeded} error={serverErrors.seniority} hint={offLevel ? <span className="font-medium text-amber-700 dark:text-amber-300">The position is {takeOver.seniority}. Check this before saving.</span> : seniorityTaken ? `Same as ${takeOver.from}` : undefined}><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
+              <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy ${posId(selected.vacancyId)}` : undefined}>
               <TeamInput value={form.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => setForm((f) => ({ ...f, team: v }))} /></Field>
               <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} />
               {parsed?.experienceNote && <p className="mt-1 text-[11px] leading-snug text-slate-500" title="Worked out from the jobs in the CV">From the CV: {parsed.experienceNote}</p>}</Field>
@@ -440,11 +472,11 @@ export default function AddCandidate() {
             </FormSection>
             <FormSection icon={CalendarDays} title="Hiring & employment">
               <Field label="Hire date" required={!hireUnknown} error={errorFor('hireDate')}
-              hint={hireUnknown ? 'Set it later: they hold the position but go on the PO line (and are billed) only from that date. You are reminded every 2 days.' : undefined}>
+              hint={!hireUnknown && talent && form.hireDate && date ? (form.hireDate > date.systemDate ? 'They are Waiting to join until this day' : 'Today or earlier: they count as Hired at once') : hireUnknown ? 'Waiting to join. Set it later: they hold the position but go on the PO line (and are billed) only from that date. You are reminded every 2 days.' : undefined}>
               <input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={hireUnknown ? '' : form.hireDate} disabled={hireUnknown}
                 onChange={(e) => { const hireDate = e.target.value; setForm((f) => ({ ...f, hireDate, ...(endByHand.current || !hireDate ? {} : { contractEndDate: contractEndFromHire(hireDate, date?.systemDate) }) })) }} />
               <label className="mt-1.5 inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <input type="checkbox" className="h-3.5 w-3.5" checked={hireUnknown} onChange={(e) => { setHireUnknown(e.target.checked); if (e.target.checked) { setPoStartDate(''); setShowPoStart(false); if (!endByHand.current) setForm((f) => ({ ...f, contractEndDate: '' })) } }} />
+                <input type="checkbox" className="h-3.5 w-3.5" checked={hireUnknown} onChange={(e) => { setHireUnknown(e.target.checked); if (!e.target.checked && !endByHand.current && form.hireDate) setForm((f) => ({ ...f, contractEndDate: contractEndFromHire(f.hireDate, date?.systemDate) })); if (e.target.checked) { setPoStartDate(''); setShowPoStart(false); if (!endByHand.current) setForm((f) => ({ ...f, contractEndDate: '' })) } }} />
                 Not known yet
               </label>
             </Field>
@@ -467,7 +499,7 @@ export default function AddCandidate() {
                   <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
                 )}
                 {can.see.budget && (
-                <Field label="Position budget" hint={budgetFromLine && !selected.poNumber ? `From vacancy #${selected.vacancyId}; change it if needed` : budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
+                <Field label="Position budget" hint={budgetFromLine && !selected.poNumber ? `From vacancy ${posId(selected.vacancyId)}; change it if needed` : budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy ${posId(selected.vacancyId)})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
               <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />
             </Field>
                 )}
@@ -526,8 +558,8 @@ export default function AddCandidate() {
                     <option value="">{vacTitle ? 'Select PO line…' : 'Pick an opening first'}</option>
                     {vacMatches.map((o) => {
                       const twin = vacMatches.filter((x) => x.poNumber === o.poNumber && x.lineNumber === o.lineNumber).length > 1
-                      if (!o.poNumber) return <option key={o.vacancyId} value={o.vacancyId}>No PO yet · #{o.vacancyId}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}</option>
-                      return <option key={o.vacancyId} value={o.vacancyId}>{o.poNumber} · Line {o.lineNumber}{twin ? ` · #${o.vacancyId}${o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}` : ''}</option>
+                      if (!o.poNumber) return <option key={o.vacancyId} value={o.vacancyId}>No PO yet · {posId(o.vacancyId)}{o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}</option>
+                      return <option key={o.vacancyId} value={o.vacancyId}>{o.poNumber} · Line {o.lineNumber}{twin ? ` · ${posId(o.vacancyId)}${o.vacatedByEmployeeId ? ` (replacing ${o.vacatedByEmployeeId})` : ''}` : ''}</option>
                     })}
                   </select>
                 </Field>
@@ -535,7 +567,7 @@ export default function AddCandidate() {
             )}
             {selected && !selected.poNumber && (
               <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                <b>No PO yet.</b> {form.fullName || 'The candidate'} is onboarded into vacancy #{selected.vacancyId} on {selected.projectName} and nothing is billed
+                <b>No PO yet.</b> {form.fullName || 'The candidate'} is onboarded into vacancy {posId(selected.vacancyId)} on {selected.projectName} and nothing is billed
                 until a PO line is assigned to the position (Assign PO on the position). Then they go on that line from their start date.
                 {selected.vacatedByEmployeeId && <> Replacing <b>{selected.vacatedByEmployeeId}</b>.</>}
               </p>
@@ -549,7 +581,7 @@ export default function AddCandidate() {
                 {selected.type === 'VACANCY' && <>
                   {selected.vacatedByEmployeeId && <> · replacing <b>{selected.vacatedByEmployeeId}</b></>}
                   {selected.availableFrom && <> · available from {fmtDate(selected.availableFrom)}</>}
-                  {' '}· fills vacancy #{selected.vacancyId}
+                  {' '}· fills vacancy {posId(selected.vacancyId)}
                 </>}
               </p>
             )}
@@ -599,7 +631,7 @@ export default function AddCandidate() {
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
             {!canSubmit && !submitting && (
               <p className="text-xs text-slate-500">
-                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.join(', ')}` : allocationMissing ? 'Select a PO number and line item.'
+                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.map((k) => LABELS[k]).join(', ')}` : badLinkedin ? 'Check the LinkedIn address.' : allocationMissing ? 'Select a PO number and line item.'
                   : answerMissing ? (replaces ? 'Enter the last working day of the person being replaced.' : 'Say whether this hire replaces someone on the line.') : checking ? 'Checking for duplicates…' : ''}
               </p>
             )}
@@ -636,7 +668,7 @@ function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverL
               <input type="radio" name="replaces" className="mt-1" disabled={done} checked={replaces === String(p.employeePk)} onChange={() => setReplaces(String(p.employeePk))} />
               <span>Yes, replaces <b>{p.name}</b> <span className="font-mono text-xs">{p.employeeId}</span> ({statusText(p)})
                 {p.replacedBy ? <span className="block text-xs">Already replaced by {p.replacedBy}.</span> : !mayFill && <span className="block text-xs">Your role can't fill positions.</span>}
-                {!done && p.openVacancyId && <span className="block text-xs text-slate-600 dark:text-slate-400">Fills their open replacement vacancy #{p.openVacancyId}.</span>}
+                {!done && p.openVacancyId && <span className="block text-xs text-slate-600 dark:text-slate-400">Fills their open replacement vacancy {posId(p.openVacancyId)}.</span>}
                 {!done && !p.openVacancyId && p.status === 'RESIGNING' && <span className="block text-xs text-slate-600 dark:text-slate-400">No replacement was planned; a replacement vacancy is opened and filled.</span>}
               </span>
             </label>
@@ -666,7 +698,7 @@ function ReplacementQuestion({ occ, replaces, setReplaces, leaverLwd, setLeaverL
       })()}
       {loose.length > 0 && useVacancy && (
         <p className="mt-3 text-xs text-slate-700 dark:text-slate-300">Open position{loose.length === 1 ? '' : 's'} on this line:{' '}
-          {loose.map((v, i) => <span key={v.id}>{i > 0 && ', '}<button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => useVacancy(v.id)}>fill #{v.id} ({v.role})</button></span>)}
+          {loose.map((v, i) => <span key={v.id}>{i > 0 && ', '}<button type="button" className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => useVacancy(v.id)}>fill {posId(v.id)} ({v.role})</button></span>)}
           {' '}instead of taking another slot.</p>
       )}
       {error && <p className="mt-2 text-xs font-medium text-rose-600">{error}</p>}
@@ -682,7 +714,7 @@ function ReplacingPicker({ candidates, replaces, leaver, onLine, onChange, leave
   const value = replaces && replaces !== 'extra' ? replaces : ''
   const here = candidates.filter((c) => c.onThisLine), others = candidates.filter((c) => !c.onThisLine)
   const label = (c) => [`${c.fullName} · ${c.employeeId}`, c.status.charAt(0) + c.status.slice(1).toLowerCase() + (c.lastWorkingDay ? ` (last day ${fmtDate(c.lastWorkingDay)})` : ''),
-    `${c.poNumber} L${c.lineNumber}`, c.openVacancyId && `vacancy #${c.openVacancyId}`].filter(Boolean).join(' · ')
+    `${c.poNumber} L${c.lineNumber}`, c.openVacancyId && `vacancy ${posId(c.openVacancyId)}`].filter(Boolean).join(' · ')
   const picked = candidates.find((c) => String(c.employeePk) === value)
   return (
     <div className="mt-3">
@@ -695,7 +727,7 @@ function ReplacingPicker({ candidates, replaces, leaver, onLine, onChange, leave
       </Field>
       {picked && (
         <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-          {picked.openVacancyId ? <>Closes {picked.fullName}'s open vacancy #{picked.openVacancyId}: this hire fills it.</>
+          {picked.openVacancyId ? <>Closes {picked.fullName}'s open vacancy {posId(picked.openVacancyId)}: this hire fills it.</>
             : <>{picked.fullName} has no open vacancy: one is recorded as filled by this hire.</>}
           {!picked.onThisLine && <> This hire still goes on the line chosen above ({picked.fullName} was on {picked.poNumber} line {picked.lineNumber}).</>}
         </p>

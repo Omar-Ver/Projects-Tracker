@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { UserCheck, Check, UserCog, FolderKanban, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
-import { fmtDate, fmtDateTime } from '../format'
+import { fmtDate, fmtDateTime, posId } from '../format'
 
 /** Bell and lists reload when notifications are read. */
 import { NOTIFICATIONS_CHANGED } from './useActions'
@@ -33,9 +33,9 @@ const ACTION_TONE = {
   PROJECT_UPDATED: 'update', PROJECT_MERGED: 'update',
   VACANCY_ON_HOLD: 'wait', EMPLOYEE_NEEDS_PO: 'wait', REPLACEMENT_REQUESTED: 'wait', REHIRE_APPROVAL_REQUESTED: 'wait', LWD_REMOVED: 'wait',
   EMPLOYEE_UNBLACKLISTED: 'wait', REPLACEMENT_REMOVED: 'wait', REHIRE_APPROVAL_WITHDRAWN: 'wait',
-  EMPLOYEE_TRANSFERRED: 'money', RATE_CHANGED: 'money', PO_HISTORY_ADDED: 'money', PO_HISTORY_CHANGED: 'money', PO_HISTORY_REMOVED: 'money',
+  EMPLOYEE_TRANSFERRED: 'money', RATE_CHANGED: 'money', PO_HISTORY_ADDED: 'money', PO_HISTORY_CHANGED: 'money', PO_HISTORY_REMOVED: 'money', PO_CORRECTED: 'money', PO_END_CONTINUED: 'money', PO_END_WAITING: 'money', PO_END_UNDONE: 'money',
   SALARY_CHANGE_SCHEDULED: 'money', SALARY_INCREASE_CANCELLED: 'money', REWARD_ADDED: 'money', REWARD_DELETED: 'money',
-  VACANCY_CREATED: 'money', VACANCY_LINKS_CHANGED: 'money',
+  VACANCY_CREATED: 'money', VACANCY_LINKS_CHANGED: 'money', TEMPORARY_PRICE_CHANGED: 'money',
 }
 export const toneOfAction = (action) => TONES[ACTION_TONE[action]] || TONES.info
 
@@ -93,7 +93,7 @@ export default function FilledNotices({ items, onOpen }) {
         {n.team && <span className="chip">{n.team}</span>}
       </p>
       <p className="mt-1 text-xs text-slate-500">
-        {[n.projectName, n.poNumber ? `PO ${n.poNumber} L${n.lineNumber}` : 'no PO yet', `#${n.vacancyId}`, n.startDate && `starts ${fmtDate(n.startDate)}`, `filled ${fmtDate(n.filledOn?.slice(0, 10))}`].filter(Boolean).join(' · ')}
+        {[n.projectName, n.poNumber ? `PO ${n.poNumber} L${n.lineNumber}` : 'no PO yet', `${posId(n.vacancyId)}`, n.startDate && `starts ${fmtDate(n.startDate)}`, `filled ${fmtDate(n.filledOn?.slice(0, 10))}`].filter(Boolean).join(' · ')}
       </p>
     </>} />
   )
@@ -104,10 +104,10 @@ const ACTION = {
   EMPLOYEE_UPDATED: 'Profile updated', EMPLOYEE_ONBOARDED: 'Onboarded', EMPLOYEE_TRANSFERRED: 'Moved to another PO',
   LWD_SET: 'Last working day set', LWD_CHANGED: 'Last working day changed', LWD_CLEARED: 'Last working day removed',
   START_DATE_CHANGED: 'Start date changed', REWARD_ADDED: 'Reward added', COST_SPLIT_ADDED: 'Cost split added',
-  COST_SPLIT_CANCELLED: 'Cost split cancelled', PO_LINE_CHARGE_ADDED: 'Line charge added', PO_LINE_CHARGE_DELETED: 'Line charge removed', RESIGNATION_RECORDED: 'Marked as resigned', VACANCY_REMOVED: 'Vacancy removed', PO_HISTORY_ADDED: 'Past PO work added', REPLACEMENT_RECORDED: 'Replacement recorded',
+  COST_SPLIT_CANCELLED: 'Cost split cancelled', PO_LINE_CHARGE_ADDED: 'Line charge added', PO_LINE_CHARGE_DELETED: 'Line charge removed', RESIGNATION_RECORDED: 'Marked as resigned', VACANCY_REMOVED: 'Vacancy removed', PO_HISTORY_ADDED: 'Past PO work added', PO_END_CONTINUED: 'Still invoiced after the PO end', PO_END_WAITING: 'PO ended: waiting for a new one', PO_END_UNDONE: 'PO end answer undone', PO_HISTORY_CHANGED: 'PO history corrected', PO_HISTORY_REMOVED: 'PO removed (entered by mistake)', PO_CORRECTED: 'PO corrected (allocated by mistake)', REPLACEMENT_RECORDED: 'Replacement recorded',
   VACANCY_LINKS_CHANGED: 'Replacing / filled by changed', CONTRACT_DATES_FILLED: 'Contract dates filled',
   PROJECT_CREATED: 'Project created', PROJECT_UPDATED: 'Project updated', PROJECT_MERGED: 'Projects merged', PROJECT_DELETED: 'Project deleted',
-  VACANCY_CREATED: 'Position opened', VACANCY_FILLED_WITHOUT_PO: 'Position filled without a PO', VACANCY_TEAM_CHANGED: 'Team changed',
+  TEMPORARY_PRICE_CHANGED: 'Temporary unit price changed', VACANCY_CREATED: 'Position opened', VACANCY_FILLED_WITHOUT_PO: 'Position filled without a PO', VACANCY_TEAM_CHANGED: 'Team changed',
   EMPLOYEE_BLACKLISTED: 'Blacklisted', EMPLOYEE_UNBLACKLISTED: 'Taken off the blacklist', REHIRE_APPROVAL_REQUESTED: 'Re-hire sent for approval',
   REHIRE_APPROVED: 'Re-hire approved', REHIRE_DECLINED: 'Re-hire declined', REHIRE_APPROVAL_WITHDRAWN: 'Re-hire request withdrawn', CANDIDATE_DROPPED: 'Dropped the offer',
 }

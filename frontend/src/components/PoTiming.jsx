@@ -29,3 +29,24 @@ export function PoDates({ po, today, className = '' }) {
     </span>
   )
 }
+
+const STATE = {
+  ENDED: { label: 'PO ended', tone: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200' },
+  CLOSED: { label: 'PO closed', tone: 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200' },
+  CONTINUES: { label: 'PO ended · still invoiced', tone: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' },
+  WAITING: { label: 'Waiting for a PO', tone: 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200' },
+}
+
+/** The state of someone's current PO (a profile's currentAssignment): ENDED, CLOSED, CONTINUES, or null while it is active. */
+export function poStateOf(cur, today) {
+  if (!cur || !today) return null
+  if (cur.poClosed) return 'CLOSED'
+  if (!cur.poEndDate || cur.poEndDate >= today) return null
+  return cur.pastEndUntil && cur.pastEndUntil >= today ? 'CONTINUES' : 'ENDED'
+}
+
+/** Beside someone's PO when it is no longer active; nothing while it is. */
+export function PoStateTag({ state, className = '' }) {
+  const s = STATE[state]
+  return s ? <span className={`inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${s.tone} ${className}`}>{s.label}</span> : null
+}

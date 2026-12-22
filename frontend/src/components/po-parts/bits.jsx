@@ -4,11 +4,12 @@ export function MobileLabel({ children }) {
 }
 
 /** Compact headcount: active, resigning, vacant (the last two only when there are any). Each count stays beside its word. */
-export function People({ m }) {
+export function People({ m, noPo = 0 }) {
   const item = 'whitespace-nowrap'
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs font-normal">
       <span className={item}><b className="text-sm tabular-nums text-slate-900 dark:text-white">{m.activeEmployees}</b> active</span>
+      {noPo > 0 && <span className={`${item} text-amber-700 dark:text-amber-400`} title="Working without a PO yet">+ <b className="text-sm tabular-nums">{noPo}</b> no PO yet</span>}
       {m.resigningEmployees > 0 && <span className={`${item} text-amber-700 dark:text-amber-400`}><b className="text-sm tabular-nums">{m.resigningEmployees}</b> resigning</span>}
       {m.openVacancies > 0 && <span className={`${item} text-sky-700 dark:text-sky-400`}><b className="text-sm tabular-nums">{m.openVacancies}</b> vacant</span>}
     </div>

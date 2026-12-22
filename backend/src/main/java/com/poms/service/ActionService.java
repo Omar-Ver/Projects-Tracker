@@ -56,7 +56,7 @@ public class ActionService {
     public record NoPoItem(Long vacancyId, String role, Long projectId, String projectName, LocalDate availableFrom,
                            LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, String notes,
                            /* filled before the PO arrived: who works there unbilled until the PO line is assigned */
-                           String filledByEmployeeId, String filledByName, Long filledByPk) {}
+                           String filledByEmployeeId, String filledByName, Long filledByPk, LocalDate filledAt) {}
 
     /** A vacant position someone filled: for information only, gone for a user once they have read it. */
     public record FilledItem(String key, Long vacancyId, String role, String projectName, String team, String poNumber,
@@ -90,7 +90,11 @@ public class ActionService {
                                 List<NoPoItem> noPo, List<FilledItem> filled, List<ChangeItem> changes,
                                 List<MissingLwdItem> missingLwd, List<DashboardService.OverLimitLine> overLimit,
                                 /* re-hires of blacklisted people waiting for this user's approval; this user's requests decided (unread) */
-                                List<BlacklistService.ApprovalDto> approvals, List<BlacklistService.ApprovalDto> decisions) {}
+                                List<BlacklistService.ApprovalDto> approvals, List<BlacklistService.ApprovalDto> decisions,
+                                /* dashboard alerts a colleague gave to this user */ List<AssignedItem> assigned) {}
+
+    /** A dashboard alert a colleague gave to the signed-in user; it stays until they mark it done. */
+    public record AssignedItem(String key, String title, String detail, String link, String by, String note, java.time.Instant at) {}
 
     private final com.poms.repository.AuditRepository auditLog;
     private final PoAssignmentRepository assignments;
@@ -103,6 +107,9 @@ public class ActionService {
     private final org.springframework.beans.factory.ObjectProvider<DashboardService> dashboard;
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.beans.factory.ObjectProvider<BlacklistService> blacklist;
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.repository.AlertAssignmentRepository given;
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.repository.AppUserRepository users;
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.security.ClientVisibility visibility;
 
     public ActionService(PoAssignmentRepository assignments, VacantPositionRepository vacancies, ClockService clock,
                          com.poms.repository.PurchaseOrderRepository orders, com.poms.repository.EmployeeRepository employees,
@@ -201,7 +208,13 @@ public class ActionService {
     }
 
     @Transactional(readOnly = true)
-    public ActionSummary list(Long poId) {
+    public ActionSummary list(Long poId) { return list(poId, false); }
+
+    /** Everything that needs action, whichever notifications the user has ticked: the dashboard picks what they may see. */
+    @Transactional(readOnly = true)
+    ActionSummary everything() { return list(null, true); }
+
+    private ActionSummary list(Long poId, boolean all) {
         LocalDate today = clock.today();
         List<ActionItem> items = new ArrayList<>();
         for (PoAssignment a : assignments.findAllWithDetails()) {
@@ -214,6 +227,8 @@ public class ActionService {
             if (reason == null) continue;
             // Already handled: leaving on or before the PO ends (for an open PO).
             if (po.getStatus() == PoStatus.ACTIVE && e.getLastWorkingDay() != null && !e.getLastWorkingDay().isAfter(po.getEndDate())) continue;
+            // confirmed to go on after the PO end: asked again when its money runs out
+            if (po.getStatus() == PoStatus.ACTIVE && a.getPastEndUntil() != null && po.getEndDate().isBefore(today) && !PoEndService.needsDecision(a, today)) continue;
             PoLineItem li = a.getLineItem();
             items.add(new ActionItem("EMPLOYEE", reason, e.getId(), e.getEmployeeId(), e.getFullName(), e.getStatus().name(),
                     e.getLastWorkingDay(), null, po.getId(), po.getPoNumber(), po.getStatus().name(), po.getEndDate(),
@@ -236,23 +251,24 @@ public class ActionService {
                 .thenComparing(i -> i.name() == null ? "" : i.name()));
         // The bell (no PO given) holds only the notifications this user gets; one PO's own panel shows everything on it.
         boolean bell = poId == null;
-        if (bell && !Access.notified(Permission.NOTIFY_PO_ENDING)) items = List.of();
-        List<LineAlert> lines = bell && !Access.notified(Permission.NOTIFY_PO_LINES) ? List.of() : lineAlerts(poId, today);
+        if (bell && !all && !Access.notified(Permission.NOTIFY_PO_ENDING)) items = List.of();
+        List<LineAlert> lines = bell && !all && !Access.notified(Permission.NOTIFY_PO_LINES) ? List.of() : lineAlerts(poId, today);
         return new ActionSummary(
                 (int) items.stream().filter(i -> i.reason().equals("PO_CLOSED")).count(),
                 (int) items.stream().filter(i -> i.reason().equals("PO_EXPIRED")).count(),
                 (int) items.stream().filter(i -> i.reason().equals("PO_ENDING_SOON")).count(), items,
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_CANT_COVER_NEXT_MONTH")).count(),
                 (int) lines.stream().filter(l -> l.reason().equals("LINE_RUNNING_OUT")).count(), lines,
-                bell && Access.notified(Permission.NOTIFY_TEMP_IDS) ? newIds(today) : List.of(),
-                bell && Access.notified(Permission.NOTIFY_NO_PO) ? noPo(today) : List.of(),
-                bell && Access.notified(Permission.NOTIFY_VACANCY_FILLED) ? filled(currentUser()) : List.of(),
-                bell ? changes(currentUser()) : List.of(),
-                bell && Access.notified(Permission.NOTIFY_MISSING_LWD) ? missingLwd() : List.of(),
+                bell && (all || Access.notified(Permission.NOTIFY_TEMP_IDS)) ? newIds(today) : List.of(),
+                bell && (all || Access.notified(Permission.NOTIFY_NO_PO)) ? noPo(today) : List.of(),
+                bell && !all && Access.notified(Permission.NOTIFY_VACANCY_FILLED) ? filled(currentUser()) : List.of(),
+                bell && !all ? changes(currentUser()) : List.of(),
+                bell && (all || Access.notified(Permission.NOTIFY_MISSING_LWD)) ? missingLwd() : List.of(),
                 // lines billed past their budget: the bell for those ticked to be told, the PO's own panel for everyone
-                !bell || Access.notified(Permission.NOTIFY_LINE_OVER_LIMIT) ? dashboard.getObject().overLimitLines(poId) : List.of(),
-                bell ? blacklist.getObject().pendingList() : List.of(),
-                bell ? decisions(currentUser()) : List.of());
+                !bell || all || Access.notified(Permission.NOTIFY_LINE_OVER_LIMIT) ? dashboard.getObject().overLimitLines(poId) : List.of(),
+                bell && !all ? blacklist.getObject().pendingList() : List.of(),
+                bell && !all ? decisions(currentUser()) : List.of(),
+                bell && !all ? assigned(currentUser()) : List.of());
     }
 
     /**
@@ -294,6 +310,16 @@ public class ActionService {
                 ? new ChangeItem(c.key(), c.kind(), c.entityType(), c.entityId(), c.entityRef(), c.action(), c.by(), c.at(), c.details(), names.get(c.entityId()))
                 : c).toList();
     }
+
+    /** Dashboard alerts given to this user, without any that name something they can no longer see. */
+    private List<AssignedItem> assigned(String username) {
+        if (username == null) return List.of();
+        return given.findByAssignedToOrderByAssignedAtDesc(username).stream()
+                .filter(a -> visibility.seesText(a.getTitle() + " " + nz(a.getDetail()) + " " + nz(a.getNote())))
+                .map(a -> new AssignedItem(a.getAlertKey(), a.getTitle(), a.getDetail(), a.getLink(),
+                        users.findByUsername(a.getAssignedBy()).map(AppUser::getFullName).orElse(a.getAssignedBy()), a.getNote(), a.getAssignedAt())).toList();
+    }
+    private static String nz(String s) { return s == null ? "" : s; }
 
     /** The signed-in user's re-hire requests (blacklisted people) that were approved or declined and not read yet. */
     private List<BlacklistService.ApprovalDto> decisions(String username) {
@@ -358,7 +384,8 @@ public class ActionService {
             LocalDate opened = v.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
             out.add(new NoPoItem(v.getId(), v.getRole(), p == null ? null : p.getId(), p == null ? null : p.getName(),
                     v.getAvailableFrom(), opened, Math.max(0, ChronoUnit.DAYS.between(opened, today)), v.getMonthlyRate(), v.getNotes(),
-                    by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), by == null ? null : by.getId()));
+                    by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), by == null ? null : by.getId(),
+                    by == null ? null : ProRata.max(v.getFilledAt(), by.getHireDate())));
         }
         out.sort(Comparator.comparing(NoPoItem::openedOn).thenComparing(NoPoItem::vacancyId));
         return out;

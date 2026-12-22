@@ -53,6 +53,29 @@ public class AttachmentService {
     @Transactional
     public AttachmentDto add(Long employeeId, String originalName, byte[] data, String note, boolean personal, String docType) {
         Employee e = employee(employeeId);
+        Checked f = check(originalName, data);
+        String name = f.name(), type = f.contentType();
+        Kind kind = f.kind();
+        if (personal && kind == Kind.EMAIL)
+            throw ApiException.rule("An e-mail can't be a personal document.", Map.of("file", "Attach the document itself: a PDF, a Word file or a picture."));
+        String n = note == null || note.isBlank() ? null : note.trim();
+        if (n != null && n.length() > 500) n = n.substring(0, 500);
+        String dt = personal ? docType(docType) : null;
+        EmployeeAttachment a = new EmployeeAttachment(e, kind, name, type, n, currentUser(), data);
+        a.setPersonal(personal);
+        a.setDocType(dt);
+        attachments.save(a);
+        // a personal document's note may hold an ID number: the audit names only the document
+        audit.record(personal ? "PERSONAL_DOCUMENT_ADDED" : "ATTACHMENT_ADDED", "Employee", e.getId(), e.getEmployeeId(),
+                personal ? dt + ": " + name : name + " (" + readable(data.length) + ")" + (n == null ? "" : ": " + n));
+        return dto(a);
+    }
+
+    /** A file that may be kept: its clean name, what it really is and how it is served. */
+    record Checked(String name, Kind kind, String contentType) {}
+
+    /** Refuses anything that isn't one of the kinds kept, or isn't what its name says. */
+    static Checked check(String originalName, byte[] data) {
         if (data == null || data.length == 0) throw ApiException.rule("The file is empty.");
         if (data.length > MAX_BYTES) throw ApiException.rule("File too large (max 25 MB).");
         String name = cleanName(originalName);
@@ -72,19 +95,7 @@ public class AttachmentService {
             default -> throw ApiException.rule("This type of file can't be attached.",
                     Map.of("file", "Attach e-mails (.eml, .msg), PDFs, Word files (.doc, .docx) or pictures (.png, .jpg, .gif, .webp). Save an Outlook e-mail with File > Save As, or drag it out of Outlook."));
         }
-        if (personal && kind == Kind.EMAIL)
-            throw ApiException.rule("An e-mail can't be a personal document.", Map.of("file", "Attach the document itself: a PDF, a Word file or a picture."));
-        String n = note == null || note.isBlank() ? null : note.trim();
-        if (n != null && n.length() > 500) n = n.substring(0, 500);
-        String dt = personal ? docType(docType) : null;
-        EmployeeAttachment a = new EmployeeAttachment(e, kind, name, type, n, currentUser(), data);
-        a.setPersonal(personal);
-        a.setDocType(dt);
-        attachments.save(a);
-        // a personal document's note may hold an ID number: the audit names only the document
-        audit.record(personal ? "PERSONAL_DOCUMENT_ADDED" : "ATTACHMENT_ADDED", "Employee", e.getId(), e.getEmployeeId(),
-                personal ? dt + ": " + name : name + " (" + readable(data.length) + ")" + (n == null ? "" : ": " + n));
-        return dto(a);
+        return new Checked(name, kind, type);
     }
 
     @Transactional(readOnly = true)
@@ -111,7 +122,16 @@ public class AttachmentService {
     /** A saved e-mail (.eml or .msg) read for viewing in the app. */
     @Transactional(readOnly = true)
     public com.poms.web.dto.EmployeeDtos.EmailView email(Long employeeId, Long id) {
-        EmailReader.Mail m = mail(find(employeeId, id));
+        return emailView(mail(find(employeeId, id)));
+    }
+
+    /** Any stored e-mail read for viewing (a file of the Talent Pool). */
+    public static com.poms.web.dto.EmployeeDtos.EmailView emailView(FileOut f) { return emailView(mail(f)); }
+
+    /** One of a stored e-mail's own attachments. */
+    public static FileOut emailPart(FileOut f, int index) { return emailPart(mail(f), index); }
+
+    private static com.poms.web.dto.EmployeeDtos.EmailView emailView(EmailReader.Mail m) {
         List<com.poms.web.dto.EmployeeDtos.EmailPart> parts = new java.util.ArrayList<>();
         for (int i = 0; i < m.attachments().size(); i++) {
             EmailReader.Part p = m.attachments().get(i);
@@ -123,16 +143,23 @@ public class AttachmentService {
     /** One of the e-mail's own attachments, to download. */
     @Transactional(readOnly = true)
     public FileOut emailAttachment(Long employeeId, Long id, int index) {
-        List<EmailReader.Part> parts = mail(find(employeeId, id)).attachments();
+        return emailPart(mail(find(employeeId, id)), index);
+    }
+
+    private static FileOut emailPart(EmailReader.Mail mail, int index) {
+        List<EmailReader.Part> parts = mail.attachments();
         if (index < 0 || index >= parts.size()) throw ApiException.notFound("Attachment not found.");
         EmailReader.Part p = parts.get(index);
         return new FileOut(cleanName(p.name()), "application/octet-stream", p.data(), false);
     }
 
-    private static EmailReader.Mail mail(EmployeeAttachment a) {
-        if (a.getKind() != Kind.EMAIL) throw ApiException.rule("This file isn't an e-mail.");
+    private static EmailReader.Mail mail(EmployeeAttachment a) { return mail(new FileOut(a.getFileName(), a.getContentType(), a.getData(), false)); }
+
+    private static EmailReader.Mail mail(FileOut f) {
+        String n = f.fileName().toLowerCase(Locale.ROOT);
+        if (!n.endsWith(".msg") && !n.endsWith(".eml")) throw ApiException.rule("This file isn't an e-mail.");
         try {
-            return EmailReader.read(a.getData(), a.getFileName().toLowerCase(Locale.ROOT).endsWith(".msg"));
+            return EmailReader.read(f.data(), n.endsWith(".msg"));
         } catch (IllegalArgumentException ex) {
             throw ApiException.rule("This e-mail couldn't be shown here: download it and open it in Outlook instead.");
         }
@@ -164,6 +191,7 @@ public class AttachmentService {
             throw ApiException.rule("They already have a caliber CV.", Map.of("cv", "Add other files from the profile's Files card."));
         AttachmentDto added = add(employeeId, originalName, data, "Resume they were added from");
         if (!"PDF".equals(added.kind()) && !"WORD".equals(added.kind())) throw ApiException.rule("Only a PDF or Word resume can be the caliber CV here.");
+        // the LinkedIn profile in it was on the hiring form already: what was saved there counts, also when it was emptied
         return setCv(employeeId, added.id(), true);
     }
 

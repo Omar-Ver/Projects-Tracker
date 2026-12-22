@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Plus, Trash2, Pencil, Lock, Unlock, History as HistoryIcon, ArrowUp, ArrowDown, ArrowUpDown, AlertTriangle, BarChart3, Receipt } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
-import { money, fmtDate, plainAmount, fmtHc } from '../format'
+import { money, fmtDate, plainAmount, fmtHc, posId } from '../format'
 import { ConfirmDialog, IconButton, Modal, ProgressBar, StatusBadge } from './ui'
 import HistoryTimeline from './History'
 import { PositionModal } from './Positions'
@@ -22,7 +22,8 @@ const ActionCenter = lazy(() => import('./ActionCenter'))
 const PoConsumption = lazy(() => import('./PoConsumption'))
 const PoPurgeDialog = lazy(() => import('./PoPurge'), 'PoPurgeDialog')
 
-export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
+/** bare: only the opened part (buttons and lines), for a table whose row already shows the PO's figures. */
+export function PoCard({ po, expandAll, fullPo, projects, onChanged, bare = false }) {
   const { can } = useAuth()
   const navigate = useNavigate()
   const toast = useToast()
@@ -65,7 +66,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
       {sub && <span className="block font-normal normal-case">{sub}</span>}
     </th>
   )
-  const expanded = open || expandAll
+  const expanded = open || expandAll || bare
   // charges on a line without a candidate (loaded when the card is opened)
   const [charges, setCharges] = useState([])
   const [chargeLine, setChargeLine] = useState(null) // the line a charge is being added to
@@ -100,8 +101,8 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
   }
 
   return (
-    <div className="card overflow-hidden">
-      <button onClick={() => setOpen((o) => !o)} className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
+    <div className={bare ? '' : 'card overflow-hidden'}>
+      {!bare && <button onClick={() => setOpen((o) => !o)} className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40">
         <div className="flex items-center gap-2 xl:w-60 xl:shrink-0 2xl:w-72">
           {expanded ? <ChevronDown className="h-4 w-4 text-slate-400" /> : <ChevronRight className="h-4 w-4 text-slate-400" />}
           <div>
@@ -137,7 +138,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                 sub={<span className={Number(m.remainingAfterPlan) < 0 ? 'text-rose-600' : ''} title="Left at the PO end if current staff and open vacancies are billed until then">{plainAmount(m.remainingAfterPlan)} after planned billing</span>} />}
           <Stat label="Staff" wrap value={<People m={m} />} />
         </div>
-      </button>
+      </button>}
       {expanded && (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 bg-slate-50/60 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/20">
           {can.po.edit && <button className="btn-secondary px-2.5 py-1.5 text-xs" disabled={!fullPo} onClick={() => setEditing(true)}><Pencil className="h-3.5 w-3.5" />Edit PO</button>}
@@ -256,7 +257,7 @@ export function PoCard({ po, expandAll, fullPo, projects, onChanged }) {
                       {li.vacancies.map((v) => (
                         <Link key={v.id} to={v.onHold ? `/positions` : `/add?vacancy=${v.id}`} className={`rounded-lg border border-dashed px-2 py-0.5 text-xs font-medium ${v.onHold ? "border-violet-400 bg-violet-50 text-violet-700 hover:bg-violet-100 dark:bg-violet-500/10 dark:text-violet-300" : "border-sky-400 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-500/10 dark:text-sky-300"}`}
                           title={v.onHold ? "On hold: the slot is kept; resume it on the Vacancies page to fill it" : "Open vacancy — click to onboard a replacement"}>
- #{v.id}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {v.availableFrom ? fmtDate(v.availableFrom) : (v.vacatedByEmployeeId ? "after the leaver's last day (not set yet)" : 'now')}
+ {posId(v.id)}{v.vacatedByEmployeeId && ` (ex ${v.vacatedByEmployeeId})`} · from {v.availableFrom ? fmtDate(v.availableFrom) : (v.vacatedByEmployeeId ? "after the leaver's last day (not set yet)" : 'now')}
                         </Link>
                       ))}
                       {li.employees.length === 0 && li.vacancies.length === 0 && <span className="text-xs text-slate-400">Unassigned</span>}

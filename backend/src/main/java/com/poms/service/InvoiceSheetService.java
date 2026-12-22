@@ -4,6 +4,7 @@ import com.poms.domain.Employee;
 import com.poms.repository.EmployeeRepository;
 import com.poms.web.dto.InvoiceDtos.InvoiceLineDto;
 import com.poms.web.dto.InvoiceDtos.InvoicePreview;
+import com.poms.web.dto.InvoiceDtos.WaitingLine;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.ss.util.CellReference;
@@ -61,14 +62,37 @@ public class InvoiceSheetService {
 
     @Transactional(readOnly = true)
     public byte[] xlsx(InvoicePreview p) {
-        String company = settings.get().billingName();
-        LocalDate monthEnd = p.periodEnd() != null ? p.periodEnd() : LocalDate.of(p.year(), p.month(), 1).withDayOfMonth(LocalDate.of(p.year(), p.month(), 1).lengthOfMonth());
-
         // lines grouped by PO, in the invoice's order
         Map<String, List<InvoiceLineDto>> byPo = new LinkedHashMap<>();
         for (InvoiceLineDto l : p.lines()) byPo.computeIfAbsent(l.poNumber(), k -> new ArrayList<>()).add(l);
         if (byPo.isEmpty() && p.poNumber() != null) byPo.put(p.poNumber(), List.of());
         if (byPo.isEmpty()) byPo.put("", List.of());
+        return build(p, byPo, null);
+    }
+
+    /**
+     * The same sheet for the people working in the month without a PO, at their temporary unit price: one worksheet per
+     * project, "Pending" as the PO number. Someone without a price has empty pay cells. Not an invoice, and says so.
+     */
+    @Transactional(readOnly = true)
+    public byte[] waitingXlsx(InvoicePreview p) {
+        Map<String, List<InvoiceLineDto>> byProject = new LinkedHashMap<>();
+        for (WaitingLine w : p.waiting()) {
+            if (w.poEnded() != null) continue;   // still to be confirmed: not waiting for a PO yet
+            if (w.activeDays() == 0) continue;   // days of earlier months are on those months' sheets
+            byProject.computeIfAbsent(w.projectName() == null ? "No project" : w.projectName(), k -> new ArrayList<>())
+                    .add(new InvoiceLineDto("Pending", w.projectName(), "", w.role(), w.employeeId(), w.employeeName(), w.periodFrom(), w.periodTo(),
+                            w.activeDays(), w.totalDays(), w.monthlyRate(), w.amount(), w.activeDays() < w.totalDays(), null, w.currency(), "SERVICE", null));
+        }
+        if (byProject.isEmpty())
+            throw com.poms.common.ApiException.rule("Nobody worked without a PO in this month.");
+        return build(p, byProject, "PO pending: expected amounts, not an invoice");
+    }
+
+    /** One worksheet per group (PO number or project name); footnote: a line under the table, or null. */
+    private byte[] build(InvoicePreview p, Map<String, List<InvoiceLineDto>> groups, String footnote) {
+        String company = settings.get().billingName();
+        LocalDate monthEnd = p.periodEnd() != null ? p.periodEnd() : LocalDate.of(p.year(), p.month(), 1).withDayOfMonth(LocalDate.of(p.year(), p.month(), 1).lengthOfMonth());
 
         Map<String, Optional<Employee>> people = new HashMap<>();
         Map<String, Map<String, BigDecimal>> rates = new HashMap<>(); // PO number -> line number -> monthly price
@@ -79,12 +103,12 @@ public class InvoiceSheetService {
             Set<String> sheetNames = new HashSet<>();
             String monthTag = "Vf-" + Month.of(p.month()).getDisplayName(TextStyle.SHORT, Locale.ENGLISH) + "." + String.format("%02d", p.year() % 100);
 
-            for (Map.Entry<String, List<InvoiceLineDto>> e : byPo.entrySet()) {
-                String po = e.getKey();
+            for (Map.Entry<String, List<InvoiceLineDto>> e : groups.entrySet()) {
+                String group = e.getKey();
                 List<InvoiceLineDto> lines = e.getValue();
                 String cur = lines.stream().map(InvoiceLineDto::currency).filter(Objects::nonNull).findFirst()
                         .orElse(p.currency() == null || "MIXED".equals(p.currency()) ? "" : p.currency());
-                Sheet sh = wb.createSheet(uniqueName(sheetNames, (monthTag + " " + po).trim()));
+                Sheet sh = wb.createSheet(uniqueName(sheetNames, (monthTag + " " + group).trim()));
                 CellStyle money = st.money(cur), moneyTotal = st.moneyTotal(cur);
                 for (int c = 0; c < WIDTHS.length; c++) sh.setColumnWidth(c, WIDTHS[c] * 256);
 
@@ -141,7 +165,8 @@ public class InvoiceSheetService {
                     if (monthly != null) mp.setCellValue(monthly.doubleValue());
                     mp.setCellStyle(money);
                     Cell np = x.createCell(9);
-                    np.setCellValue(l.amount() == null ? 0 : l.amount().doubleValue());
+                    if (l.amount() != null) np.setCellValue(l.amount().doubleValue());
+                    else if (footnote == null) np.setCellValue(0);
                     np.setCellStyle(money);
                     // one-time rewards are highlighted; adjustments (cost splits) are coloured, one-off and ongoing each their own colour
                     String kind = reward ? REWARD : l.adjustment();
@@ -177,6 +202,8 @@ public class InvoiceSheetService {
                         default -> "Ongoing adjustment: cost split for a period of months";
                     }, st.plainLeft);
                 }
+
+                if (footnote != null) put(sh.createRow(k), 0, footnote, st.plainLeft);
 
                 sh.createFreezePane(0, HEAD_ROW + 2);
                 sh.getPrintSetup().setLandscape(true);

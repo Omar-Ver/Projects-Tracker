@@ -8,7 +8,7 @@ const DEFAULT_TO = 'Talent.Acquisition@advansys-esc.com'
 const OLD_TO_KEY = 'poms.replacementEmail.to'
 // per-user settings kept in this browser: default To / Cc, the signature, and the order of the details
 const prefsKey = (user) => `poms.replacementEmail.prefs.${user?.username || user?.email || 'me'}`
-function readPrefs(user) {
+export function readPrefs(user) {
   try { return JSON.parse(localStorage.getItem(prefsKey(user)) || 'null') || {} } catch { return {} }
 }
 function savePrefs(user, patch) {
@@ -17,9 +17,9 @@ function savePrefs(user, patch) {
   return next
 }
 
-const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 /** Keeps the formatting of a pasted signature but drops anything that could run (scripts, event handlers, js: links). */
-function cleanHtml(html) {
+export function cleanHtml(html) {
   if (!html) return ''
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html')
   doc.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,button,title').forEach((n) => n.remove())
@@ -33,18 +33,18 @@ function cleanHtml(html) {
   })
   return doc.body.firstChild.innerHTML.trim()
 }
-const isBlank = (html) => !html || !html.replace(/<(?!img)[^>]*>|&nbsp;|\s/gi, '')
+export const isBlank = (html) => !html || !html.replace(/<(?!img)[^>]*>|&nbsp;|\s/gi, '')
 
 /*
  * Outlook-friendly HTML. Outlook (Word inside) ignores margins on tables, and when a style repeats a property it may
  * keep the first one, so: every style is written once per element, paragraphs have no margins, and blank lines are
  * empty paragraphs, the same as typing Enter in Outlook.
  */
-const FAMILY = 'font-family:Calibri,Arial,sans-serif;font-size:11pt'
+export const FAMILY = 'font-family:Calibri,Arial,sans-serif;font-size:11pt'
 const P = `margin-top:0;margin-bottom:0;${FAMILY};color:#1f2937`
 const BORDER = 'border:1px solid #bfbfbf;padding:5pt 8pt'
-const para = (html) => `<p style="${P}">${html}</p>`
-const BLANK = `<p style="margin-top:0;margin-bottom:0;${FAMILY}">&nbsp;</p>`
+export const para = (html) => `<p style="${P}">${html}</p>`
+export const BLANK = `<p style="margin-top:0;margin-bottom:0;${FAMILY}">&nbsp;</p>`
 /**
  * The e-mail body. ending: 'none' (Outlook adds your signature after it), 'name' ("Best regards," and your name) or
  * 'signature' (the signature saved here, used as it is, so it carries your own sign-off).
@@ -70,7 +70,7 @@ function emailBody({ intro, lines, note, ending, name, signature }) {
  * An Outlook draft (X-Unsent: opens as a new e-mail ready to send). Pictures (the signature logo) go inside the file
  * as attachments the e-mail points to, which is how Outlook itself sends them; it doesn't show pictures written inline.
  */
-function emlDraft({ to, cc, subject, html }) {
+export function emlDraft({ to, cc, subject, html }) {
   const b64 = (t) => { let bin = ''; new TextEncoder().encode(t).forEach((b) => { bin += String.fromCharCode(b) }); return btoa(bin) }
   const wrap = (s) => (s.match(/.{1,76}/g) || []).join('\r\n')
   const pics = []
@@ -98,7 +98,7 @@ function emlDraft({ to, cc, subject, html }) {
  * Puts exactly this HTML on the clipboard (not the browser's re-written copy of it), so Outlook gets the styles as
  * written. Works on plain http too, where the newer clipboard API is blocked.
  */
-function copyHtml(html, text) {
+export function copyHtml(html, text) {
   let done = false
   const onCopy = (e) => { e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', text); e.preventDefault(); done = true }
   document.addEventListener('copy', onCopy)

@@ -37,11 +37,13 @@ public class InvoiceService {
     private final ClockService clock;
     private final CostSplitService costSplits;
     private final LineChargeService lineCharges;
+    private final WaitingForPoService waitingForPo;
 
     public InvoiceService(PoAssignmentRepository assignments, InvoiceRepository invoices, ProjectRepository projects,
                           SettingsService settings, AuditService audit, RewardService rewards,
                           PurchaseOrderRepository orders, ClockService clock, CostSplitService costSplits,
-                          LineChargeService lineCharges) {
+                          LineChargeService lineCharges, WaitingForPoService waitingForPo) {
+        this.waitingForPo = waitingForPo;
         this.costSplits = costSplits;
         this.lineCharges = lineCharges;
         this.orders = orders;
@@ -54,7 +56,12 @@ public class InvoiceService {
 
     /** The draft to generate: POs already invoiced for the month are left out (they are back once that invoice is deleted). */
     @Transactional(readOnly = true)
-    public InvoicePreview preview(InvoiceRequest req) { return preview(req, true, true); }
+    public InvoicePreview preview(InvoiceRequest req) {
+        InvoicePreview p = preview(req, true, true);
+        // someone without a PO belongs to none of the POs chosen; someone whose PO ended still belongs to it
+        return p.withWaiting(waitingForPo.month(YearMonth.of(req.year(), req.month()), req.projectSet(), req.spocSet()).stream()
+                .filter(w -> req.poSet().isEmpty() || w.poNumber() != null && req.poSet().contains(key(w.poNumber()))).toList());
+    }
 
     /** Everything billable in the month, invoiced or not, without the checks (for the dashboard's revenue). */
     @Transactional(readOnly = true)
@@ -255,6 +262,18 @@ public class InvoiceService {
                 .getOrDefault(lineKey(po.getPoNumber(), li.getLineNumber()), BigDecimal.ZERO);
     }
 
+    /** What each line of these POs bills over its life through a month, by line id. */
+    @Transactional(readOnly = true)
+    public Map<Long, BigDecimal> usedByLine(Collection<PurchaseOrder> pos, YearMonth ym) {
+        if (pos.isEmpty()) return Map.of();
+        YearMonth first = pos.stream().map(p -> YearMonth.from(p.getStartDate()).minusMonths(1)).min(Comparator.naturalOrder()).orElse(ym);
+        Map<String, BigDecimal> used = usedThrough(ym, pos.stream().map(PurchaseOrder::getPoNumber).toList(), first);
+        Map<Long, BigDecimal> out = new HashMap<>();
+        for (PurchaseOrder po : pos) for (PoLineItem li : po.getLineItems())
+            out.put(li.getId(), used.getOrDefault(lineKey(po.getPoNumber(), li.getLineNumber()), BigDecimal.ZERO));
+        return out;
+    }
+
     /**
      * PO work entered for dates after its PO ended is billed only while its line stays within budget: refuses the entry
      * (rolling it back) when the line would bill more than its allocated amount through the later of the entry's end,
@@ -292,7 +311,7 @@ public class InvoiceService {
     }
 
     /** The SPOC a PO line answers to: the PO's own, else its project's (upper case; "" when none). */
-    private static String spocOf(PurchaseOrder po, Project project) {
+    static String spocOf(PurchaseOrder po, Project project) {
         String s = po.getSpocName() != null && !po.getSpocName().isBlank() ? po.getSpocName()
                 : project != null && project.getSpocName() != null ? project.getSpocName() : "";
         return s.trim().toUpperCase(Locale.ROOT);
@@ -300,7 +319,7 @@ public class InvoiceService {
 
     @Transactional
     public IssuedInvoice issue(InvoiceRequest req) {
-        InvoicePreview p = preview(req);
+        InvoicePreview p = preview(req, true, true);   // people still waiting for a PO are never invoiced
         if (p.lines().isEmpty()) {
             // a PO is invoiced once a month: what is left out was invoiced already
             Map<String, Set<String>> done = invoicedPos(req.year(), req.month());
@@ -370,7 +389,8 @@ public class InvoiceService {
                     done.setScale(2, java.math.RoundingMode.HALF_UP), state, issueCount.getOrDefault(key, 0)));
         }
         out.sort(Comparator.comparing((PoBillingState p) -> p.projectName() == null ? "" : p.projectName()).thenComparing(PoBillingState::poNumber));
-        return new MonthBillingState(year, month, out, none, partly);
+        return new MonthBillingState(year, month, out, none, partly, waitingForPo.month(YearMonth.of(year, month), Set.of(), Set.of()).stream()
+                .filter(w -> w.activeDays() > 0).map(WaitingLine::projectId).filter(Objects::nonNull).distinct().toList());
     }
 
     /** Deletes (voids) an issued invoice, e.g. one issued by mistake. Drafts are never stored. */
@@ -425,8 +445,11 @@ public class InvoiceService {
             poLabel = pos.isEmpty() ? null : pos.size() <= 3 ? String.join(", ", pos)
                     : String.join(", ", pos.subList(0, 2)) + " +" + (pos.size() - 2) + " more";
         }
+        Map<String, BigDecimal> perPo = new TreeMap<>();
+        for (InvoiceLine l : inv.getLines()) if (l.getPoNumber() != null) perPo.merge(l.getPoNumber(), l.getAmount(), BigDecimal::add);
         return new InvoiceSummary(inv.getId(), inv.getInvoiceNumber(), inv.getBillingYear(), inv.getBillingMonth(), projectName,
-                poLabel, inv.getTotalAmount(), inv.getCurrency(), inv.getLines().size(), inv.getIssuedAt());
+                poLabel, inv.getTotalAmount(), inv.getCurrency(), inv.getLines().size(), inv.getIssuedAt(),
+                inv.getProjectId(), perPo.entrySet().stream().map(e -> new InvoicedPo(e.getKey(), e.getValue())).toList());
     }
 
     private static String note(boolean starts, boolean ends, boolean resignationEnd, PoAssignment a, Employee e) {

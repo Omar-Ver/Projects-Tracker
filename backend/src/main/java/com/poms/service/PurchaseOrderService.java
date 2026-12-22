@@ -410,7 +410,7 @@ public class PurchaseOrderService {
                 vacancies.save(held);
             }
             audit.record("EMPLOYEE_NEEDS_PO", "Employee", e.getId(), e.getEmployeeId(),
-                    "PO " + po.getPoNumber() + " was deleted: needs a PO line (position #" + held.getId() + ")");
+                    "PO " + po.getPoNumber() + " was deleted: needs a PO line (position " + held.getCode() + ")");
         }
         // 5. allocations, then the PO and its lines
         assignments.deleteAll(onPo);
@@ -655,7 +655,7 @@ public class PurchaseOrderService {
         BigDecimal old = v.getMonthlyRate();
         v.setMonthlyRate(req.monthlyRate());
         audit.record("RATE_CHANGED", "PurchaseOrder", poId, po.getPoNumber() + " / line " + v.getLineItem().getLineNumber(),
-                "vacancy #" + v.getId() + ": " + old + " → " + req.monthlyRate());
+                "vacancy " + v.getCode() + ": " + old + " → " + req.monthlyRate());
         return toDto(po, slotUsage());
     }
 
@@ -669,7 +669,7 @@ public class PurchaseOrderService {
             return "(whole allocation since " + a.getStartDate() + ")";
         }
         Employee e = a.getEmployee();
-        java.time.LocalDate last = a.getLineItem().getPurchaseOrder().getEndDate();
+        java.time.LocalDate last = ProRata.max(a.getLineItem().getPurchaseOrder().getEndDate(), a.getPastEndUntil());
         if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(last)) last = e.getLastWorkingDay();
         if (!a.isActive() && a.getEndDate() != null && a.getEndDate().isBefore(last)) last = a.getEndDate();
         if (from.isAfter(last))
@@ -681,6 +681,7 @@ public class PurchaseOrderService {
         PoAssignment next = new PoAssignment(e, a.getLineItem(), from, rate);
         next.setProject(a.getProject());
         next.setBillPastPoEnd(a.isBillPastPoEnd());
+        next.setPastEndUntil(a.getPastEndUntil());
         if (ended) next.close(endedOn, endReason);       // the new rate ends when the allocation did
         assignments.save(next);
         moveSplits(a, next, from, rate);
@@ -815,12 +816,13 @@ public class PurchaseOrderService {
         v.setPositionBudget(req.positionBudget() != null && com.poms.security.Access.seesBudget() ? req.positionBudget() : li == null ? null : li.getPositionBudget());
         v.setNotes(req.notes() == null || req.notes().isBlank() ? null : req.notes().trim());
         if (com.poms.security.Access.can(Permission.TEAMS)) v.setTeam(req.team());   // the team is its own permission
+        v.setSeniority(req.seniority());
         vacancies.save(v);
         if (li != null)
             audit.record("VACANCY_CREATED", "PurchaseOrder", li.getPurchaseOrder().getId(), li.getPurchaseOrder().getPoNumber() + " / line " + li.getLineNumber(),
-                    "vacancy #" + v.getId() + " " + v.getRole() + " for " + p.getName());
+                    "vacancy " + v.getCode() + " " + v.getRole() + " for " + p.getName());
         else
-            audit.record("VACANCY_CREATED", "Project", p.getId(), p.getName(), "vacancy #" + v.getId() + " " + v.getRole() + " - PO missing");
+            audit.record("VACANCY_CREATED", "Project", p.getId(), p.getName(), "vacancy " + v.getCode() + " " + v.getRole() + " - PO missing");
         return DtoMapper.vacancy(v, clock.today());
     }
 
@@ -838,27 +840,36 @@ public class PurchaseOrderService {
         PoLineItem li = usableLine(req.lineItemId(), "lineItemId");
         ClientService.requireSameClient(v.getProject(), li.getPurchaseOrder(), "lineItemId");
         if (v.getProject() == null) v.setProject(li.getPurchaseOrder().getProject());
+        // since when they work without a PO (never before the hiring date)
+        WaitingForPoService.Period waited = hiredWithoutPo == null ? null
+                : WaitingForPoService.period(v, assignments.findByEmployeeIdOrderByStartDateDesc(hiredWithoutPo.getId()));
+        java.time.LocalDate startedWithoutPo = waited != null ? waited.from() : v.getFilledAt();
         v.setLineItem(li);
+        // someone already works on it: the price until now was temporary, from here on it is the PO line's
+        BigDecimal temporary = v.getStatus() == VacancyStatus.FILLED ? v.getMonthlyRate() : null;
         if (req.monthlyRate() != null) v.setMonthlyRate(req.monthlyRate());
-        else if (v.getMonthlyRate() == null) v.setMonthlyRate(li.getMonthlyRate());
+        else if (v.getMonthlyRate() == null || v.getStatus() == VacancyStatus.FILLED) v.setMonthlyRate(li.getMonthlyRate());
+        String priceNote = temporary == null || v.getMonthlyRate() == null || temporary.compareTo(v.getMonthlyRate()) == 0 ? ""
+                : "; temporary unit price " + temporary.toPlainString() + " → " + v.getMonthlyRate().toPlainString();
         if (v.getPositionBudget() == null) v.setPositionBudget(li.getPositionBudget());
         audit.record("VACANCY_PO_ASSIGNED", "PurchaseOrder", li.getPurchaseOrder().getId(), li.getPurchaseOrder().getPoNumber() + " / line " + li.getLineNumber(),
-                "vacancy #" + v.getId() + " " + v.getRole() + " (" + v.getProject().getName() + ") now on this PO");
+                "vacancy " + v.getCode() + " " + v.getRole() + " (" + v.getProject().getName() + ") now on this PO");
         if (hiredWithoutPo != null) {
             PurchaseOrder po = li.getPurchaseOrder();
-            java.time.LocalDate from = v.getFilledAt() == null || v.getFilledAt().isBefore(po.getStartDate()) ? po.getStartDate() : v.getFilledAt();
+            java.time.LocalDate from = ProRata.max(startedWithoutPo, po.getStartDate());
             if (from.isAfter(po.getEndDate()))
                 throw ApiException.rule("PO ends before the person started.", Map.of("lineItemId", "PO " + po.getPoNumber() + " ends " + po.getEndDate()
-                        + ", before " + hiredWithoutPo.getFullName() + " started (" + v.getFilledAt() + ")."));
+                        + ", before " + hiredWithoutPo.getFullName() + " started (" + startedWithoutPo + ")."));
             PoAssignment a = new PoAssignment(hiredWithoutPo, li, from, v.getMonthlyRate());
             a.setProject(v.getProject());
             assignments.save(a);
+            if (startedWithoutPo != null && startedWithoutPo.isBefore(from)) v.keepWaiting(startedWithoutPo, temporary);   // no PO covers those days
             if (hiredWithoutPo.getPositionBudget() == null) hiredWithoutPo.setPositionBudget(v.getPositionBudget());
             String who = hiredWithoutPo.getEmployeeId() + " " + hiredWithoutPo.getFullName();
             audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
-                    who + " billed from " + from + " (hired without a PO into vacancy #" + v.getId() + ")");
+                    who + " billed from " + from + " (hired without a PO into vacancy " + v.getCode() + ")");
             audit.record("EMPLOYEE_TRANSFERRED", "Employee", hiredWithoutPo.getId(), hiredWithoutPo.getEmployeeId(),
-                    "PO arrived: → " + po.getPoNumber() + " / line " + li.getLineNumber() + " from " + from + " (vacancy #" + v.getId() + ")");
+                    "PO arrived: → " + po.getPoNumber() + " / line " + li.getLineNumber() + " from " + from + " (vacancy " + v.getCode() + ")" + priceNote);
         }
         return DtoMapper.vacancy(v, clock.today());
     }
@@ -868,7 +879,7 @@ public class PurchaseOrderService {
         if (Boolean.TRUE.equals(allowed)) return;
         List<VacantPosition> open = vacancies.findByLineItemId(li.getId()).stream().filter(v -> v.getStatus().isLive()).toList();
         if (open.isEmpty()) return;
-        String list = open.stream().map(v -> "#" + v.getId() + (v.getVacatedBy() != null ? " (replacing " + v.getVacatedBy().getEmployeeId()
+        String list = open.stream().map(v -> "" + v.getCode() + (v.getVacatedBy() != null ? " (replacing " + v.getVacatedBy().getEmployeeId()
                 + " " + v.getVacatedBy().getFullName() + ")" : " (" + v.getRole() + ")")).collect(Collectors.joining(", "));
         throw ApiException.conflict("This PO line already has an open vacancy.", Map.of("duplicateVacancy",
                 "PO " + li.getPurchaseOrder().getPoNumber() + " line " + li.getLineNumber() + " already has open vacancy " + list
@@ -1094,9 +1105,7 @@ public class PurchaseOrderService {
         return v.getVacatedBy() == null ? null : v.getVacatedBy().getRole();
     }
 
-    /** The seniority of the person who left this vacancy (a replacement comes in at the same level). */
-    private static String takenSeniority(VacantPosition v) {
-        return v.getVacatedBy() == null ? null : v.getVacatedBy().getSeniority();
-    }
+    /** The level a hire into this vacancy comes in at. */
+    private static String takenSeniority(VacantPosition v) { return v.level(); }
 
 }

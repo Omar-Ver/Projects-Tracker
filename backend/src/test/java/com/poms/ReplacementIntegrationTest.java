@@ -75,6 +75,7 @@ class ReplacementIntegrationTest {
         int n = ++seq;
         Map<String, Object> body = new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", "repl" + n + "@example.test",
                 "phone", "+20100000" + (5000 + n), "role", "Dev", "hireDate", hireDate.toString(), "lineItemId", line));
+        body.put("extra", Map.of("seniority", "Mid"));
         body.putAll(extra);
         return send(post("/api/employees"), body, expected);
     }
@@ -129,7 +130,7 @@ class ReplacementIntegrationTest {
 
         // B resigns too: line 10 already has open vacancy #v1 -> confirm before a second one
         JsonNode dup = lwd(b, today.plusDays(20), true, null, 409);
-        assertThat(dup.get("fieldErrors").get("duplicateVacancy").asText()).contains("#" + v1).contains("Ahmed First");
+        assertThat(dup.get("fieldErrors").get("duplicateVacancy").asText()).contains(String.format("POS-%04d", v1)).contains("Ahmed First");
         assertThat(fetch("/api/employees/" + b).get("status").asText()).isEqualTo("HIRED");   // nothing saved
         long v2 = lwd(b, today.plusDays(20), true, true, 200).get("vacancyCreated").get("id").asLong();
         assertThat(v2).isNotEqualTo(v1);

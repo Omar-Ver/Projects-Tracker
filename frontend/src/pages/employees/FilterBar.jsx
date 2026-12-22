@@ -8,17 +8,6 @@ import { SlidersHorizontal, X } from 'lucide-react'
  * search / sort / action: what goes on the tools line. active: [{ key, label, value, clear }]. children: the panel's groups.
  */
 export function FilterBar({ tabs, total, statuses, onStatuses, search, sort, action, active, onClear, children }) {
-  const [open, setOpen] = useState(false)
-  const box = useRef(null)
-  const button = useRef(null)
-  useEffect(() => {
-    if (!open) return undefined
-    const close = (e) => { if (!box.current?.contains(e.target)) setOpen(false) }
-    // Esc closes a drop-down inside the panel first, then the panel
-    const esc = (e) => { if (e.key === 'Escape' && !box.current?.querySelector('[role="listbox"]')) { setOpen(false); button.current?.focus() } }
-    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
-  }, [open])
   const all = !statuses.length || statuses.length === tabs.length
   const toggle = (k) => onStatuses(statuses.includes(k) ? statuses.filter((x) => x !== k) : [...statuses, k])
   const tab = (key, label, count, on, onClick, dot) => (
@@ -38,38 +27,62 @@ export function FilterBar({ tabs, total, statuses, onStatuses, search, sort, act
       </div>
       <div className="relative flex flex-wrap items-center gap-2 p-4 md:flex-nowrap">
         <div className="w-full min-w-0 md:w-auto md:flex-1">{search}</div>
-        <div ref={box} className="flex-1 md:flex-none">
-          <button ref={button} type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}
-            className={`btn-secondary w-full justify-center whitespace-nowrap ${active.length || open ? '!border-indigo-400 !bg-indigo-50 !text-indigo-700 dark:!border-cyan-400/50 dark:!bg-cyan-400/10 dark:!text-cyan-300' : ''}`}>
-            <SlidersHorizontal className="h-4 w-4" />Filters
-            {active.length > 0 && <span className="rounded-full bg-indigo-600 px-1.5 text-xs leading-5 text-white">{active.length}</span>}
-          </button>
-          {open && (
-            // under the top bar (z-30), above the rest of the page
-            <div role="dialog" aria-label="Filters"
-              className="absolute inset-x-4 top-full z-[24] -mt-2 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xl dark:border-slate-700 dark:bg-surface-card md:left-auto md:w-[36rem]">
-              <div className="space-y-4 divide-y divide-slate-200 dark:divide-slate-700/70 [&>*+*]:pt-4">{children}</div>
-              <div className="mt-4 flex items-center justify-between gap-3">
-                <button type="button" disabled={!active.length} onClick={onClear} className="text-sm font-semibold text-indigo-600 hover:underline disabled:opacity-40 disabled:no-underline dark:text-cyan-300">Clear all</button>
-                <button type="button" className="btn-primary" onClick={() => { setOpen(false); button.current?.focus() }}>Done</button>
-              </div>
-            </div>
-          )}
-        </div>
+        <FiltersButton active={active} onClear={onClear}>{children}</FiltersButton>
         <div className="min-w-0 flex-1 md:w-52 md:flex-none">{sort}</div>
         {action}
       </div>
-      {active.length > 0 && (
-        <div className="-mt-1 flex flex-wrap items-center gap-2 px-4 pb-4">
-          {active.map((a) => (
-            <span key={a.key} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg bg-indigo-50 py-1 pl-2.5 pr-1 text-[13px] text-indigo-800 dark:bg-cyan-400/10 dark:text-cyan-200">
-              <span className="truncate">{a.label}: <b className="font-semibold">{a.value}</b></span>
-              <button type="button" onClick={a.clear} aria-label={`Remove the ${a.label.toLowerCase()} filter`} className="shrink-0 rounded p-1 hover:bg-indigo-100 dark:hover:bg-cyan-400/15"><X className="h-3.5 w-3.5" /></button>
-            </span>
-          ))}
-          <button type="button" onClick={onClear} className="px-1 text-[13px] font-semibold text-indigo-600 hover:underline dark:text-cyan-300">Clear all</button>
+      <FilterTags active={active} onClear={onClear} className="-mt-1 px-4 pb-4" />
+    </div>
+  )
+}
+
+/** The Filters button and its panel (placed under the nearest positioned parent; place: where exactly). active: the filters in use; children: the panel's groups. */
+export function FiltersButton({ active, onClear, place = 'inset-x-4 -mt-2', children }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  const button = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const close = (e) => { if (!box.current?.contains(e.target) && !e.target.closest?.('[role="listbox"]')) setOpen(false) }
+    // Esc closes a drop-down inside the panel first, then the panel
+    const esc = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="listbox"]')) { setOpen(false); button.current?.focus() } }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
+  }, [open])
+  return (
+    <div ref={box} className="flex-1 md:flex-none">
+      <button ref={button} type="button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((o) => !o)}
+        className={`btn-secondary w-full justify-center whitespace-nowrap ${active.length || open ? '!border-indigo-400 !bg-indigo-50 !text-indigo-700 dark:!border-cyan-400/50 dark:!bg-cyan-400/10 dark:!text-cyan-300' : ''}`}>
+        <SlidersHorizontal className="h-4 w-4" />Filters
+        {active.length > 0 && <span className="rounded-full bg-indigo-600 px-1.5 text-xs leading-5 text-white">{active.length}</span>}
+      </button>
+      {open && (
+        // under the top bar (z-30), above the rest of the page
+        <div role="dialog" aria-label="Filters"
+          className={`absolute top-full z-[24] rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-2xl dark:border-slate-700 dark:bg-surface-card md:left-auto md:w-[36rem] ${place}`}>
+          <div className="space-y-4 divide-y divide-slate-200 dark:divide-slate-700/70 [&>*+*]:pt-4">{children}</div>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <button type="button" disabled={!active.length} onClick={onClear} className="text-sm font-semibold text-indigo-600 hover:underline disabled:opacity-40 disabled:no-underline dark:text-cyan-300">Clear all</button>
+            <button type="button" className="btn-primary" onClick={() => { setOpen(false); button.current?.focus() }}>Done</button>
+          </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** The filters in use as tags, each removable. */
+export function FilterTags({ active, onClear, className = '' }) {
+  if (!active.length) return null
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${className}`}>
+      {active.map((a) => (
+        <span key={a.key} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg bg-indigo-50 py-1 pl-2.5 pr-1 text-[13px] text-indigo-800 dark:bg-cyan-400/10 dark:text-cyan-200">
+          <span className="truncate">{a.label}: <b className="font-semibold">{a.value}</b></span>
+          <button type="button" onClick={a.clear} aria-label={`Remove the ${a.label.toLowerCase()} filter`} className="shrink-0 rounded p-1 hover:bg-indigo-100 dark:hover:bg-cyan-400/15"><X className="h-3.5 w-3.5" /></button>
+        </span>
+      ))}
+      <button type="button" onClick={onClear} className="px-1 text-[13px] font-semibold text-indigo-600 hover:underline dark:text-cyan-300">Clear all</button>
     </div>
   )
 }

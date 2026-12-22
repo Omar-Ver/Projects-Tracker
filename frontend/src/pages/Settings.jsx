@@ -226,7 +226,17 @@ function RegionalTab({ f, set, errors }) {
 }
 
 function AccessTab({ f, set, errors }) {
+  const day = (k) => <input type="number" min="1" max="365" className="input" value={f[k] ?? ''} onChange={(e) => set(k, e.target.value === '' ? '' : Number(e.target.value))} />
   return (
+    <>
+    <Section title="Talent Pool" description="What a candidate needs before they can be accepted, and when waiting is pointed out.">
+      <Toggle checked={!!f.talentMandatory} onChange={(v) => set('talentMandatory', v)} label="Technical interview and HR assessment are mandatory"
+        description="On: both results are needed to add a candidate, and both must be passed to accept them. Off: preferred, and a reminder shows when one is missing." />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="A position waits too long after (days)" error={errors.talentPositionDays} hint="Counted while it is open, without the days on hold.">{day('talentPositionDays')}</Field>
+        <Field label="A candidate waits too long after (days)" error={errors.talentCandidateDays} hint="Counted from the day they were put on the position.">{day('talentCandidateDays')}</Field>
+      </div>
+    </Section>
     <Section title="System date simulator" description="Lets an administrator move “today” to test resignations and invoices. Turn it off for real use.">
       <Toggle checked={f.dateSimulationEnabled} disabled={!f.dateSimulationAllowedByServer}
         onChange={(v) => set('dateSimulationEnabled', v)}
@@ -236,6 +246,7 @@ function AccessTab({ f, set, errors }) {
           : 'Disabled on this server (ALLOW_DATE_SIMULATION=false).'} />
       {errors.dateSimulationEnabled && <p className="text-xs text-rose-600">{errors.dateSimulationEnabled}</p>}
     </Section>
+    </>
   )
 }
 

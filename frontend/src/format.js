@@ -100,3 +100,15 @@ export function contractEndFromHire(hireIso, todayIsoStr) {
   while (end < today && n < 100) end = termEnd(++n)
   return end
 }
+
+/** A position's ID, e.g. POS-0063 (the same as the server's VacantPosition.code): the same in every status, never used again. */
+export const posId = (id) => (id == null ? '' : `POS-${String(id).padStart(4, '0')}`)
+
+/** Whether a position is one of the IDs typed: POS-0063, pos 63, #63 or part of the number; several with commas or spaces. */
+export function matchesPosId(id, typed) {
+  const terms = String(typed || '').toUpperCase().replace(/POS[\s-]*/g, 'POS-').split(/[\s,;]+/).filter(Boolean)
+  return terms.some((t) => {
+    const exact = t.match(/^(?:POS-|#)0*(\d+)$/)
+    return exact ? String(id) === exact[1] || posId(id).startsWith(t) : posId(id).includes(t)
+  })
+}

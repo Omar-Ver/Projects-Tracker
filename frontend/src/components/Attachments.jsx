@@ -254,7 +254,7 @@ const FRAME_HEAD = '<meta http-equiv="Content-Security-Policy" content="default-
   + '<base target="_blank"><style>body{font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f172a;margin:12px;word-wrap:break-word}img{max-width:100%;height:auto}</style>'
 
 /** Reads a saved e-mail in the app: who, when, subject, the message and its own attachments. */
-function EmailViewer({ base, file, onClose, onOutlook }) {
+export function EmailViewer({ base, file, onClose, onOutlook }) {
   const toast = useToast()
   const [mail, setMail] = useState(null)
   const [error, setError] = useState(null)
@@ -386,7 +386,7 @@ const WORD_STYLE = '<style>body{font:14px/1.55 Calibri,Segoe UI,Arial,sans-serif
   + 'img{max-width:100%;height:auto}</style>'
 
 /** A Word file read here (converted to simple HTML; the layout may differ a little from Word). */
-function WordViewer({ url, file, onClose, onDownload }) {
+export function WordViewer({ url, file, onClose, onDownload }) {
   // first the exact look (the server turns the file into a PDF with LibreOffice), else the simple HTML preview
   const [pdf, setPdf] = useState(null)
   const [html, setHtml] = useState(null)

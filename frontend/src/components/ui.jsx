@@ -45,31 +45,6 @@ export function PageHeader({ title, subtitle, actions, eyebrow }) {
   )
 }
 
-export function KpiCard({ icon: Icon, label, value, unit, title, hint, tone = 'indigo' }) {
-  const tones = {
-    indigo: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-400',
-    emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400',
-    amber: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400',
-    sky: 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400',
-    rose: 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400',
-    violet: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-400',
-    slate: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-  }
-  return (
-    <div className="card flex min-w-0 flex-col p-4" title={title}>
-      <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 text-xs font-semibold uppercase leading-5 tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
-        {Icon && <span className={`shrink-0 rounded-lg p-1.5 ${tones[tone]}`}><Icon className="h-4 w-4" /></span>}
-      </div>
-      <p className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-1.5 font-bold tabular-nums leading-tight tracking-tight">
-        {unit && <span className="text-xs font-semibold text-slate-400">{unit}</span>}
-        <span className="min-w-0 break-words text-xl sm:text-2xl">{value}</span>
-      </p>
-      {hint && <p className="mt-auto pt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
-    </div>
-  )
-}
-
 export function Field({ label, error, hint, children, required, className = '' }) {
   return (
     <div className={className}>

@@ -129,7 +129,7 @@ class EmployeePermissionsIntegrationTest {
                 "startDate", t.minusMonths(1).toString(), "endDate", t.plusMonths(11).toString(),
                 "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 30000, "headcount", 4))), 201);
         long line = po.get("lineItems").get(0).get("id").asLong();
-        long vacancy = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "lineItemId", line), 201).get("id").asLong();
+        long vacancy = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "seniority", "Mid", "lineItemId", line), 201).get("id").asLong();
 
         // only "Fill vacant positions": can hire into the vacancy, not onto a free slot
         call(filler, post("/api/employees"), person("Free Slot Refused", "lineItemId", line), 403);
@@ -141,7 +141,7 @@ class EmployeePermissionsIntegrationTest {
         call(filler, put("/api/employees/" + pk + "/last-working-day"), Map.of("lastWorkingDay", t.plusDays(30).toString(), "requireReplacement", false), 403);
 
         // only "Add new candidates": a free slot yes, a vacancy no
-        long vacancy2 = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "lineItemId", line, "allowDuplicate", true), 201).get("id").asLong();
+        long vacancy2 = call(admin, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "seniority", "Mid", "lineItemId", line, "allowDuplicate", true), 201).get("id").asLong();
         call(adder, post("/api/employees"), person("Vacancy Refused", "vacancyId", vacancy2), 403);
         call(adder, post("/api/employees"), person("Added On Slot", "lineItemId", line, "additionalHeadcount", true), 201);
 
@@ -199,7 +199,7 @@ class EmployeePermissionsIntegrationTest {
         call(hr, post("/api/purchase-orders"), Map.of("poNumber", "PO-HR-REFUSED", "projectId", projectId, "currency", "EGP",
                 "startDate", t.toString(), "endDate", t.plusMonths(6).toString(),
                 "lineItems", List.of(Map.of("lineNumber", "10", "description", "Dev", "monthlyRate", 1000, "headcount", 1))), 403);
-        call(hr, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "lineItemId", line), 403);
+        call(hr, post("/api/vacancies"), Map.of("projectId", projectId, "role", "Dev", "seniority", "Mid", "lineItemId", line), 403);
         call(hr, post("/api/employees/bulk/edit"), Map.of("employeeIds", List.of(pk), "recruiter", "Someone"), 403);
         call(hr, post("/api/employees/" + pk + "/transfer"), Map.of("lineItemId", line, "effectiveDate", t.toString()), 403);
     }

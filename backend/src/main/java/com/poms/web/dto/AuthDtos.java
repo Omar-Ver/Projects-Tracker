@@ -21,7 +21,22 @@ public final class AuthDtos {
                           Instant lastLoginAt, Instant createdAt, Long roleId,
                           /* set by an administrator, shown on the user's own profile */ String hrCode, String email,
                           /* what they are called; not the role */ String title,
-                          /* given to them on top of their role (part of permissions) */ List<String> extraPermissions) {}
+                          /* given to them on top of their role (part of permissions) */ List<String> extraPermissions,
+                          /* the username they picked for signing in (null: none) */ String loginName) {}
+
+    /** Your own username for signing in; empty removes it. */
+    public record LoginNameRequest(@Size(max = 60, message = "At most 30 characters") String loginName) {}
+
+    /** Fingerprint sign-in: one per device. */
+    public record PasskeyDto(Long id, String label, Instant createdAt, Instant lastUsedAt) {}
+    public record PasskeyStart(@NotBlank(message = "Enter your password") String password) {}
+    public record PasskeyOptions(String challenge, String rpId, String site, String userHandle, String userName, String displayName, List<String> existing) {}
+    /** What the browser returns, each part base64url. */
+    public record PasskeyRegistration(@NotBlank @Size(max = 4000) String clientData, @NotBlank @Size(max = 8000) String authenticatorData,
+                                      @NotBlank @Size(max = 2000) String publicKey, int algorithm, @Size(max = 80) String label) {}
+    public record PasskeyLoginOptions(String challenge, String rpId) {}
+    public record PasskeyAssertion(@NotBlank @Size(max = 1400) String id, @NotBlank @Size(max = 4000) String clientData,
+                                   @NotBlank @Size(max = 4000) String authenticatorData, @NotBlank @Size(max = 2000) String signature) {}
 
     /** For whoever sets titles: names and titles only. */
     public record UserTitleDto(Long id, String fullName, String roleLabel, String title, boolean enabled) {}

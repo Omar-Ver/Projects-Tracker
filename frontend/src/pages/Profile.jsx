@@ -14,6 +14,7 @@ import StickerMaker from '../components/StickerMaker'
 import { Tilt } from '../components/Festive'
 import { FESTIVES, FESTIVE_LIST } from '../components/festives'
 import { DelegationPanel } from '../components/Delegation'
+import SignInOptions from '../components/SignInOptions'
 import { ExtraStar } from '../components/ExtraPermissions'
 
 const TILTS = [-6, 4, -3, 6, -4]
@@ -233,13 +234,16 @@ export default function Profile() {
               </div>
               <dl className="mt-5 grid gap-3 sm:grid-cols-3">
                 <Detail icon={BadgeCheck} label="HR code" value={p.hrCode} festive={festive} />
-                <Detail icon={Mail} label="Email" value={p.email} festive={festive} />
-                <Detail icon={AtSign} label="Username" value={p.username} festive={festive} mono />
+                <Detail icon={Mail} label="Email" value={p.email || (p.username.includes('@') ? p.username : null)} festive={festive} />
+                <Detail icon={AtSign} label="Username" value={p.loginName || (p.username.includes('@') ? null : p.username)} festive={festive} mono />
               </dl>
               <p className={`mt-3 text-xs ${muted}`}>Your name, HR code and email are kept by your administrator: ask them if something needs changing.</p>
             </div>
           </section>
         </Tilt>
+
+        {/* ---------------- signing in: their own username, and this device's fingerprint */}
+        <SignInOptions profile={p} onProfile={setP} surface={surface} festive={festive} muted={muted} />
 
         {/* ---------------- delegation: lending some permissions to someone else for a period */}
         <DelegationPanel surface={surface} festive={festive} muted={muted} />

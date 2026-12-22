@@ -82,6 +82,29 @@ public class ExcelExportService {
         };
     }
 
+    /** A table put together on screen: one sheet, a titled table per group. Text stays text, whatever it starts with. */
+    public File table(com.poms.web.dto.ExportDtos.TableRequest req) {
+        List<Col<List<Object>>> cols = new ArrayList<>();
+        for (int i = 0; i < req.columns().size(); i++) {
+            int at = i;
+            cols.add(new Col<>(req.columns().get(i), r -> {
+                Object v = at < r.size() ? r.get(at) : null;
+                if (v == null || v instanceof Number) return v;
+                String s = v.toString();
+                return s.length() > 32000 ? s.substring(0, 32000) : s;
+            }));
+        }
+        try (XSSFWorkbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            TableStyles ts = new TableStyles(wb);
+            Sheet sh = wb.createSheet(WorkbookUtil.createSafeSheetName(req.name()));
+            int r = 0;
+            for (var g : req.groups()) r = block(sh, ts, r, g.title() == null || g.title().isBlank() ? req.name() : g.title(), g.rows(), cols) + 1;
+            fit(sh, cols.size());
+            wb.write(out);
+            return new File(req.name().replaceAll("[^A-Za-z0-9 _-]", " ").trim().replaceAll("\\s+", "-").toLowerCase(Locale.ROOT) + "-" + clock.today() + ".xlsx", out.toByteArray());
+        } catch (IOException e) { throw new IllegalStateException("Could not build the Excel file", e); }
+    }
+
     /** The chosen people only (the bulk bar's "Export to Excel"). */
     public byte[] employees(List<Long> ids) {
         return export(new ExcelExportRequest("EMPLOYEES", ids, null, null, null, null, null, null, false, null, null, "LIST")).bytes();
@@ -95,7 +118,7 @@ public class ExcelExportService {
             default -> names(employeeColumns());
         };
         List<String> wanted = switch (source == null ? "" : source.toUpperCase()) {
-            case "VACANCIES" -> List.of("Vacancy #", "Role", "Team", "Status", "PO", "Line", "Opened on", "Days open");
+            case "VACANCIES" -> List.of("Position ID", "Role", "Team", "Status", "PO", "Line", "Opened on", "Days open");
             case "RENEWALS" -> List.of("Full name", "Role", "Team", "PO", "Line", "Due", "Due by", "Days left");
             default -> List.of("Full name", "Role", "Team", "Status", "PO", "Line", "Hire date", "Contract end");
         };
@@ -156,7 +179,7 @@ public class ExcelExportService {
     private static List<Col<VacancyDto>> vacancyColumns() {
         boolean bud = Access.seesBudget();
         List<Col<VacancyDto>> c = new ArrayList<>(List.of(
-                new Col<>("Vacancy #", VacancyDto::id), new Col<>("Status", v -> label(v.status())),
+                new Col<>("Position ID", v -> com.poms.domain.VacantPosition.code(v.id())), new Col<>("Status", v -> label(v.status())),
                 new Col<>("Project", v -> project(v.projectName())), new Col<>("Role", VacancyDto::role), new Col<>("Team", VacancyDto::team),
                 new Col<>("PO", v -> v.poMissing() ? "No PO yet" : v.poNumber()), new Col<>("Line", VacancyDto::lineNumber),
                 new Col<>("Line description", VacancyDto::lineDescription)));

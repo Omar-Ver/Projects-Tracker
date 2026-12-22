@@ -12,6 +12,7 @@ import { BulkBar } from '../../components/BulkActions'
 import { NO_TEAM, TeamFilter, TeamInput, teamMatches } from '../../components/Teams'
 import { HrCode } from '../../components/FieldUpdates'
 import { SpecialPriceTag } from '../../components/UnitPrice'
+import { PoStateTag } from '../../components/PoTiming'
 import { updateBody } from '../../components/employeeUpdate'
 import { sortRows, SortPicker, SortHeader, PositionFilter, facetRows, facetOptions, positionMatches, digits } from './listTools'
 import { FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
@@ -439,7 +440,7 @@ export function EmployeeTable() {
                 </> : <p className="text-xs text-slate-400">Hidden</p>}
               </td>
               <td className="px-4 py-3 text-sm">
-                {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p></> : e.status === 'RESIGNED' ? <span className="text-slate-400">—</span>
+                {e.currentPoNumber ? <><p className="font-medium">{e.currentPoNumber} · L{e.currentLineNumber}</p><p className="break-words text-xs text-slate-500">{e.projectName}</p><PoStateTag state={e.poState} className="mt-1" /></> : e.status === 'RESIGNED' ? <span className="text-slate-400">—</span>
                   : can.emp.move ? <button className="btn-secondary px-2 py-1 text-xs" onClick={(ev) => { ev.stopPropagation(); setMove(e) }} title="Put them on a PO line"><ArrowRightLeft className="h-3.5 w-3.5" />Assign PO</button>
                   : <span className="inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30" title="Not on a PO yet: someone allowed to allocate people will assign one">PO required</span>}
               </td>
@@ -482,7 +483,7 @@ export function EmployeeTable() {
               <StatusBadge status={employeeStatus(e)} />
             </div>
             <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
-              <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? `${e.currentPoNumber} · L${e.currentLineNumber}` : e.status === 'RESIGNED' ? '—' : can.emp.move ? <button className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}>Assign PO</button> : <span className="text-amber-700 dark:text-amber-300">PO required</span>}</dd></div>
+              <div><dt className="text-slate-400">PO</dt><dd className="font-medium">{e.currentPoNumber ? <>{e.currentPoNumber} · L{e.currentLineNumber} <PoStateTag state={e.poState} /></> : e.status === 'RESIGNED' ? '—' : can.emp.move ? <button className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={(ev) => { ev.stopPropagation(); setMove(e) }}>Assign PO</button> : <span className="text-amber-700 dark:text-amber-300">PO required</span>}</dd></div>
               <div><dt className="text-slate-400">Project</dt><dd className="break-words">{e.projectName || '—'}</dd></div>
               {can.see.unitPrice && <div><dt className="text-slate-400">Unit price</dt><dd className="tabular-nums">{e.billingRate ? money(e.billingRate, e.currency) : '—'} <SpecialPriceTag price={e.billingRate} linePrice={e.linePrice} currency={e.currency} /></dd></div>}
               <div><dt className="text-slate-400">{e.lastWorkingDay ? 'LWD' : 'Hired'}</dt><dd>{fmtDate(e.lastWorkingDay || e.hireDate)}</dd></div>

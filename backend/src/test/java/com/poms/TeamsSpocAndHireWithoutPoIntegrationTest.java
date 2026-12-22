@@ -89,11 +89,11 @@ class TeamsSpocAndHireWithoutPoIntegrationTest {
     void teamsOnPositionsAreListedAndNeedThePermission() throws Exception {
         long projectId = send(post("/api/projects"), Map.of("name", "Team Project", "clientName", "Client"), 201, FULL).get("id").asLong();
 
-        long withTeam = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Backend Dev", "team", "  Payments  "), 201, FULL).get("id").asLong();
+        long withTeam = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Backend Dev", "seniority", "Mid", "team", "  Payments  "), 201, FULL).get("id").asLong();
         assertThat(vacancy(withTeam).get("team").asText()).isEqualTo("Payments");
 
         // without the Teams permission the team is ignored on create, and the team endpoint is refused
-        long noTeam = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Frontend Dev", "team", "Cards"), 201, BASIC).get("id").asLong();
+        long noTeam = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Frontend Dev", "seniority", "Mid", "team", "Cards"), 201, BASIC).get("id").asLong();
         assertThat(vacancy(noTeam).get("team").isNull()).isTrue();
         send(put("/api/vacancies/" + noTeam + "/team"), Map.of("team", "Cards"), 403, BASIC);
 
@@ -176,7 +176,7 @@ class TeamsSpocAndHireWithoutPoIntegrationTest {
     void onboardOntoAPositionWithoutAPoThenAssignThePo() throws Exception {
         LocalDate today = clock.today();
         long projectId = send(post("/api/projects"), Map.of("name", "Early Hire Project", "clientName", "Client"), 201, FULL).get("id").asLong();
-        long vid = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Data Engineer", "team", "Data"), 201, FULL).get("id").asLong();
+        long vid = send(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Data Engineer", "seniority", "Mid", "team", "Data"), 201, FULL).get("id").asLong();
 
         // only offered to people who may onboard without a PO
         boolean offered = false;

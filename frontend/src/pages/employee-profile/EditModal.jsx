@@ -4,6 +4,7 @@ import { api, errorText } from '../../api'
 import { useAuth, useSystem, useToast } from '../../context'
 import { contractEndFromHire } from '../../format'
 import { Field, Modal } from '../../components/ui'
+import { linkedinUrl } from '../../components/TakePicture'
 import { TeamInput } from '../../components/Teams'
 
 export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
@@ -18,7 +19,7 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   const leavingOn = emp.resignedOn ?? emp.lastWorkingDay ?? ''
   useEffect(() => {
     if (open) {
-      setF({ employeeId: emp.employeeId, fullName: emp.fullName, email: emp.email ?? '', workEmail: emp.workEmail ?? '', phone: emp.phone ?? '', role: emp.role, hireDate: emp.hireDate,
+      setF({ employeeId: emp.employeeId, fullName: emp.fullName, email: emp.email ?? '', workEmail: emp.workEmail ?? '', phone: emp.phone ?? '', linkedin: emp.linkedin ?? '', role: emp.role, hireDate: emp.hireDate,
         monthlySalary: emp.monthlySalary ?? '', skills: emp.skills ?? '', experienceYears: emp.experienceYears ?? '',
         shortName: emp.shortName ?? '', team: emp.team ?? '', recruiter: emp.recruiter ?? '', seniority: emp.seniority ?? '', noticePeriod: emp.noticePeriod ?? '',
         positionBudget: emp.positionBudget ?? '', resignationReason: emp.resignationReason ?? '', resignedOn: leavingOn, notes: emp.notes ?? '', contractEndDate: emp.contractEndDate ?? '' })
@@ -40,7 +41,16 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   const num = (v) => (v === '' ? null : Number(v))
   // the date was there and the field was emptied: they are not leaving after all (back to Hired)
   const withdrawn = !!leavingOn && !f.resignedOn
+  // the same people who may set the picture; it has a save of its own
+  const mayLinkedin = can.edit.nameId || can.edit.contacts || can.edit.hr || can.admin
+  const findLinkedin = async () => {
+    try {
+      const { linkedin } = await api.get(`/api/employees/${emp.id}/linkedin-in-cv`)
+      if (linkedin) { setF((x) => ({ ...x, linkedin })); toast.info('Found in their CV', 'Check that it is theirs, then save.') } else toast.info('Not in their CV', 'Paste the address of their profile instead.')
+    } catch (e) { toast.error('Could not read the CV', errorText(e)) }
+  }
   const save = async () => {
+    if (f.linkedin.trim() && !linkedinUrl(f.linkedin)) { setErrors({ linkedin: 'Enter a profile address, like linkedin.com/in/their-name.' }); toast.error('Check the LinkedIn address'); return }
     try {
       const resignedOn = f.resignedOn === leavingOn ? (emp.resignedOn ?? null) : (f.resignedOn || null)
       // the work e-mail has its own save (checked for duplicates first, so nothing else is saved if it is taken)
@@ -55,6 +65,7 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
           positionBudget: num(f.positionBudget), resignationReason: f.resignationReason, resignedOn, notes: f.notes, contractEndDate: f.contractEndDate || null,
         },
       })
+      if (mayLinkedin && f.linkedin.trim() !== (emp.linkedin || '')) await api.put(`/api/employees/${emp.id}/linkedin`, { linkedin: f.linkedin.trim() || null })
       if (withdrawn) {
         const res = await api.put(`/api/employees/${emp.id}/withdraw-resignation`)
         toast.success(`${f.employeeId} is back to Hired`, res.messages?.join(' ') || 'Resignation removed.')
@@ -78,6 +89,9 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
           <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Work e-mail" error={errors.workEmail}><input type="email" className={`input ${err('workEmail')}`} value={f.workEmail} onChange={set('workEmail')} placeholder="name@company.com" /></Field></fieldset>
           <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field></fieldset>
         </>}
+        <fieldset disabled={!mayLinkedin} className="contents"><Field label="LinkedIn profile" error={errors.linkedin} className="sm:col-span-2">
+          <div className="flex gap-2"><input className={`input ${err('linkedin')}`} value={f.linkedin} onChange={set('linkedin')} placeholder="linkedin.com/in/their-name" />
+            {!f.linkedin.trim() && <button type="button" className="btn-secondary shrink-0" onClick={findLinkedin}>Find in the CV</button>}</div></Field></fieldset>
         <fieldset disabled={!can.edit.hr} className="contents"><Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field></fieldset>
         <Field label="Team"><TeamInput value={f.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => set('team')({ target: { value: v } })} /></Field>
         <fieldset disabled={!can.edit.hr} className="contents"><Field label="Hire date" required={!emp.hireDatePending} error={errors.hireDate} hint={emp.hireDatePending && !f.hireDate ? 'Not known yet: enter it once it is, and they go on the PO line from that day' : undefined}>

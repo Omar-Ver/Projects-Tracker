@@ -23,8 +23,13 @@ public class EmployeeController {
     private final EmployeeService service;
     private final ResumeParserService resumes;
     private final com.poms.service.EmployeeFieldUpdates fieldUpdates;
+    private final com.poms.service.WaitingForPoService waitingForPo;
+    private final com.poms.service.TalentService talent;
 
-    public EmployeeController(EmployeeService service, ResumeParserService resumes, com.poms.service.EmployeeFieldUpdates fieldUpdates) {
+    public EmployeeController(EmployeeService service, ResumeParserService resumes, com.poms.service.EmployeeFieldUpdates fieldUpdates,
+                              com.poms.service.WaitingForPoService waitingForPo, com.poms.service.TalentService talent) {
+        this.talent = talent;
+        this.waitingForPo = waitingForPo;
         this.service = service; this.resumes = resumes; this.fieldUpdates = fieldUpdates;
     }
 
@@ -74,7 +79,7 @@ public class EmployeeController {
     @PostMapping("/employees")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Onboard a candidate (PO line item or open vacancy is mandatory)")
-    public EmployeeDetail create(@Valid @RequestBody CreateEmployeeRequest req) { return service.create(req); }
+    public EmployeeDetail create(@Valid @RequestBody CreateEmployeeRequest req) { return talent.hire(req); }
 
     public record HireDateRequest(LocalDate hireDate) {}
 
@@ -121,14 +126,17 @@ public class EmployeeController {
     public EmployeeDetail addPast(@PathVariable Long id, @Valid @RequestBody PastAssignmentRequest req) { return service.addPastAssignment(id, req); }
 
     @PutMapping("/employees/{id}/assignments/{assignmentId}")
-    @Operation(summary = "Fix a PO history entry: PO line, period and rate (ended entries) or the start of the current line")
+    @Operation(summary = "Fix a PO entry made by mistake: PO line, period and rate (ended entries), or the line / open position and start of the current one")
     public EmployeeDetail updateHistory(@PathVariable Long id, @PathVariable Long assignmentId, @Valid @RequestBody HistoryEntryRequest req) {
         return service.updateHistoryEntry(id, assignmentId, req);
     }
 
     @DeleteMapping("/employees/{id}/past-assignments/{assignmentId}")
-    @Operation(summary = "Remove a PO history entry entered by mistake (any ended entry; not their current line; not once invoiced)")
-    public EmployeeDetail removePast(@PathVariable Long id, @PathVariable Long assignmentId) { return service.removePastAssignment(id, assignmentId); }
+    @Operation(summary = "Remove a PO entry made by mistake (not once invoiced). extendCurrent: their current line then starts when the removed one did. current: the entry is their current line; they then wait for a PO")
+    public EmployeeDetail removePast(@PathVariable Long id, @PathVariable Long assignmentId, @RequestParam(defaultValue = "false") boolean extendCurrent,
+                                     @RequestParam(defaultValue = "false") boolean current) {
+        return current ? service.removeCurrentAssignment(id, assignmentId) : service.removePastAssignment(id, assignmentId, extendCurrent);
+    }
 
     @PutMapping("/employees/{id}/last-working-day")
     @Operation(summary = "Set / change / remove the Last Working Day, optionally requesting a replacement")
@@ -188,6 +196,11 @@ public class EmployeeController {
     @PutMapping("/vacancies/{id}")
     @Operation(summary = "Change the details of an open or on-hold position: title, team, project, available from, budget, notes")
     public VacancyDto vacancyDetails(@PathVariable Long id, @Valid @RequestBody VacancyDetailsRequest req) { return service.updateVacancyDetails(id, req); }
+
+    @PutMapping("/vacancies/{id}/temporary-price")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Set or clear the temporary unit price of someone working without a PO (shown on the invoice draft, never invoiced)")
+    public void temporaryPrice(@PathVariable Long id, @Valid @RequestBody TemporaryPriceRequest req) { waitingForPo.setPrice(id, req.monthlyRate()); }
 
     @PutMapping("/vacancies/{id}/team")
     @Operation(summary = "Set or clear the team of a vacant position")

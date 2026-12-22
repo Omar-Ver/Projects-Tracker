@@ -44,6 +44,10 @@ public enum Permission {
     BLACKLIST(Kind.CHANGE, Area.HIRING, "Blacklist candidates", "Blacklist people (candidates and former employees) or take them off the blacklist. Blacklisted people can't be added again or re-hired without an approved request"),
     BLACKLIST_APPROVE(Kind.CHANGE, Area.HIRING, "Approve blacklisted re-hires", "Approve or decline requests to add or re-hire a blacklisted person; these requests come to their bell"),
 
+    // the Talent Pool (seeing it is a section of its own)
+    TALENT_EDIT(Kind.CHANGE, Area.HIRING, "Talent Pool: add & assess", "Add candidates from their CV, put them on positions or in the pipeline, and record the technical interview and HR assessment"),
+    TALENT_DECIDE(Kind.CHANGE, Area.HIRING, "Talent Pool: accept & reject", "Accept candidates for a position, reject, discard or delete them. Hiring them still needs \"Fill vacant positions\""),
+
     // candidate profiles: each group of fields on its own, so HR can edit HR details without touching anything else
     EDIT_NAME_ID(Kind.CHANGE, Area.PROFILES, "Name & Employee ID", "Full name, short name and the Employee ID (HR code), including confirming a temporary one"),
     EDIT_CONTACTS(Kind.CHANGE, Area.PROFILES, "Contact details", "Email, work e-mail and phone number"),
@@ -61,6 +65,8 @@ public enum Permission {
 
     // billing
     INVOICES(Kind.CHANGE, Area.BILLING, "Invoices", "Issue invoices"),
+
+    REVENUE_TARGET(Kind.CHANGE, Area.BILLING, "Revenue target", "Set the company's monthly revenue target shown on the Dashboard"),
 
     // records & administration
     DELETE(Kind.CHANGE, Area.ADMIN, "Delete Records", "Permanently delete records in the areas they may change"),
@@ -81,6 +87,7 @@ public enum Permission {
     SEE_PROJECTS(Kind.SECTION, "Clients", "Clients page: each client's projects, SPOCs, POs and staff"),
     SEE_POS(Kind.SECTION, "Purchase Orders", "Purchase orders, line items and open positions"),
     SEE_EMPLOYEES(Kind.SECTION, "Employees & Opened Positions", "Employee list, profiles and opened positions"),
+    SEE_TALENT(Kind.SECTION, "Talent Pool", "Candidates who passed the internal interviews, and the open positions they are for. Off unless ticked for someone"),
     SEE_SPOC(Kind.SECTION, "Client SPOC", "Client SPOC page"),
     SEE_INVOICES(Kind.SECTION, "Monthly Invoices", "Invoices, billing sheets and their amounts"),
     SEE_REWARDS(Kind.SECTION, "Rewards", "One-time rewards"),
@@ -137,6 +144,8 @@ public enum Permission {
             case PO_PRICES, RATE_PAST -> EnumSet.of(SEE_UNIT_PRICE);
             case EMPLOYEE_FILES -> EnumSet.of(SEE_FILES);
             case CLIENT_ACCESS -> EnumSet.of(SEE_PROJECTS);
+            case TALENT_EDIT, TALENT_DECIDE -> EnumSet.of(SEE_TALENT);
+            case REVENUE_TARGET -> EnumSet.of(SEE_DASH_SUMMARY);
             default -> EnumSet.noneOf(Permission.class);
         };
     }
@@ -177,8 +186,8 @@ public enum Permission {
     public static Set<Permission> seeEverything() {
         Set<Permission> out = EnumSet.noneOf(Permission.class);
         // net revenue and its per-person detail are only for the people they are ticked for, never part of a preset
-        // nor are the "updated by" tags or the files on profiles, which are for the specific people they are ticked for
-        for (Permission p : values()) if (p.kind != Kind.CHANGE && p != SEE_NET_REVENUE && p != SEE_NET_REVENUE_PEOPLE && p != SEE_UPDATE_TAGS && p != SEE_FILES) out.add(p);
+        // nor are the "updated by" tags, the files on profiles or the Talent Pool, which are for the specific people they are ticked for
+        for (Permission p : values()) if (p.kind != Kind.CHANGE && p != SEE_NET_REVENUE && p != SEE_NET_REVENUE_PEOPLE && p != SEE_UPDATE_TAGS && p != SEE_FILES && p != SEE_TALENT) out.add(p);
         return out;
     }
 }

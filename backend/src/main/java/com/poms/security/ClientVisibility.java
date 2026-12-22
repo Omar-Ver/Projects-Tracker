@@ -53,6 +53,13 @@ public class ClientVisibility {
         }
     }
 
+    /** Nothing is hidden from the signed-in user (figures for the whole company are really the whole company). */
+    public boolean seesEverything() { return hidden().none(); }
+    /** Whether another (non-administrator) user may see these records; null ids are ignored. */
+    public boolean userSees(String username, Long poId, Long employeeId, Long vacancyId) {
+        Hidden h = compute(username);
+        return !h.orders.contains(poId) && !h.employees.contains(employeeId) && !h.vacancies.contains(vacancyId);
+    }
     public boolean seesClient(Long id) { return !hidden().clients.contains(id); }
     public boolean seesAssignment(Long id) { return !hidden().assignments.contains(id); }
     /** Whether a text (e.g. a filter someone shared) names nothing the user can't see. */
@@ -98,6 +105,8 @@ public class ClientVisibility {
 
     /** Only ids are read, so nothing is loaded for the check. */
     boolean sees(Object o) {
+        // the Talent Pool's history is part of that section
+        if (o instanceof AuditEntry a && "Talent".equals(a.getEntityType()) && OFF.get() == 0 && !Access.can(Permission.SEE_TALENT)) return false;
         Hidden h = hidden();
         if (h.none()) return true;
         if (o instanceof Client c) return !h.clients.contains(c.getId());

@@ -170,7 +170,7 @@ public class RewardService {
         for (PoAssignment a : assignments.findByEmployeeIdOrderByStartDateDesc(e.getId())) {
             PurchaseOrder po = a.getLineItem().getPurchaseOrder();
             LocalDate from = ProRata.max(ProRata.billingStart(a.getStartDate(), po.getStartDate()), e.getHireDate());
-            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), po.getEndDate());
+            LocalDate to = a.billableUntil();
             ProRata.Window w = from == null ? null : ProRata.window(month, from, to);
             if (w == null || a.getMonthlyRate() == null) continue;
             billing = billing.add(ProRata.amount(a.getMonthlyRate(), w.activeDays(), w.totalDays()));

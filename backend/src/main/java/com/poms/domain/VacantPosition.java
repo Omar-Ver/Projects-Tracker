@@ -61,14 +61,43 @@ public class VacantPosition {
     private String heldBy;
     @Column(length = 100)
     private String team;
+    /** The level asked for, when it was chosen; see {@link #level()}. */
+    @Column(length = 50)
+    private String seniority;
 
     /** The candidate this position was requested for from their profile (null = anyone). */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "requested_for_employee_id")
     private Employee requestedFor;
 
+    /** Someone worked on it before their PO started: since when, and their temporary unit price for those days. */
+    private LocalDate waitedFrom;
+    @Column(precision = 14, scale = 2)
+    private BigDecimal temporaryRate;
+
+    public LocalDate getWaitedFrom() { return waitedFrom; }
+    public BigDecimal getTemporaryRate() { return waitedFrom == null ? monthlyRate : temporaryRate; }
+    public void setTemporaryRate(BigDecimal rate) { if (waitedFrom == null) monthlyRate = rate; else temporaryRate = rate; }
+    /** Their PO starts later than they did: remembers the days before it, at the temporary price. */
+    public void keepWaiting(LocalDate from, BigDecimal rate) { this.waitedFrom = from; this.temporaryRate = rate; }
+
     public Employee getRequestedFor() { return requestedFor; }
     public void setRequestedFor(Employee e) { this.requestedFor = e; }
+
+    public void setSeniority(String v) { this.seniority = v == null || v.isBlank() ? null : v.trim(); }
+
+    private static final java.util.regex.Pattern LEVEL = java.util.regex.Pattern.compile("(?i)(?<![\\p{L}\\p{N}])(senior|junior|sr|jr|mid)(?![\\p{L}\\p{N}])");
+
+    /** The level whoever fills it comes in at: the one chosen, else the one in the title, else that of the person who left. Null: not known. */
+    public String level() {
+        if (seniority != null) return seniority;
+        java.util.Set<String> inTitle = new java.util.HashSet<>();
+        var m = LEVEL.matcher(role == null ? "" : role);
+        while (m.find()) inTitle.add(switch (Character.toLowerCase(m.group(1).charAt(0))) { case 's' -> "Senior"; case 'j' -> "Junior"; default -> "Mid"; });
+        if (inTitle.size() == 1) return inTitle.iterator().next();
+        String left = vacatedBy == null ? null : vacatedBy.getSeniority();
+        return left == null || left.isBlank() ? null : left;
+    }
 
     public String getTeam() { return team; }
     public void setTeam(String team) { this.team = team == null || team.isBlank() ? null : team.trim(); }
@@ -122,7 +151,10 @@ public class VacantPosition {
     /** False while the position is waiting for its PO. */
     public boolean hasPo() { return lineItem != null; }
     /** Puts the position on a PO line (when its PO arrives). */
-    public void setLineItem(PoLineItem lineItem) { this.lineItem = lineItem; }
+    public void setLineItem(PoLineItem lineItem) {
+        this.lineItem = lineItem;
+        if (lineItem == null) keepWaiting(null, null);   // waits for a PO again
+    }
     public void setNotes(String v) { this.notes = v; }
 
     protected VacantPosition() {}
@@ -139,13 +171,19 @@ public class VacantPosition {
         this.filledRecordedAt = java.time.Instant.now();
     }
 
+    /** Someone already working goes on in this position: filled, but nobody new to tell people about. */
+    public void holdFor(Employee employee, LocalDate from) { fill(employee, from); this.filledRecordedAt = null; }
+
     /** Merge: the person who filled it is now the kept employee record (status and date unchanged). */
     public void fillBy(Employee employee) { this.filledBy = employee; }
 
     /** Undo a fill (used when the hire who filled it is deleted). */
-    public void reopen() { this.status = VacancyStatus.OPEN; this.filledBy = null; this.filledAt = null; this.filledRecordedAt = null; }
+    public void reopen() { this.status = VacancyStatus.OPEN; this.filledBy = null; this.filledAt = null; this.filledRecordedAt = null; keepWaiting(null, null); }
 
     public Long getId() { return id; }
+    /** The position's ID as people see it, e.g. POS-0063: given once, the same in every status, never used again. */
+    public String getCode() { return code(id); }
+    public static String code(Long id) { return id == null ? null : String.format("POS-%04d", id); }
     public PoLineItem getLineItem() { return lineItem; }
     public BigDecimal getMonthlyRate() { return monthlyRate; }
     public String getRole() { return role; }

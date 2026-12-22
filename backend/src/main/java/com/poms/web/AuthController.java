@@ -27,7 +27,6 @@ import org.springframework.web.bind.annotation.*;
 import com.poms.config.AppProperties;
 
 import java.util.List;
-import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -40,9 +39,12 @@ public class AuthController {
     private final LoginAttemptService attempts;
     private final AuditService audit;
     private final AppProperties props;
+    private final com.poms.service.PasskeyService passkeys;
 
     public AuthController(AuthenticationManager authManager, SecurityContextRepository contexts, UserService users,
-                          LoginAttemptService attempts, AuditService audit, AppProperties props) {
+                          LoginAttemptService attempts, AuditService audit, AppProperties props,
+                          com.poms.service.PasskeyService passkeys) {
+        this.passkeys = passkeys;
         this.authManager = authManager; this.contexts = contexts; this.users = users;
         this.attempts = attempts; this.audit = audit; this.props = props;
     }
@@ -50,7 +52,7 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Sign in; starts a session (cookie)")
     public MeResponse login(@Valid @RequestBody LoginRequest req, HttpServletRequest request, HttpServletResponse response) {
-        String username = req.username().trim().toLowerCase(Locale.ROOT);
+        String username = users.accountName(req.username());   // whichever of their names was typed
         attempts.checkNotLocked(username);
         Authentication auth;
         try {
@@ -64,6 +66,25 @@ public class AuthController {
         }
         attempts.succeeded(username);
         return startSession(auth, request, response);
+    }
+
+    @PostMapping("/login/passkey/options")
+    @Operation(summary = "Start signing in with the device's fingerprint")
+    public PasskeyLoginOptions startPasskey(HttpServletRequest request) { return passkeys.startSignIn(request); }
+
+    @PostMapping("/login/passkey")
+    @Operation(summary = "Sign in with the device's fingerprint; starts a session (cookie)")
+    public MeResponse passkeyLogin(@Valid @RequestBody PasskeyAssertion req, HttpServletRequest request, HttpServletResponse response) {
+        String username;
+        try {
+            username = passkeys.signIn(req, request);
+        } catch (ApiException e) {
+            passkeys.owner(req.id()).ifPresent(name -> audit.record("SIGN_IN_FAILED", "User", name, "fingerprint refused"));
+            throw e;
+        }
+        var details = users.loadUserByUsername(username);
+        if (!details.isEnabled()) throw new ApiException(HttpStatus.UNAUTHORIZED, "This account is disabled. Contact an administrator.", null);
+        return startSession(UsernamePasswordAuthenticationToken.authenticated(details, null, details.getAuthorities()), request, response);
     }
 
     /** Demo accounts offered on the login page; empty unless DEMO_LOGINS=true. */

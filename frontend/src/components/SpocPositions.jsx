@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Briefcase, UserPlus } from 'lucide-react'
 import { useAuth } from '../context'
-import { fmtDate } from '../format'
+import { fmtDate, posId } from '../format'
 import { PoMissingBadge } from './Positions'
 
 const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
@@ -47,7 +47,7 @@ export function SpocPositionsList({ positions }) {
                   {v.status === 'FILLED' && <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-700 dark:bg-sky-900/40 dark:text-sky-300">Hired: {v.filledByName}</span>}
                 </span>
                 <span className="mt-0.5 block text-xs text-slate-500">
-                  {v.projectName} · #{v.id}{v.poNumber ? ` · ${v.poNumber} L${v.lineNumber}` : ''}{v.availableFrom ? ` · needed from ${fmtDate(v.availableFrom)}` : ''}
+                  {v.projectName} · {posId(v.id)}{v.poNumber ? ` · ${v.poNumber} L${v.lineNumber}` : ''}{v.availableFrom ? ` · needed from ${fmtDate(v.availableFrom)}` : ''}
                 </span>
               </span>
               {v.status === 'OPEN' && can.emp.fill && (!v.poMissing || can.hireWithoutPo) && (

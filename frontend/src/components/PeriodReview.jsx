@@ -95,7 +95,7 @@ export default function PeriodReview({ from, to, label, projects, version }) {
   )
 
   return (
-    <section className="card mb-6 p-5">
+    <section>
       <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><CalendarRange className="h-5 w-5 text-indigo-500" />What happened in {label}</h2>
         <span className="text-xs text-slate-500">{fmtDate(from)} – {fmtDate(to)}{projects?.length ? ` · ${projects.join(', ')}` : ''} · read from the records; the system date is not moved</span>

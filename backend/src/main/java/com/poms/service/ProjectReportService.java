@@ -47,16 +47,18 @@ public class ProjectReportService {
     private static final Set<String> IDENTITY = Set.of("project", "poNumber", "lineNumber", "description", "employeeId", "employeeName");
     private static final List<String> DEFAULTS = List.of("project", "poNumber", "poStatus", "startDate", "endDate", "months",
             "lineNumber", "description", "employeeId", "employeeName", "personStatus", "onLineFrom",
-            "headcount", "assigned", "working", "waiting", "openVacancies", "freeSlots");
+            "headcount", "assigned", "working", "noPo", "waiting", "openVacancies", "freeSlots");
 
     private final ProjectRepository projects;
     private final PurchaseOrderRepository orders;
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final ClockService clock;
+    private final WaitingForPoService waitingForPo;
 
     public ProjectReportService(ProjectRepository projects, PurchaseOrderRepository orders, PoAssignmentRepository assignments,
-                                VacantPositionRepository vacancies, ClockService clock) {
+                                VacantPositionRepository vacancies, ClockService clock, WaitingForPoService waitingForPo) {
+        this.waitingForPo = waitingForPo;
         this.projects = projects; this.orders = orders; this.assignments = assignments; this.vacancies = vacancies; this.clock = clock;
     }
 
@@ -88,6 +90,7 @@ public class ProjectReportService {
                 col("headcount", "Headcount (PO lines)", "num", true, h, false, PROJECT, PO, LINE),
                 col("assigned", "Candidates assigned", "int", true, h, false, PROJECT, PO, LINE, PERSON),
                 col("working", "Hired & working", "int", true, h, false, PROJECT, PO, LINE, PERSON),
+                col("noPo", "Of them, no running PO", "int", true, h, false, PROJECT, PO, LINE, PERSON),
                 col("waiting", "Waiting to join", "int", true, h, false, PROJECT, PO, LINE, PERSON),
                 col("resigning", "Resigning", "int", true, h, false, PROJECT, PO, LINE, PERSON),
                 col("openVacancies", "Open vacancies", "int", true, h, false, PROJECT, PO, LINE),
@@ -141,7 +144,9 @@ public class ProjectReportService {
             throw ApiException.rule("Unknown people option.", Map.of("people", "Choose current, period or all."));
         String status = req.status() == null || req.status().isBlank() ? null : req.status();
         LocalDate today = clock.today();
-        Ctx c = new Ctx(from, to, to, today, people);
+        List<WaitingForPoService.Stay> stays = waitingForPo.stays();
+        // still on a PO that ended: they are on its line already, only marked
+        Ctx c = new Ctx(from, to, to, today, people, stays.stream().filter(s -> s.ended() != null && s.covers(to)).map(s -> s.ended().getId()).collect(Collectors.toSet()));
 
         Map<Long, List<PoAssignment>> byLine = assignments.findAllWithDetails().stream()
                 .collect(Collectors.groupingBy(a -> a.getLineItem().getId()));
@@ -176,11 +181,19 @@ public class ProjectReportService {
             fillPo(poNode, po, today);
             pn.children.add(poNode);
         }
+        // people without a PO: a group of their own under the project, unless what is asked for is about POs
+        if (status == null && ("all".equals(filter) || "overlap".equals(filter)))
+            for (Node pn : projectNodes.values()) {
+                Node held = heldNode(stays.stream().filter(s -> s.ended() == null && s.project() != null && s.project().getId().equals(pn.project.getId())).toList(), c, level);
+                if (held == null) continue;
+                if (held.own.get("currency") != null) currencies.add((String) held.own.get("currency"));
+                pn.children.add(held);
+            }
         boolean showEmpty = "all".equals(filter) && status == null;    // projects without POs only when nothing narrows the list
         List<Node> roots = projectNodes.values().stream().filter(n -> showEmpty || !n.children.isEmpty())
                 .sorted(Comparator.comparing(n -> n.item, String.CASE_INSENSITIVE_ORDER)).collect(Collectors.toList());
         for (Node pn : roots) {
-            pn.children.sort(Comparator.comparing(n -> (String) n.own.get("poNumber"), String.CASE_INSENSITIVE_ORDER));
+            pn.children.sort(Comparator.comparing((Node n) -> n.held).thenComparing(n -> (String) n.own.get("poNumber"), String.CASE_INSENSITIVE_ORDER));
             fillProject(pn, today);
         }
         boolean mixed = currencies.size() > 1;
@@ -207,7 +220,7 @@ public class ProjectReportService {
         for (Column col : cols) {
             int top = col.levels() == null || col.levels().isEmpty() ? PROJECT : Collections.min(col.levels());
             List<Map<String, Object>> base = outline ? rows.stream().filter(r -> Integer.valueOf(top).equals(r.get("_level"))).toList() : rows;
-            if ("fillPct".equals(col.key())) totals.put("fillPct", pct(sumLong(base, "working"), sumDec(base, "headcount")));
+            if ("fillPct".equals(col.key())) totals.put("fillPct", pct(sumLong(base, "_onLine"), sumDec(base, "headcount")));
             if (!col.total()) continue;
             switch (col.type()) {
                 case "money" -> { if (!mixed) totals.put(col.key(), money(sumDec(base, col.key()))); }
@@ -217,17 +230,17 @@ public class ProjectReportService {
         }
 
         // ---- highlights (on screen and on the PDF's first page)
-        long pos = roots.stream().mapToLong(n -> n.children.size()).sum();
+        long pos = sumLong(roots.stream().map(n -> n.own).toList(), "pos");
         long lineCount = roots.stream().mapToLong(n -> num(n.own.get("lines")).longValue()).sum();
         List<Map<String, Object>> projectRows = roots.stream().map(n -> n.own).toList();
-        long working = sumLong(projectRows, "working"), waiting = sumLong(projectRows, "waiting"), resigning = sumLong(projectRows, "resigning");
+        long working = sumLong(projectRows, "working"), waiting = sumLong(projectRows, "waiting"), resigning = sumLong(projectRows, "resigning"), noPo = sumLong(projectRows, "noPo");
         BigDecimal headcount = sumDec(projectRows, "headcount");
         List<Highlight> highlights = new ArrayList<>(List.of(
                 new Highlight("Projects", String.valueOf(roots.size()), pos + " PO" + (pos == 1 ? "" : "s") + " · " + lineCount + " line" + (lineCount == 1 ? "" : "s")),
                 new Highlight("Headcount (PO lines)", plainNum(headcount), sumLong(projectRows, "freeSlots") + " free slot" + (sumLong(projectRows, "freeSlots") == 1 ? "" : "s")),
                 new Highlight("Candidates assigned", String.valueOf(working + waiting), working + " working · " + waiting + " waiting to join"),
                 new Highlight("Hired & working", String.valueOf(working),
-                        (resigning > 0 ? resigning + " resigning · " : "") + (headcount.signum() > 0 ? pct(working, headcount).toPlainString() + "% of headcount" : "no headcount")),
+                        (resigning > 0 ? resigning + " resigning · " : "") + (noPo > 0 ? noPo + " with no running PO · " : "") + (headcount.signum() > 0 ? pct(sumLong(projectRows, "_onLine"), headcount).toPlainString() + "% of headcount" : "no headcount")),
                 new Highlight("Open vacancies", String.valueOf(sumLong(projectRows, "openVacancies")), "as of " + c.asOf)));
         if (!mixed && !currencies.isEmpty())
             highlights.add(new Highlight("PO value", plain(money(sumDec(projectRows, "value"))) + " " + currencies.iterator().next(),
@@ -238,6 +251,7 @@ public class ProjectReportService {
         notes.add("People are counted as of " + c.asOf + " (the period end). Candidates assigned = hired & working + waiting to join; resigning people are still working until their last day.");
         notes.add("Headcount comes from the PO lines. Free slots = headcount (rounded up per line) − candidates assigned − open vacancies. A project's start and end are its earliest PO start and latest PO end.");
         notes.add("Joined / left in period: people who started on or left a PO line between " + from + " and " + to + ".");
+        if (noPo > 0) notes.add(noPo + (noPo == 1 ? " person works" : " people work") + " without a running PO and count as working: those with no PO yet are under \"" + ReportService.NO_PO + "\" at their temporary unit price, those whose PO ended stay on its line. They are not part of the filled %. " + ReportService.NOT_INVOICED);
         if (mixed) notes.add("The POs use different currencies (" + String.join(", ", currencies) + "): amounts are not added up across currencies, so mixed project and grand totals are left blank.");
         if (!outline && level == PERSON) notes.add("Each row is one person on one PO line. Line figures (headcount, vacancies, value) show at line level or in the organized layout.");
         if (level == PERSON) notes.add(switch (people) {
@@ -298,7 +312,9 @@ public class ProjectReportService {
     }
 
     /** Who counts as what on the snapshot day. */
-    private record Ctx(LocalDate from, LocalDate to, LocalDate asOf, LocalDate today, String people) {
+    private record Ctx(LocalDate from, LocalDate to, LocalDate asOf, LocalDate today, String people, Set<Long> poEnded) {
+        /** Working on a PO that is over, with no decision yet. */
+        boolean onEndedPo(Stint s) { return working(s) && s.parts().stream().anyMatch(a -> poEnded.contains(a.getId())); }
         boolean working(Stint s) {
             Employee e = s.employee();
             return s.covers(asOf) && e.getHireDate() != null && !e.getHireDate().isAfter(asOf)
@@ -337,7 +353,7 @@ public class ProjectReportService {
         }
         String status(Stint s) {
             Employee e = s.employee();
-            if (working(s)) return resigning(s) ? "Resigning" : "Working";
+            if (working(s)) return (resigning(s) ? "Resigning" : "Working") + (onEndedPo(s) ? " · PO ended" : "");
             if (waiting(s)) return "Waiting to join";
             if (e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(asOf) && (s.end() == null || !s.end().isBefore(e.getLastWorkingDay())))
                 return "Left the company";
@@ -354,6 +370,8 @@ public class ProjectReportService {
         final Project project;
         final Map<String, Object> own = new LinkedHashMap<>();
         final List<Node> children = new ArrayList<>();
+        /** The people without a PO, shown where a PO would be. */
+        boolean held;
         Node(int level, String item, Project project) { this.level = level; this.item = item; this.project = project; }
     }
 
@@ -362,7 +380,7 @@ public class ProjectReportService {
         Map<String, Object> m = n.own;
         m.put("lineNumber", li.getLineNumber()); m.put("description", li.getDescription()); m.put("lineRate", money(li.getMonthlyRate()));
         BigDecimal headcount = li.getHeadcount() == null ? BigDecimal.ZERO : li.getHeadcount();
-        long working = 0, waiting = 0, resigning = 0, joined = 0, left = 0;
+        long working = 0, waiting = 0, resigning = 0, joined = 0, left = 0, noPo = 0;
         BigDecimal run = BigDecimal.ZERO;
         List<String> names = new ArrayList<>();
         for (Stint s : stints(as)) {
@@ -372,6 +390,7 @@ public class ProjectReportService {
             if (w) { working++; if (rate != null) run = run.add(rate); }
             if (wt) waiting++;
             if (r) resigning++;
+            if (c.onEndedPo(s)) noPo++;
             if (j) joined++;
             if (l) left++;
             if (w || wt) names.add(s.employee().getFullName() + (wt ? " (waiting)" : r ? " (resigning)" : ""));
@@ -379,11 +398,70 @@ public class ProjectReportService {
         }
         long open = vs.stream().filter(c::open).count();
         long free = Math.max(0, PurchaseOrderService.slots(headcount) - working - waiting - open);
-        m.put("headcount", hc(headcount)); m.put("assigned", working + waiting); m.put("working", working); m.put("waiting", waiting);
+        m.put("headcount", hc(headcount)); m.put("assigned", working + waiting); m.put("working", working); m.put("noPo", noPo); m.put("_onLine", working); m.put("waiting", waiting);
         m.put("resigning", resigning); m.put("openVacancies", open); m.put("freeSlots", free); m.put("fillPct", pct(working, headcount));
         m.put("joined", joined); m.put("left", left); m.put("names", names.isEmpty() ? null : String.join(", ", names));
         m.put("value", money(li.getAllocatedAmount())); m.put("runRate", money(run));
         return n;
+    }
+
+    /** The project's people without a PO, as if on a PO and a line of that name, so they show at every level; null when there are none. */
+    private Node heldNode(List<WaitingForPoService.Stay> stays, Ctx c, int level) {
+        Node line = new Node(LINE, "Waiting for a PO", null), po = new Node(PO, ReportService.NO_PO, null);
+        long working = 0, waiting = 0, resigning = 0, joined = 0, left = 0, count = 0;
+        BigDecimal run = BigDecimal.ZERO;
+        String currency = null;
+        List<String> names = new ArrayList<>();
+        for (WaitingForPoService.Stay s : stays.stream().sorted(Comparator.comparing(s -> Objects.toString(s.employee().getFullName(), ""), String.CASE_INSENSITIVE_ORDER)).toList()) {
+            Employee e = s.employee();
+            boolean w = s.covers(c.asOf()), wt = !w && e.getHireDate() != null && e.getHireDate().isAfter(c.asOf());
+            boolean r = w && e.getStatus() == EmployeeStatus.RESIGNING;
+            // going on a PO line afterwards is joining that line, not joining or leaving twice
+            boolean j = !s.uncovered() && between(s.from(), c.from(), c.to()), l = !s.uncovered() && between(s.to(), c.from(), c.to());
+            boolean listed = switch (c.people()) {
+                case "all" -> true;
+                case "period" -> wt || (!s.from().isAfter(c.to()) && (s.to() == null || !s.to().isBefore(c.from())));
+                default -> w || wt;
+            };
+            if (!w && !wt && !j && !l && !listed) continue;
+            count++;
+            if (w) { working++; if (s.price() != null) run = run.add(s.price()); }
+            if (s.price() != null) currency = s.currency();
+            if (wt) waiting++;
+            if (r) resigning++;
+            if (j) joined++;
+            if (l) left++;
+            if (w || wt) names.add(e.getFullName() + (wt ? " (waiting)" : r ? " (resigning)" : ""));
+            if (level < PERSON || !listed) continue;
+            Node n = new Node(PERSON, e.getFullName() + " · " + e.getEmployeeId(), null);
+            Map<String, Object> m = n.own;
+            m.put("employeeId", e.getEmployeeId()); m.put("employeeName", e.getFullName()); m.put("role", s.position().getRole());
+            m.put("personStatus", w ? (r ? "Resigning" : "Working") + " · no PO yet" : wt ? "Waiting to join"
+                    : s.uncovered() ? "On a PO since" : s.from().isAfter(c.asOf()) ? "Not started" : "Left the company");
+            m.put("hireDate", e.getHireDate()); m.put("lastWorkingDay", e.getLastWorkingDay());
+            m.put("onLineFrom", s.from()); m.put("onLineTo", s.to());
+            m.put("unitPrice", money(s.price()));
+            if (Access.seesSalary()) m.put("salary", money(e.getMonthlySalary()));
+            if (Access.seesMargins()) m.put("margin", s.price() == null || e.getMonthlySalary() == null ? null : money(s.price().subtract(e.getMonthlySalary())));
+            m.put("assigned", w || wt ? 1L : 0L); m.put("working", w ? 1L : 0L); m.put("noPo", w ? 1L : 0L); m.put("waiting", wt ? 1L : 0L);
+            m.put("resigning", r ? 1L : 0L); m.put("joined", j ? 1L : 0L); m.put("left", l ? 1L : 0L);
+            m.put("runRate", money(w && s.price() != null ? s.price() : BigDecimal.ZERO));
+            m.put("_noPo", true);
+            line.children.add(n);
+        }
+        if (count == 0) return null;
+        Map<String, Object> m = line.own;
+        m.put("lineNumber", null); m.put("description", "Waiting for a PO"); m.put("headcount", hc(BigDecimal.ZERO));
+        m.put("assigned", working + waiting); m.put("working", working); m.put("noPo", working); m.put("_onLine", 0L); m.put("waiting", waiting);
+        m.put("resigning", resigning); m.put("openVacancies", 0L); m.put("freeSlots", 0L); m.put("fillPct", null);
+        m.put("joined", joined); m.put("left", left); m.put("names", names.isEmpty() ? null : String.join(", ", names));
+        m.put("value", null); m.put("runRate", money(run)); m.put("_noPo", true);
+        po.held = true;
+        po.children.add(line);
+        po.own.put("poNumber", ReportService.NO_PO); po.own.put("currency", currency); po.own.put("lines", 0L);
+        rollUp(po, true);
+        po.own.put("value", null); po.own.put("_noPo", true);
+        return po;
     }
 
     private Node personNode(Stint s, Ctx c, boolean w, boolean wt, boolean r, boolean j, boolean l, BigDecimal rate) {
@@ -397,7 +475,8 @@ public class ProjectReportService {
         m.put("unitPrice", money(rate));
         if (Access.seesSalary()) m.put("salary", money(e.getMonthlySalary()));
         if (Access.seesMargins()) m.put("margin", rate == null || e.getMonthlySalary() == null ? null : money(rate.subtract(e.getMonthlySalary())));
-        m.put("assigned", w || wt ? 1L : 0L); m.put("working", w ? 1L : 0L); m.put("waiting", wt ? 1L : 0L); m.put("resigning", r ? 1L : 0L);
+        m.put("assigned", w || wt ? 1L : 0L); m.put("working", w ? 1L : 0L); m.put("noPo", c.onEndedPo(s) ? 1L : 0L); m.put("waiting", wt ? 1L : 0L); m.put("resigning", r ? 1L : 0L);
+        if (c.onEndedPo(s)) m.put("_noPo", true);
         m.put("joined", j ? 1L : 0L); m.put("left", l ? 1L : 0L);
         m.put("runRate", w ? money(rate) : money(BigDecimal.ZERO));
         return n;
@@ -420,14 +499,14 @@ public class ProjectReportService {
     private void fillProject(Node n, LocalDate today) {
         Map<String, Object> m = n.own;
         m.put("project", n.project.getName()); m.put("client", n.project.getClientName());
-        LocalDate start = n.children.stream().map(c -> (LocalDate) c.own.get("startDate")).min(Comparator.naturalOrder()).orElse(null);
-        LocalDate end = n.children.stream().map(c -> (LocalDate) c.own.get("endDate")).max(Comparator.naturalOrder()).orElse(null);
+        LocalDate start = n.children.stream().map(c -> (LocalDate) c.own.get("startDate")).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
+        LocalDate end = n.children.stream().map(c -> (LocalDate) c.own.get("endDate")).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
         m.put("startDate", start); m.put("endDate", end);
         m.put("months", start == null ? null : Math.max(1, ChronoUnit.MONTHS.between(start.withDayOfMonth(1), end.withDayOfMonth(1)) + 1));
         m.put("daysToEnd", end == null || end.isBefore(today) ? null : ChronoUnit.DAYS.between(today, end));
-        Set<String> curs = n.children.stream().map(c -> (String) c.own.get("currency")).collect(Collectors.toCollection(TreeSet::new));
+        Set<String> curs = n.children.stream().map(c -> (String) c.own.get("currency")).filter(Objects::nonNull).collect(Collectors.toCollection(TreeSet::new));
         m.put("currency", curs.isEmpty() ? null : curs.size() == 1 ? curs.iterator().next() : "Mixed");
-        m.put("pos", (long) n.children.size());
+        m.put("pos", n.children.stream().filter(c -> !c.held).count());
         m.put("lines", sumLong(n.children.stream().map(c -> c.own).toList(), "lines"));
         rollUp(n, curs.size() <= 1);
     }
@@ -438,8 +517,8 @@ public class ProjectReportService {
         Map<String, Object> m = n.own;
         BigDecimal headcount = sumDec(kids, "headcount");
         m.put("headcount", hc(headcount));
-        for (String k : List.of("assigned", "working", "waiting", "resigning", "openVacancies", "freeSlots", "joined", "left")) m.put(k, sumLong(kids, k));
-        m.put("fillPct", pct(sumLong(kids, "working"), headcount));
+        for (String k : List.of("assigned", "working", "noPo", "_onLine", "waiting", "resigning", "openVacancies", "freeSlots", "joined", "left")) m.put(k, sumLong(kids, k));
+        m.put("fillPct", pct(sumLong(kids, "_onLine"), headcount));
         m.put("value", sameCurrency ? money(sumDec(kids, "value")) : null);
         m.put("runRate", sameCurrency ? money(sumDec(kids, "runRate")) : null);
     }

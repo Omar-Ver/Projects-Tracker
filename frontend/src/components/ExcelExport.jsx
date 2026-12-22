@@ -62,7 +62,7 @@ export default function ExcelExportModal({ source: initial = 'EMPLOYEES', select
     api.get(`/api/exports/excel/columns?source=${source}`).then((f) => {
       setFields(f)
       let saved = null
-      try { saved = JSON.parse(localStorage.getItem(`poms:export-columns:${source}`)) } catch { /* ignore */ }
+      try { saved = JSON.parse(localStorage.getItem(`poms:export-columns:${source}`))?.map((c) => (c === "Vacancy #" ? "Position ID" : c)) } catch { /* ignore */ }
       const kept = Array.isArray(saved) ? saved.filter((c) => f.all.includes(c)) : []
       setColumns(kept.length ? kept : f.defaults)
     }).catch(() => { setFields({ all: [], defaults: [] }); setColumns([]) })

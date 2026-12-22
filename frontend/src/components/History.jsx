@@ -6,7 +6,8 @@ import { fmtDateTime } from '../format'
 import { SectionSkeleton } from './ui'
 import { OnBehalf } from './Delegation'
 
-export const actionLabel = (a) => a.toLowerCase().replaceAll('_', ' ').replace(/^\w/, (c) => c.toUpperCase())
+const NAMES = { PO_CORRECTED: 'PO corrected (allocated by mistake)', PO_HISTORY_REMOVED: 'PO removed (entered by mistake)', PO_HISTORY_CHANGED: 'PO history corrected', PO_HISTORY_ADDED: 'Past PO work added', PO_END_CONTINUED: 'Still invoiced after the PO end', PO_END_WAITING: 'PO ended: waiting for a new one', PO_END_UNDONE: 'PO end answer undone', FINGERPRINT_ADDED: 'Fingerprint sign-in added', FINGERPRINT_REMOVED: 'Fingerprint sign-in removed' }
+export const actionLabel = (a) => NAMES[a] || a.toLowerCase().replaceAll('_', ' ').replace(/^\w/, (c) => c.toUpperCase())
 
 export const actionTone = (a) =>
   a.includes('DELETED') || a.includes('FAILED') || a.includes('REVOKED') ? 'bg-rose-500'

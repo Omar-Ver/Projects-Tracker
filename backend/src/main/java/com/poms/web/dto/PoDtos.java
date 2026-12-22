@@ -122,7 +122,9 @@ public final class PoDtos {
             @Size(max = 500) String notes,
             /* the line already has an open vacancy: true = the user confirmed a second one */
             Boolean allowDuplicate,
-            @Size(max = 100) String team) {}
+            @Size(max = 100) String team,
+            /* Junior, Mid, Senior or a custom level; empty = from the title */
+            @Size(max = 50) String seniority) {}
 
     /** Who holds a PO line right now: used to ask "is this new hire replacing someone?" before onboarding. */
     public record LineOccupancy(Long lineItemId, String poNumber, String lineNumber, String description, long slots, long freeSlots,

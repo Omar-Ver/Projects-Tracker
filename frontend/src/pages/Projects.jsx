@@ -1,4 +1,4 @@
-import { SeniorityBadge } from '../components/Seniority'
+import { SeniorityBadge, SeniorityInput, levelInTitle } from '../components/Seniority'
 import { useEffect, useMemo, useState } from 'react'
 import { lazy } from '../lib/lazy'
 import Deferred from '../lib/Deferred'
@@ -6,12 +6,13 @@ import { Link } from 'react-router-dom'
 import { FolderKanban, Plus, Search, Pencil, Trash2, History as HistoryIcon, ArrowRight, Briefcase, GitMerge } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, money } from '../format'
+import { fmtDate, money, posId } from '../format'
 import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, StatusBadge, Tabs, employeeStatus, TableSkeleton } from '../components/ui'
 import { NO_TEAM, TeamFilter, TeamInput, teamMatches, useTeams } from '../components/Teams'
 // the project form: downloaded the first time it is opened
 const ProjectModal = lazy(() => import('../components/po-parts/PoForms'), 'ProjectModal')
 import HistoryTimeline from '../components/History'
+import { PoStateTag } from '../components/PoTiming'
 import { AssignPoModal, OpenPositionsList, PoMissingBadge, PositionModal } from '../components/Positions'
 import { DeleteVacancyDialog } from '../components/VacancyEdit'
 
@@ -61,7 +62,7 @@ export default function Projects({ client } = {}) {
         setPeople(emps.filter((e) => e.status !== 'RESIGNED' && e.projectName))
         setOpenPos(v)
         setProjects(client ? p.filter((x) => String(x.clientId) === String(client.id)) : p)
-        setMetrics(Object.fromEntries(d.projects.map((r) => [r.projectId, r.metrics])))
+        setMetrics(Object.fromEntries(d.projects.map((r) => [r.projectId, { ...r.metrics, noPo: r.waitingForPo }])))
         setPos(o)
       })
       .catch((e) => { setProjects([]); toast.error('Could not load projects', e.message) })
@@ -136,7 +137,7 @@ export default function Projects({ client } = {}) {
                     <td className="td text-center">{p.poCount + (p.sharedPoCount || 0)}{p.sharedPoCount > 0 && <p className="text-[10px] text-slate-500">{p.sharedPoCount} shared</p>}</td>
                     <td className="td text-center tabular-nums">{m ? money(m.totalValue, cur) : '—'}</td>
                     <td className="td text-center">{m ? <div className="mx-auto max-w-[12rem]"><ProgressBar value={m.utilizationPct} /><span className="mt-1 block text-xs text-slate-500">{money(m.utilized, cur)} · {m.utilizationPct}%</span></div> : '—'}</td>
-                    <td className="td text-center">{m?.activeEmployees ?? 0}</td>
+                    <td className="td text-center">{(m?.activeEmployees ?? 0) + (m?.noPo ?? 0)}{m?.noPo > 0 && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">{m.noPo} no PO yet</p>}</td>
                     <td className="td text-center">
                       {(m?.openVacancies ?? 0) + missingPo(p.id)}
                       {missingPo(p.id) > 0 && <p className="mt-1"><PoMissingBadge /> <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">×{missingPo(p.id)}</span></p>}
@@ -249,12 +250,12 @@ function projectPositions(project, people, vacancies) {
   // filled before the PO arrived: the person works on the project but isn't on a PO line yet
   // (other filled vacancies whose person isn't on the project any more are history, not a position now)
   for (const v of [...filledBy.values()].filter((x) => x.poMissing)) {
-    rows.push({ key: `v${v.id}`, kind: 'FILLED', title: v.role, team: v.team, personName: v.filledByName, personCode: v.filledByEmployeeId,
+    rows.push({ key: `v${v.id}`, kind: 'FILLED', title: v.role, seniority: v.seniority, team: v.team, personName: v.filledByName, personCode: v.filledByEmployeeId,
       status: 'FILLED', hasPo: !v.poMissing, po: v.poMissing ? null : `${v.poNumber} · line ${v.lineNumber}`, since: v.filledAt,
       replacing: v.vacatedByName, replacingId: v.vacatedById, vacancyId: v.id, vacancy: v })
   }
   for (const v of mine.filter((x) => x.status !== 'FILLED')) {
-    rows.push({ key: `v${v.id}`, kind: v.status, title: v.role, team: v.team, status: v.status, hasPo: !v.poMissing,
+    rows.push({ key: `v${v.id}`, kind: v.status, title: v.role, seniority: v.seniority, team: v.team, status: v.status, hasPo: !v.poMissing,
       po: v.poMissing ? null : `${v.poNumber} · line ${v.lineNumber}`, since: v.availableFrom, replacing: v.vacatedByName, replacingId: v.vacatedById,
       vacancyId: v.id, vacancy: v, requestedFor: v.requestedForName, daysOpen: v.daysOpen, cancelReason: v.cancelReason })
   }
@@ -330,7 +331,7 @@ function ProjectPositions({ rows, onAssign, canAssign, onEdit, onDelete }) {
                 <tr key={r.key} className="align-top">
                   <td className="td whitespace-normal break-words"><p className="font-medium">{r.title}{r.seniority && <SeniorityBadge value={r.seniority} className="ml-1.5 align-middle" />}</p>
                     {r.team && <p className="text-xs text-slate-500">{r.team}</p>}
-                    {r.vacancyId && <p className="font-mono text-[11px] text-slate-400">vacancy #{r.vacancyId}</p>}</td>
+                    {r.vacancyId && <p className="font-mono text-[11px] text-slate-400">vacancy {posId(r.vacancyId)}</p>}</td>
                   <td className="td whitespace-normal break-words">
                     {r.personName
                       ? <>{r.personId ? <Link to={`/employees/${r.personId}`} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">{r.personName}</Link> : <span className="font-medium">{r.personName}</span>}
@@ -350,7 +351,7 @@ function ProjectPositions({ rows, onAssign, canAssign, onEdit, onDelete }) {
                   </td>
                   {acts && <td className="td whitespace-normal px-1 text-right">{r.vacancy && (r.kind === 'OPEN' || r.kind === 'ON_HOLD') && <>
                     {onEdit && <IconButton icon={Pencil} label="Edit position details" onClick={() => onEdit(r.vacancy)} />}
-                    {onDelete && <IconButton icon={Trash2} label={`Delete position #${r.vacancyId}`} danger onClick={() => onDelete(r.vacancy)} />}</>}</td>}
+                    {onDelete && <IconButton icon={Trash2} label={`Delete position ${posId(r.vacancyId)}`} danger onClick={() => onDelete(r.vacancy)} />}</>}</td>}
                 </tr>
               ))}
             </tbody>
@@ -399,14 +400,14 @@ function ProjectTeams({ people, positions, team, onTeam, teams }) {
                   <span className="font-medium">{e.fullName}</span>
                   <span className="font-mono text-xs text-slate-400">{e.employeeId}</span>
                   <span className="text-slate-500">{e.role}</span><SeniorityBadge value={e.seniority} />
-                  <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">{e.currentPoNumber && <>{e.currentPoNumber} · L{e.currentLineNumber}</>}<StatusBadge status={employeeStatus(e)} /></span>
+                  <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">{e.currentPoNumber && <>{e.currentPoNumber} · L{e.currentLineNumber}<PoStateTag state={e.poState} /></>}<StatusBadge status={employeeStatus(e)} /></span>
                 </Link>
               </li>
             ))}
             {g.positions.map((v) => (
               <li key={`v${v.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2">
                 <span className="font-medium text-sky-700 dark:text-sky-300">{v.role}</span>
-                <span className="font-mono text-xs text-slate-400">#{v.id}</span>
+                <span className="font-mono text-xs text-slate-400">{posId(v.id)}</span>
                 <span className="text-xs text-slate-500">{v.poMissing ? 'PO missing' : `${v.poNumber} · L${v.lineNumber}`}</span>
                 <span className="ml-auto"><StatusBadge status={v.status} /></span>
               </li>
@@ -466,32 +467,38 @@ function MergeProjectsModal({ projects, positionsOf, onClose, onDone }) {
   )
 }
 
-/** Change an open or on-hold position's details: title, team, project, available from, position budget and notes. */
+/** Change an open or on-hold position's details: title, seniority, team, project, available from, position budget and notes. */
 function EditPositionModal({ vacancy: v, projects, onClose, onSaved }) {
   const { can } = useAuth()
   const toast = useToast()
   const [f, setF] = useState({ role: v.role || '', team: v.team || '', projectId: v.projectId ?? '', availableFrom: v.availableFrom || '',
-    positionBudget: v.positionBudget ?? '', notes: v.notes || '' })
+    positionBudget: v.positionBudget ?? '', notes: v.notes || '', seniority: v.seniority || '' })
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState({})
+  const [levelPicked, setLevelPicked] = useState(false)
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  // a level in the new title is followed until one is picked here; taking the word out of the title keeps the level shown
+  const setRole = (e) => { const role = e.target.value; setF((x) => ({ ...x, role, seniority: (!levelPicked && levelInTitle(role)) || x.seniority })) }
   const save = async () => {
     setBusy(true); setErrors({})
     try {
       await api.put(`/api/vacancies/${v.id}`, { role: f.role, team: f.team, projectId: f.projectId === '' ? null : Number(f.projectId),
-        availableFrom: f.availableFrom || null, positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget), notes: f.notes })
-      toast.success('Position updated', `${f.role} · vacancy #${v.id}`)
+        availableFrom: f.availableFrom || null, positionBudget: f.positionBudget === '' ? null : Number(f.positionBudget), notes: f.notes,
+        seniority: f.role === v.role && f.seniority === (v.seniority || '') ? null : f.seniority })
+      toast.success('Position updated', `${f.role} · vacancy ${posId(v.id)}`)
       onSaved()
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not update the position', errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <Modal open onClose={onClose} title={`Edit position · vacancy #${v.id}`} width="max-w-lg"
+    <Modal open onClose={onClose} title={`Edit position · vacancy ${posId(v.id)}`} width="max-w-lg"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={busy || !f.role.trim()} onClick={save}>Save changes</button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2"><label className="label">Job title</label>
-          <input className="input" value={f.role} onChange={set('role')} maxLength={150} />
+          <input className="input" value={f.role} onChange={setRole} maxLength={150} />
           {errors.role && <p className="mt-1 text-xs text-rose-600">{errors.role}</p>}</div>
+        <div><label className="label">Seniority</label>
+          <SeniorityInput value={f.seniority} onChange={(s) => { setLevelPicked(true); setF((x) => ({ ...x, seniority: s })) }} /></div>
         <div><label className="label">Team</label>
           {can.teams ? <TeamInput value={f.team} onChange={(t) => setF((x) => ({ ...x, team: t }))} id="edit-position-teams" />
             : <input className="input" value={f.team || 'Not set'} disabled title="Ask an administrator for “Teams” to change it" />}</div>

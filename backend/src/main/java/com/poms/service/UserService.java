@@ -46,6 +46,8 @@ public class UserService implements UserDetailsService {
 
     private final com.poms.repository.ProfileImageRepository images;
     private final LoginAttemptService attempts;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.poms.repository.PasskeyRepository passkeys;
 
     public UserService(AppUserRepository users, AppRoleRepository roles, PasswordEncoder encoder, AuditService audit,
                        com.poms.repository.ProfileImageRepository images, LoginAttemptService attempts) {
@@ -58,9 +60,39 @@ public class UserService implements UserDetailsService {
     @Override
     @Transactional(readOnly = true)
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        AppUser u = users.findByUsername(normalize(username)).orElseThrow(() -> new UsernameNotFoundException(username));
+        AppUser u = bySignInName(username).orElseThrow(() -> new UsernameNotFoundException(username));
         return User.withUsername(u.getUsername()).password(u.getPasswordHash())
                 .authorities(authorities(u)).disabled(!u.isEnabled()).build();
+    }
+
+    /** Whoever signs in with this: their account name, the username they picked, or the e-mail on their account (when it is only theirs). */
+    private Optional<AppUser> bySignInName(String typed) {
+        String name = normalize(typed);
+        Optional<AppUser> u = users.findByUsername(name).or(() -> users.findByLoginName(name));
+        if (u.isPresent() || !name.contains("@")) return u;
+        List<AppUser> sharing = users.findByEmailIgnoreCase(name);
+        return sharing.size() == 1 ? Optional.of(sharing.get(0)) : Optional.empty();
+    }
+
+    /** The account name behind what was typed, so wrong passwords count together whichever name is used. */
+    @Transactional(readOnly = true)
+    public String accountName(String typed) { return bySignInName(typed).map(AppUser::getUsername).orElse(normalize(typed)); }
+
+    /** Picks, changes or (empty) removes your own username. Your e-mail / account name keeps working. */
+    @Transactional
+    public void setOwnLoginName(String username, String wanted) {
+        AppUser u = users.findByUsername(username).orElseThrow(() -> ApiException.notFound("User not found."));
+        String name = normalize(wanted), before = u.getLoginName();
+        if (name.isEmpty()) name = null;
+        if (Objects.equals(before, name)) return;
+        if (name != null) {
+            if (!name.matches("[a-z0-9][a-z0-9._-]{2,29}"))
+                throw ApiException.rule("Choose another username.", Map.of("loginName", "3 to 30 characters: letters, digits, dot, dash or underscore, starting with a letter or digit."));
+            if (users.existsByUsername(name) || users.findByLoginName(name).isPresent())
+                throw ApiException.conflict("Username already taken.", Map.of("loginName", name.equals(username) ? "You already sign in with this." : "Someone already uses this username."));
+        }
+        u.setLoginName(name);
+        audit.record("USERNAME_CHANGED", "User", u.getId(), username, "username for signing in: " + (before == null ? "(none)" : before) + " → " + (name == null ? "(none)" : name));
     }
 
     /** ROLE_&lt;preset&gt; plus PERM_&lt;permission&gt; for every permission the user holds. */
@@ -141,7 +173,7 @@ public class UserService implements UserDetailsService {
     @Transactional
     public UserWithPassword create(CreateUserRequest req) {
         String username = normalize(req.username());
-        if (users.existsByUsername(username))
+        if (users.existsByUsername(username) || users.findByLoginName(username).isPresent())
             throw ApiException.conflict("Username already taken.", Map.of("username", "A user called " + username + " already exists."));
         Resolved res = resolve(req.roleId(), req.role(), req.permissions());
         UserRole role = res.preset();
@@ -258,7 +290,9 @@ public class UserService implements UserDetailsService {
         u.setMustChangePassword(true);
         // the lock after too many wrong passwords would otherwise refuse the new temporary password too
         attempts.clear(u.getUsername());
-        audit.record("PASSWORD_RESET", "User", u.getId(), u.getUsername(), "temporary password issued");
+        // a reset takes the account back: devices added before it must be added again
+        long devices = passkeys.deleteByUserId(u.getId());
+        audit.record("PASSWORD_RESET", "User", u.getId(), u.getUsername(), "temporary password issued" + (devices > 0 ? "; fingerprint sign-in removed from " + devices + " device(s)" : ""));
         return new UserWithPassword(dto(u), password);
     }
 
@@ -296,6 +330,7 @@ public class UserService implements UserDetailsService {
         u.setAppRole(roles.findFirstByPreset(UserRole.ADMIN).orElse(null));
         u.setEnabled(true);
         u.setMustChangePassword(true);
+        if (u.getId() != null) passkeys.deleteByUserId(u.getId());
         audit.recordSystem("ADMIN_RECOVERED", "User", u.getId(), name, "access restored with ADMIN_RESET");
     }
 
@@ -387,7 +422,7 @@ public class UserService implements UserDetailsService {
                 r != null ? r.getName() : u.getRole().label(),
                 u.getPermissionSet().stream().map(Enum::name).toList(), u.isEnabled(),
                 u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt(), r == null ? null : r.getId(),
-                u.getHrCode(), u.getEmail(), u.getTitle(), u.getExtraPermissionSet().stream().map(Enum::name).toList());
+                u.getHrCode(), u.getEmail(), u.getTitle(), u.getExtraPermissionSet().stream().map(Enum::name).toList(), u.getLoginName());
     }
 
     // ------------------------------------------------------------------ roles

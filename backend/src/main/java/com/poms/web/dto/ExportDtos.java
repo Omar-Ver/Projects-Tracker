@@ -11,6 +11,13 @@ public final class ExportDtos {
     /** The fields one may put in an export (only those their role can see), and the ones ticked by default. */
     public record ExportColumns(List<String> all, List<String> defaults) {}
 
+    /** A table made on screen (columns, order and words as the user left them), written as it is: a titled table for each group. */
+    public record TableRequest(@NotBlank @jakarta.validation.constraints.Size(max = 100) String name,
+                               @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 40) List<@jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max = 100) String> columns,
+                               @jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 500) List<@jakarta.validation.constraints.NotNull @jakarta.validation.Valid TableGroup> groups) {}
+    public record TableGroup(@jakarta.validation.constraints.Size(max = 200) String title,
+                             @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.Size(max = 5000) List<@jakarta.validation.constraints.NotNull List<Object>> rows) {}
+
     /**
      * What goes in the Excel file.
      * source: EMPLOYEES | VACANCIES | RENEWALS.

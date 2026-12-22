@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle, FolderKanban, ClipboardList, UserRound, X } from 'lucide-react'
+import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle, FolderKanban, ClipboardList, UserRound, X, CalendarRange } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
@@ -7,6 +7,9 @@ import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { fmtDate, fmtDateTime, money, monthName, plainAmount } from '../format'
 import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, Tabs, CardSkeleton, TableSkeleton } from '../components/ui'
 import { ClientFilter, clientMatches, useClients } from '../components/Clients'
+import { WaitingForPoCard } from '../components/WaitingForPo'
+import { PoEndedCard } from '../components/PoEnded'
+import { IssueMonthsModal } from '../components/IssueMonths'
 
 const SHEET_TIP = 'Formatted Excel billing sheet: one tab per PO with PO No., item, name, short name, HR code, position, joining date, working days, monthly and period pay'
 
@@ -42,6 +45,7 @@ function Generator({ onView }) {
   const [preview, setPreview] = useState(null)
   const [loading, setLoading] = useState(false)
   const [issuing, setIssuing] = useState(false)
+  const [months, setMonths] = useState(false)       // issuing several months at once
   const [askIssue, setAskIssue] = useState(false)   // amounts left out: confirm before issuing
   const [fileName, setFileName] = useState('')   // empty = the default name
   const [justIssued, setJustIssued] = useState([])   // issued from here this visit: each gets a "View invoice" button until dismissed
@@ -53,19 +57,23 @@ function Generator({ onView }) {
   }, [version])
 
   const [year, month] = period ? period.split('-').map(Number) : [null, null]
-  // a client with no project ticked means all of its projects ([-1] when it has none: nothing to bill)
+  // a client with no project ticked means all of its projects; when it has none there is nothing to bill or wait for
   const clientProjectIds = client ? projects.filter((p) => clientMatches(client, p.clientId)).map((p) => p.id) : []
-  const scopeIds = projectIds.length || !client ? projectIds : clientProjectIds.length ? clientProjectIds : [-1]
+  const scopeIds = projectIds.length || !client ? projectIds : clientProjectIds
+  const noProjects = !!client && !scopeIds.length
   const params = { year, month, projectIds: scopeIds, poNumbers, spocs }
-  const filterKey = JSON.stringify([scopeIds, poNumbers, spocs])
+  const filterKey = JSON.stringify([noProjects, scopeIds, poNumbers, spocs])
 
   useEffect(() => {
-    if (!period) return
+    if (!period) return undefined
+    if (noProjects) { setPreview(null); setLoading(false); return undefined }
+    let live = true   // a slower answer for earlier filters must not replace this one
     setLoading(true)
     api.get('/api/invoices/preview' + qs(params))
-      .then(setPreview)
-      .catch((e) => toast.error('Could not generate invoice', e.message))
-      .finally(() => setLoading(false))
+      .then((p) => { if (live) setPreview(p) })
+      .catch((e) => { if (live) { setPreview(null); toast.error('Could not generate invoice', e.message) } })
+      .finally(() => { if (live) setLoading(false) })
+    return () => { live = false }
   }, [period, filterKey, version, reload]) // eslint-disable-line
   useEffect(() => { setFileName('') }, [period, filterKey])
 
@@ -81,7 +89,13 @@ function Generator({ onView }) {
     }).catch(() => { if (!cancel) setBilling(false) })   // false = could not tell: the lists then show every PO
     return () => { cancel = true }
   }, [period, version, reload]) // eslint-disable-line react-hooks/exhaustive-deps
-  const gaps = billing ? billing.notInvoiced + billing.partly : 0
+  // the banner and its list follow the filters above
+  const low = (s) => String(s || '').trim().toLowerCase()
+  const spocOf = (s) => low(pos.find((p) => low(p.poNumber) === low(s.poNumber))?.spocName) || low(projects.find((p) => p.id === s.projectId)?.spocName)
+  const billingShown = billing && { ...billing, pos: noProjects ? [] : billing.pos.filter((s) => (!scopeIds.length || scopeIds.some((id) => String(id) === String(s.projectId)))
+    && (!poNumbers.length || poNumbers.some((n) => low(n) === low(s.poNumber))) && (!spocs.length || spocs.some((n) => low(n) === spocOf(s)))) }
+  if (billingShown) ['NOT_INVOICED', 'PARTLY'].forEach((k) => { billingShown[k === 'PARTLY' ? 'partly' : 'notInvoiced'] = billingShown.pos.filter((s) => s.state === k).length })
+  const gaps = billingShown ? billingShown.notInvoiced + billingShown.partly : 0
   const pickPo = (po) => { setClient(''); setProjectIds([]); setSpocs([]); setPoNumbers([po]); setGapsOpen(false); toast.info('Draft ready', `${po} for ${monthName(month)} ${year}: check it, then press Issue.`) }
   const pickProject = (id, name) => { setClient(''); setProjectIds([id]); setPoNumbers([]); setSpocs([]); setGapsOpen(false); toast.info('Draft ready', `${name} for ${monthName(month)} ${year}: check it, then press Issue.`) }
 
@@ -93,7 +107,8 @@ function Generator({ onView }) {
   const monthKnown = billing && billing.year === year && billing.month === month
   const toBill = monthKnown ? billing.pos.filter((s) => s.state === 'NOT_INVOICED') : []
   const toBillPos = new Set(toBill.map((s) => String(s.poNumber).toUpperCase()))
-  const toBillProjects = new Set(toBill.filter((s) => s.projectId != null).map((s) => String(s.projectId)))
+  // also projects with people still waiting for a PO: their expected amount can be looked at on its own
+  const toBillProjects = new Set([...toBill.filter((s) => s.projectId != null).map((s) => s.projectId), ...((monthKnown && billing.waitingProjectIds) || [])].map(String))
   const { visibleProjects, visiblePos, spocOptions } = narrowFilters({
     pos: (monthKnown ? pos.filter((p) => toBillPos.has(String(p.poNumber).toUpperCase()) || poNumbers.includes(p.poNumber)) : billing === false ? pos : [])
       .filter((p) => clientMatches(client, clientsInfo.clientOf(p.projectId)) || poNumbers.includes(p.poNumber)),
@@ -101,8 +116,20 @@ function Generator({ onView }) {
       .filter((p) => clientMatches(client, p.clientId) || projectIds.some((id) => String(id) === String(p.id))),
     projectIds, poNumbers, spocs })
 
+  // for several months: every SPOC, whatever is left to invoice in the month on the page
+  const allSpocs = narrowFilters({ pos: pos.filter((p) => clientMatches(client, clientsInfo.clientOf(p.projectId))), projects: projects.filter((p) => clientMatches(client, p.clientId)), projectIds: [], poNumbers: [], spocs: [] }).spocOptions
+
   const defaultName = defaultInvoiceName(preview, pos)
   const exportAs = (format) => downloadAs('/api/invoices/preview/export' + qs({ ...params, format }), format, fileName, defaultName).catch((e) => toast.error('Export failed', e.message))
+
+  // the billing sheet of the people waiting for a PO, under the same filters
+  const waitingSheet = () => {
+    const rows = preview.waiting.filter((r) => r.activeDays > 0 && !r.poEnded), noPrice = rows.filter((r) => r.monthlyRate == null).length
+    const names = [...new Set(rows.map((r) => r.projectName))]
+    return downloadAs('/api/invoices/waiting/export' + qs(params), 'sheet', '', safeName(`Waiting for PO - ${names.length === 1 && names[0] ? `${names[0]} - ` : ''}${englishMonth(month)} ${year}`))
+      .then(() => { if (noPrice) toast.warning('Some prices are missing', `${noPrice} ${noPrice === 1 ? 'person has' : 'people have'} no temporary price, so their pay is empty in the sheet.`) })
+      .catch((e) => toast.error('Export failed', e.message))
+  }
 
   const issue = async () => {
     setIssuing(true)
@@ -163,6 +190,7 @@ function Generator({ onView }) {
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('xlsx')}><FileSpreadsheet className="h-4 w-4" />Excel</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('sheet')} title={SHEET_TIP}><Sheet className="h-4 w-4" />Billing sheet</button>
           <button className="btn-secondary" disabled={!preview?.lines.length} onClick={() => exportAs('pdf')} title="Download a print-ready PDF (A4 landscape)"><Printer className="h-4 w-4" />PDF</button>
+          {can.invoices && <button className="btn-secondary" disabled={!period || noProjects} onClick={() => setMonths(true)} title="One invoice per month, for the projects or SPOCs you pick"><CalendarRange className="h-4 w-4" />Several months</button>}
           {can.invoices && <button className="btn-primary" disabled={!preview?.lines.length || issuing} onClick={() => (preview?.actions?.length || preview?.issues?.length ? setAskIssue(true) : issue())} title="Save this invoice with a number"><Stamp className="h-4 w-4" />Issue</button>}
         </div>
       </div>
@@ -197,7 +225,13 @@ function Generator({ onView }) {
         {preview?.actions?.length > 0 && <p>{preview.actions.length} amount{preview.actions.length === 1 ? '' : 's'} above a PO line item's price ({money(missingTotal(preview.actions), preview.currency)}) {preview.actions.length === 1 ? 'is' : 'are'} <b>not on this invoice</b>.</p>}
         <p className="text-xs">Fix them first, or issue the invoice as it is. Issuing anyway is noted in the activity log.</p>
       </ConfirmDialog>
-      {gapsOpen && billing && <UninvoicedModal state={billing} canIssue={can.invoices} onPickPo={pickPo} onPickProject={pickProject} onClose={() => setGapsOpen(false)} />}
+      {gapsOpen && billing && <UninvoicedModal state={billingShown} canIssue={can.invoices} onPickPo={pickPo} onPickProject={pickProject} onClose={() => setGapsOpen(false)} />}
+      {months && <IssueMonthsModal start={period} projects={projects.filter((p) => clientMatches(client, p.clientId))} spocOptions={allSpocs} scope={client ? clientProjectIds : []}
+        initial={{ projectIds, poNumbers, spocs }} onClose={() => { setMonths(false); setReload((n) => n + 1) }}
+        onIssued={(inv) => setJustIssued((x) => [inv, ...x.filter((i) => i.summary.id !== inv.summary.id)])} />}
+      {preview && <PoEndedCard preview={preview} onSaved={() => setReload((n) => n + 1)} />}
+      {preview && <WaitingForPoCard preview={preview} onSheet={waitingSheet} />}
+      {noProjects && <div className="card"><Empty icon={FileText} title={`${clientsInfo.byId.get(client)?.name || 'This client'} has no projects yet`}>There is nothing to invoice, and nobody waiting for a PO.</Empty></div>}
       {loading && !preview ? <CardSkeleton lines={10} /> : preview && <InvoiceDocument p={preview} title="Invoice (draft)" issues={preview.issues} />}
     </>
   )
@@ -360,7 +394,13 @@ function Issued({ viewing, setViewing }) {
   const [busy, setBusy] = useState(false)
   const [issuedName, setIssuedName] = useState('')   // empty = the default name
   const [pos, setPos] = useState([])
-  useEffect(() => { api.get('/api/purchase-orders').then(setPos).catch(() => {}) }, [version])
+  const [projects, setProjects] = useState([])
+  const [projectIds, setProjectIds] = useState([])   // filters: none ticked = all
+  const [spocs, setSpocs] = useState([])
+  useEffect(() => {
+    api.get('/api/purchase-orders').then(setPos).catch(() => {})
+    api.get('/api/projects').then(setProjects).catch(() => {})
+  }, [version])
   useEffect(() => { setIssuedName('') }, [viewing])
   const load = () => api.get('/api/invoices').then(setRows).catch(() => setRows([]))
   useEffect(() => { load() }, [version, viewing]) // eslint-disable-line
@@ -411,7 +451,26 @@ function Issued({ viewing, setViewing }) {
   const thisMonth = date?.systemDate?.slice(0, 7) || ''
   const ym = (r) => `${r.year}-${String(r.month).padStart(2, '0')}`
   const monthsIn = [...new Set((rows || []).map(ym))].sort().reverse()
-  const shown = (rows || []).filter((r) => !monthView || ym(r) === monthView)
+  // project and SPOC: an invoice goes with those of its POs (a PO answers to its own SPOC, else its project's)
+  const low = (s) => String(s || '').trim().toLowerCase()
+  const poByNumber = new Map(pos.map((p) => [low(p.poNumber), p])), projectById = new Map(projects.map((p) => [String(p.id), p]))
+  const partsOf = (r) => (r.pos || []).map((x) => {
+    const po = poByNumber.get(low(x.poNumber))
+    // issued for one project: all of it is that project's
+    const projectId = r.projectId ?? po?.projectId
+    return { amount: Number(x.amount), poNumber: x.poNumber, projectId, spocName: String(po?.spocName || '').trim() || String(projectById.get(String(projectId))?.spocName || '').trim() }
+  })
+  const inFilter = (x) => (!projectIds.length || projectIds.some((id) => String(id) === String(x.projectId))) && (!spocs.length || spocs.some((s) => low(s) === low(x.spocName)))
+  const filtering = projectIds.length > 0 || spocs.length > 0
+  // what of an invoice belongs to the picks: all of it, or a part when it also bills other projects or SPOCs
+  const share = (r) => (filtering ? partsOf(r).filter(inFilter).reduce((s, x) => s + x.amount, 0) : Number(r.totalAmount))
+  const isPart = (r) => filtering && partsOf(r).some((x) => !inFilter(x))
+  // only projects and SPOCs that were invoiced, each list narrowed by the other
+  const invoicedParts = (rows || []).flatMap(partsOf)
+  const { visibleProjects, spocOptions } = narrowFilters({ pos: invoicedParts, projectIds, poNumbers: [], spocs,
+    projects: projects.filter((p) => invoicedParts.some((x) => String(x.projectId) === String(p.id))) })
+  const shown = (rows || []).filter((r) => (!monthView || ym(r) === monthView) && (!filtering || partsOf(r).some(inFilter)))
+  const sums = shown.reduce((m, r) => ({ ...m, [r.currency]: (m[r.currency] || 0) + share(r) }), {})
   const sorted = [...shown].sort(INVOICE_SORTS[sort].cmp)
   const picked = sorted.filter((r) => selected.includes(r.id))
   const allPicked = sorted.length > 0 && picked.length === sorted.length
@@ -452,12 +511,24 @@ function Issued({ viewing, setViewing }) {
           </select>
         </div>
       </div>
+      <div className="w-full sm:w-56">
+        <label className="label">Projects</label>
+        <MultiSelect icon={FolderKanban} ariaLabel="Projects of issued invoices" allLabel="All projects" noun="projects" value={projectIds} onChange={(v) => { setProjectIds(v); setSelected([]) }}
+          options={visibleProjects.map((p) => ({ value: p.id, label: p.name }))} />
+      </div>
+      <div className="w-full sm:w-56">
+        <label className="label">SPOC</label>
+        <MultiSelect icon={UserRound} ariaLabel="SPOC of issued invoices" allLabel="All SPOCs" noun="SPOCs" value={spocs} onChange={(v) => { setSpocs(v); setSelected([]) }} options={spocOptions} />
+      </div>
       <div className="ml-auto">
         <label className="label">Sort by</label>
         <select className="input h-9 w-auto py-1 text-sm" value={sort} onChange={(e) => setSort(e.target.value)}>
           {Object.entries(INVOICE_SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
         </select>
       </div>
+      {filtering && shown.length > 0 && <p className="w-full text-sm text-slate-600 dark:text-slate-400" role="status">
+        {shown.length} invoice{shown.length === 1 ? '' : 's'} · <b className="tabular-nums">{Object.entries(sums).map(([c, v]) => money(v, c)).join(' + ')}</b> for {projectIds.length ? 'the projects' : ''}{projectIds.length && spocs.length ? ' and ' : ''}{spocs.length ? 'the SPOCs' : ''} picked
+      </p>}
     </div>
     {picked.length > 0 && (
       <div className="card sticky top-2 z-10 flex flex-wrap items-center gap-2 border-indigo-200 bg-indigo-50/80 p-3 text-sm backdrop-blur dark:border-indigo-500/30 dark:bg-indigo-500/10">
@@ -503,7 +574,8 @@ function Issued({ viewing, setViewing }) {
                 <p className="break-words">{[r.projectName, r.poNumber].filter(Boolean).join(' · ') || 'All projects'}</p>
                 <p className="text-xs text-slate-500">{r.lineCount} line{r.lineCount === 1 ? '' : 's'}</p>
               </td>
-              <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums">{money(r.totalAmount, r.currency)}</td>
+              <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums">{money(r.totalAmount, r.currency)}
+                {isPart(r) && <p className="text-xs font-normal text-slate-500">{money(share(r), r.currency)} for this filter</p>}</td>
               <td className="px-4 py-3 text-right">
                 <div className="flex flex-wrap items-center justify-end gap-1">
                   <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => api.get(`/api/invoices/${r.id}`).then(setViewing)}><Eye className="h-3.5 w-3.5" />View</button>
@@ -517,7 +589,7 @@ function Issued({ viewing, setViewing }) {
       </div>
       {!rows && <TableSkeleton rows={6} cols={6} />}
       {rows && rows.length === 0 && <Empty icon={FileText} title="No invoices issued yet">Generate a month and click “Issue” to store an immutable invoice.</Empty>}
-      {rows && rows.length > 0 && sorted.length === 0 && <Empty icon={FileText} title="No invoices for this month">Pick another month or show all months.</Empty>}
+      {rows && rows.length > 0 && sorted.length === 0 && <Empty icon={FileText} title={filtering ? 'No invoices match' : 'No invoices for this month'}>{filtering ? 'Nothing was issued for these projects and SPOCs in the months shown.' : 'Pick another month or show all months.'}</Empty>}
     </div>
     </div>
   )

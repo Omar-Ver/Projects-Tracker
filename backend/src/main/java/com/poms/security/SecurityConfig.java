@@ -66,16 +66,19 @@ public class SecurityConfig {
             .csrf(csrf -> csrf
                     .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                     .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
-                    .ignoringRequestMatchers("/api/auth/login", "/api/auth/demo-login", "/h2-console/**"))
+                    .ignoringRequestMatchers("/api/auth/login", "/api/auth/login/passkey", "/api/auth/login/passkey/options", "/api/auth/demo-login", "/h2-console/**"))
             .securityContext(sc -> sc.securityContextRepository(contextRepository))
             .formLogin(AbstractHttpConfigurer::disable)
             .httpBasic(AbstractHttpConfigurer::disable)
             .logout(AbstractHttpConfigurer::disable)
             .headers(h -> h
                     .frameOptions(f -> f.sameOrigin())
+                    // no other site may show the app in a frame, change where its links lead, or receive its forms.
+                    // Scripts, fonts and files are not limited here: that needs its own testing (inline theme script, Google Fonts, workers)
+                    .contentSecurityPolicy(c -> c.policyDirectives("frame-ancestors 'self'; base-uri 'self'; form-action 'self'"))
                     .referrerPolicy(r -> r.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)))
             .authorizeHttpRequests(a -> a
-                    .requestMatchers("/api/auth/login", "/api/auth/me", "/api/auth/demo-accounts", "/api/auth/demo-login",
+                    .requestMatchers("/api/auth/login", "/api/auth/login/passkey", "/api/auth/login/passkey/options", "/api/auth/me", "/api/auth/demo-accounts", "/api/auth/demo-login",
                             "/api/settings/public").permitAll()
                     .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
                     .requestMatchers("/api/auth/**").authenticated()
@@ -88,6 +91,9 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.POST, "/api/actions/filled/read", "/api/actions/read").authenticated()
                     // the "last working day missing" pop-up: each user's own reminders (who gets them is checked in the service)
                     .requestMatchers("/api/actions/lwd-reminders", "/api/actions/lwd-reminders/**", "/api/actions/hire-date-reminders", "/api/actions/hire-date-reminders/**").authenticated()
+                    // dashboard alerts: snoozing them for yourself, giving them to a colleague (what you may see is checked in the service)
+                    .requestMatchers("/api/dashboard/alerts/**").authenticated()
+                    .requestMatchers(HttpMethod.PUT, "/api/dashboard/target").hasAnyAuthority("PERM_REVENUE_TARGET", "PERM_ADMIN")
                     // administration
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     // moving the system date / running the daily job: administrators, or whoever was given the simulator
@@ -125,6 +131,19 @@ public class SecurityConfig {
                     .requestMatchers("/api/clients/*/access", "/api/clients/access-choices").hasAnyAuthority("PERM_CLIENT_ACCESS", "PERM_ADMIN")
                     // taking a client's logo off is an edit of the client, not a deletion
                     .requestMatchers(HttpMethod.DELETE, "/api/clients/*/logo").hasAuthority("PERM_PROJECTS")
+                    // the Talent Pool: starting the hiring form from it, deciding, then adding and assessing; seeing it is needed for all of them
+                    .requestMatchers(HttpMethod.GET, "/api/talent/hire/*").hasAnyAuthority("PERM_EMPLOYEES_FILL", "PERM_ADMIN")
+                    .requestMatchers("/api/talent/candidates/*/decision/**").access(adminOr("SEE_TALENT", "TALENT_DECIDE"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/talent/candidates/*").access(adminOr("SEE_TALENT", "TALENT_DECIDE"))
+                    .requestMatchers(HttpMethod.GET, "/api/talent", "/api/talent/**").hasAnyAuthority("PERM_SEE_TALENT", "PERM_ADMIN")
+                    .requestMatchers("/api/talent/**").access(adminOr("SEE_TALENT", "TALENT_EDIT"))
+                    // seen by those who may see employees (the address itself: DtoMapper)
+                    .requestMatchers(HttpMethod.GET, "/api/employees/*/picture").hasAnyAuthority("PERM_SEE_EMPLOYEES", "PERM_ADMIN")
+                    // an employee's picture and LinkedIn profile: whoever may edit their name, contact or HR details
+                    .requestMatchers(HttpMethod.GET, "/api/employees/*/linkedin-in-cv").hasAnyAuthority("PERM_EDIT_NAME_ID", "PERM_EDIT_CONTACTS", "PERM_EDIT_HR", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/linkedin").hasAnyAuthority("PERM_EDIT_NAME_ID", "PERM_EDIT_CONTACTS", "PERM_EDIT_HR", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/employees/*/picture").hasAnyAuthority("PERM_EDIT_NAME_ID", "PERM_EDIT_CONTACTS", "PERM_EDIT_HR", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.DELETE, "/api/employees/*/picture").hasAnyAuthority("PERM_EDIT_NAME_ID", "PERM_EDIT_CONTACTS", "PERM_EDIT_HR", "PERM_ADMIN")
                     // deletes: "Delete Records" plus the permission for that area
                     .requestMatchers(HttpMethod.DELETE, "/api/projects/**", "/api/clients/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/*/line-items/*").access(allOf("DELETE", "PO_LINES"))
@@ -161,6 +180,8 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.DELETE, "/api/invoices/**").access(allOf("DELETE", "INVOICES"))
                     .requestMatchers(HttpMethod.DELETE, "/api/**").denyAll()
                     // everyone signed in can view
+                    // people whose PO ended: how they go on
+                    .requestMatchers("/api/po-end/**").hasAnyAuthority("PERM_PO_PRICES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
                     // changes, by area
                     .requestMatchers("/api/projects/**", "/api/clients/**").hasAuthority("PERM_PROJECTS")
@@ -168,6 +189,8 @@ public class SecurityConfig {
                     .requestMatchers("/api/vacancies/*/links").hasAnyAuthority("PERM_VACANCY_LINKS", "PERM_ADMIN")
                     // the team of a position: its own permission
                     .requestMatchers("/api/vacancies/*/team").hasAnyAuthority("PERM_TEAMS", "PERM_ADMIN")
+                    // the temporary unit price of someone working without a PO
+                    .requestMatchers("/api/vacancies/*/temporary-price").hasAnyAuthority("PERM_PO_PRICES", "PERM_ADMIN")
                     // POs and positions, by what is being done
                     .requestMatchers(HttpMethod.PUT, "/api/vacancies/*/po").hasAnyAuthority("PERM_POSITION_PO", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.POST, "/api/vacancies").hasAnyAuthority("PERM_POSITIONS", "PERM_ADMIN")
@@ -215,6 +238,17 @@ public class SecurityConfig {
                                     : "You don't have permission to do this. Ask an administrator if you need access.")))
             .addFilterBefore(activeUserFilter, AuthorizationFilter.class);
         return http.build();
+    }
+
+    /** Administrators, or whoever has every listed permission. */
+    private static org.springframework.security.authorization.AuthorizationManager<org.springframework.security.web.access.intercept.RequestAuthorizationContext>
+            adminOr(String... permissions) {
+        var all = allOf(permissions);
+        var admin = allOf("ADMIN");
+        return (auth, ctx) -> {
+            var a = admin.authorize(auth, ctx);
+            return a != null && a.isGranted() ? new AuthorizationDecision(true) : new AuthorizationDecision(all.authorize(auth, ctx).isGranted());
+        };
     }
 
     /** Requires every listed permission (e.g. DELETE and POS). */

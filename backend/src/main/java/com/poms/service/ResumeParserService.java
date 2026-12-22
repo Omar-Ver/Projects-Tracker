@@ -55,13 +55,32 @@ public class ResumeParserService {
         String name = Optional.ofNullable(file.getOriginalFilename()).orElse("resume");
         byte[] bytes;
         try { bytes = file.getBytes(); } catch (IOException e) { throw ApiException.rule("Could not read the resume file: " + e.getMessage()); }
-        return parseText(name, extractText(bytes, name.toLowerCase(Locale.ROOT)), null);
+        return parse(name, bytes, null);
+    }
+
+    /** The LinkedIn profile a CV points to; null when there is none or the file can't be read. */
+    static String linkedin(String fileName, byte[] bytes) {
+        String text = null;
+        try { text = extractText(bytes, fileName.toLowerCase(Locale.ROOT)); } catch (ApiException e) { return null; }
+        return LinkedIn.inFile(fileName, bytes, text);
     }
 
     /** A file already on someone's profile (their caliber CV): duplicates are checked against everyone else. */
     public ParsedResume parse(String fileName, byte[] bytes, Long employeeId) {
         String name = Optional.ofNullable(fileName).orElse("resume");
-        return parseText(name, extractText(bytes, name.toLowerCase(Locale.ROOT)), employeeId);
+        String text = extractText(bytes, name.toLowerCase(Locale.ROOT));
+        ParsedResume r = parseText(name, text, employeeId), l = r;
+        LinkedInPdf.Profile p = name.toLowerCase(Locale.ROOT).endsWith(".pdf") ? LinkedInPdf.read(bytes, text) : null;
+        String li = LinkedIn.inFile(name, bytes, text);
+        if (p == null) return new ParsedResume(l.fileName(), l.fullName(), l.email(), l.phone(), l.role(), l.experienceYears(), l.skills(), l.textPreview(), l.conflicts(), l.warnings(), l.experienceNote(), li);
+        // LinkedIn's own PDF: its name and headline are where LinkedIn puts them; it rarely has an e-mail or phone
+        LinkedHashSet<String> skills = new LinkedHashSet<>(p.skills());
+        for (String s : l.skills()) if (skills.stream().noneMatch(s::equalsIgnoreCase)) skills.add(s);
+        List<String> warnings = new ArrayList<>();
+        if (l.email() == null) warnings.add("No e-mail in the LinkedIn PDF - please enter it manually.");
+        if (l.phone() == null) warnings.add("No phone number in the LinkedIn PDF - please enter it manually.");
+        return new ParsedResume(l.fileName(), p.name() == null ? l.fullName() : p.name(), l.email(), l.phone(), p.headline() == null ? l.role() : p.headline(), l.experienceYears(),
+                skills.stream().limit(25).toList(), l.textPreview(), l.conflicts(), warnings, l.experienceNote(), li);
     }
 
     ParsedResume parseText(String fileName, String text) { return parseText(fileName, text, null); }
@@ -86,7 +105,7 @@ public class ResumeParserService {
 
         UniquenessResult u = employeeService.checkUnique(null, email, phone, excludeId);
         String preview = normalized.length() > 600 ? normalized.substring(0, 600) + "..." : normalized;
-        return new ParsedResume(fileName, fullName, email, phone, role, years, skills, preview, u.conflicts(), warnings, exp.note());
+        return new ParsedResume(fileName, fullName, email, phone, role, years, skills, preview, u.conflicts(), warnings, exp.note(), LinkedIn.inText(normalized));
     }
 
     // ------------------------------------------------------------------ extraction

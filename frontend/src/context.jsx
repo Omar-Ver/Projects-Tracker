@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { CheckCircle2, AlertTriangle, Info, XCircle, X } from 'lucide-react'
 import { api, setUnauthorizedHandler } from './api'
+import { askFingerprint } from './lib/passkey'
 import { applyBrand } from './brand'
 import { setFormatDefaults } from './format'
 
@@ -33,7 +35,8 @@ export function ToastProvider({ children }) {
   return (
     <ToastCtx.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2 print:hidden" aria-live="polite">
+      {/* beside the pop-ups, so that a message is never behind one */}
+      {createPortal(<div className="pointer-events-none fixed bottom-4 right-4 z-[100] flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2 print:hidden" aria-live="polite">
         {toasts.map((t) => {
           const { icon: Icon, cls } = TOAST_STYLE[t.type]
           return (
@@ -49,7 +52,7 @@ export function ToastProvider({ children }) {
             </div>
           )
         })}
-      </div>
+      </div>, document.body)}
     </ToastCtx.Provider>
   )
 }
@@ -103,6 +106,13 @@ export function AuthProvider({ children }) {
     return me
   }, [apply])
 
+  const fingerprintLogin = useCallback(async () => {
+    const me = await api.post('/api/auth/login/passkey', await askFingerprint(await api.post('/api/auth/login/passkey/options')))
+    setExpired(false)
+    apply(me)
+    return me
+  }, [apply])
+
   const demoLogin = useCallback(async (username) => {
     const me = await api.post('/api/auth/demo-login', { username })
     setExpired(false)
@@ -133,6 +143,8 @@ export function AuthProvider({ children }) {
       // bulk edit, files on profiles, past PO work, rewards
       bulkEdit: has('BULK_EDIT'), files: has('EMPLOYEE_FILES'), notes: has('EMPLOYEE_NOTES'), pastWork: has('PAST_PO_WORK'), rewards: has('REWARDS_EDIT'),
       delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
+      // the Talent Pool: add and assess; accept, reject and discard
+      talentEdit: has('ADMIN') || has('TALENT_EDIT'), talentDecide: has('ADMIN') || has('TALENT_DECIDE'),
       // who may see a client; anyone's title / their own
       clientAccess: has('ADMIN') || has('CLIENT_ACCESS'), userTitles: has('ADMIN') || has('USER_TITLES'), ownTitle: has('ADMIN') || has('USER_TITLES') || has('OWN_TITLE'),
       onlyTitles: has('USER_TITLES') && !has('ADMIN'),
@@ -157,6 +169,7 @@ export function AuthProvider({ children }) {
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields
       see: Object.fromEntries([
         ['dashboard', 'SEE_DASHBOARD'], ['dashSummary', 'SEE_DASH_SUMMARY'], ['dashProjects', 'SEE_DASH_PROJECTS'], ['dashPos', 'SEE_DASH_POS'], ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
+        ['talent', 'SEE_TALENT'],
         ['invoices', 'SEE_INVOICES'], ['rewards', 'SEE_REWARDS'], ['reports', 'SEE_REPORTS'], ['contacts', 'SEE_CONTACTS'],
         ['salary', 'SEE_SALARY'], ['budget', 'SEE_POSITION_BUDGET'], ['margins', 'SEE_MARGINS'], ['increases', 'SEE_SALARY_INCREASES'],
         ['netRevenue', 'SEE_NET_REVENUE'], ['netPeople', 'SEE_NET_REVENUE_PEOPLE'],
@@ -180,7 +193,7 @@ export function AuthProvider({ children }) {
   }, [state.permissions])
 
   return (
-    <AuthCtx.Provider value={{ ...state, can, expired, login, demoLogin, logout, refresh }}>
+    <AuthCtx.Provider value={{ ...state, can, expired, login, fingerprintLogin, demoLogin, logout, refresh }}>
       {children}
     </AuthCtx.Provider>
   )

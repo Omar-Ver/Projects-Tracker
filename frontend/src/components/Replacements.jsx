@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { ArrowDown, Briefcase, Check, LogIn, Search, Unlink, UserCheck, Users } from 'lucide-react'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate } from '../format'
+import { fmtDate, posId } from '../format'
 import { ConfirmDialog, Field, Modal, Spinner, StatusBadge, SectionSkeleton } from './ui'
 import { PoLinePicker, usePickData } from './Positions'
 
@@ -60,7 +60,7 @@ export function ReplacementSection({ emp, canEdit, onChanged }) {
                 <b>Position reserved</b>: {v.role}{v.vacatedByName
                   ? <> replacing {v.vacatedByName} <span className="font-mono text-xs">{v.vacatedByEmployeeId}</span></>
                   : v.notes?.includes(', replacing ') ? <> replacing {v.notes.split(', replacing ')[1].split('. ')[0]}</> : ' (new position)'}
-                <span className="block text-xs text-slate-500">{v.poNumber ? `${v.poNumber} line ${v.lineNumber}` : 'no PO yet'} · {v.projectName} · vacancy #{v.id} · {v.status === 'ON_HOLD' ? 'on hold' : 'open'}</span>
+                <span className="block text-xs text-slate-500">{v.poNumber ? `${v.poNumber} line ${v.lineNumber}` : 'no PO yet'} · {v.projectName} · vacancy {posId(v.id)} · {v.status === 'ON_HOLD' ? 'on hold' : 'open'}</span>
               </span>
               {canEdit && <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => setRequesting(v.vacatedByEmployeeId
                 ? { leaver: { employeePk: null, employeeId: v.vacatedByEmployeeId, fullName: v.vacatedByName, vacancy: v } }
@@ -89,7 +89,7 @@ export function ReplacementSection({ emp, canEdit, onChanged }) {
               <li key={s.employeePk}>
                 {i > 0 && (
                   <p className="flex items-center gap-1.5 py-1 pl-3 text-xs text-slate-500">
-                    <ArrowDown className="h-3.5 w-3.5" />replaced{s.replacedOn ? ` on ${fmtDate(s.replacedOn)}` : ''}{s.vacancyId ? ` · vacancy #${s.vacancyId}` : ''}
+                    <ArrowDown className="h-3.5 w-3.5" />replaced{s.replacedOn ? ` on ${fmtDate(s.replacedOn)}` : ''}{s.vacancyId ? ` · vacancy ${posId(s.vacancyId)}` : ''}
                   </p>
                 )}
                 <div className={`flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm ${s.self ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-200 dark:bg-indigo-500/10 dark:ring-indigo-400/30' : 'bg-slate-50 dark:bg-slate-800/40'}`}>
@@ -139,7 +139,7 @@ function ReplacesModal({ emp, onClose, onSaved }) {
     setBusy(true); setErrors({})
     try {
       await api.put(`/api/employees/${emp.id}/replaces`, { leaverId: picked.employeePk, leaverLastWorkingDay: picked.status === 'HIRED' ? lwd || null : null })
-      toast.success('Replacement recorded', `${emp.fullName} replaces ${picked.fullName}${picked.openVacancyId ? `; vacancy #${picked.openVacancyId} is closed` : ''}.`)
+      toast.success('Replacement recorded', `${emp.fullName} replaces ${picked.fullName}${picked.openVacancyId ? `; vacancy ${posId(picked.openVacancyId)} is closed` : ''}.`)
       onSaved()
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not record it', errorText(e)) } finally { setBusy(false) }
   }
@@ -372,7 +372,7 @@ function PositionModal({ emp, preset, onClose, onSaved }) {
           <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5 dark:border-indigo-400/30 dark:bg-indigo-500/10">
             <Briefcase className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-300" />
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold">{reservedNew.role} <span className="font-normal text-slate-500">· vacancy #{reservedNew.id}</span></span>
+              <span className="block font-semibold">{reservedNew.role} <span className="font-normal text-slate-500">· vacancy {posId(reservedNew.id)}</span></span>
               <span className="block text-xs text-slate-500">{reservedNew.projectName} · {reservedNew.poNumber ? `${reservedNew.poNumber} line ${reservedNew.lineNumber}` : 'no PO yet: assign one (Projects or Purchase orders) before placing them'}</span>
             </span>
           </div>
@@ -470,4 +470,4 @@ function PositionModal({ emp, preset, onClose, onSaved }) {
 }
 
 const candidateLine = (c) => [c.role, c.status.charAt(0) + c.status.slice(1).toLowerCase() + (c.lastWorkingDay ? `, last day ${fmtDate(c.lastWorkingDay)}` : ''),
-  `${c.poNumber} line ${c.lineNumber}`, c.openVacancyId ? `open vacancy #${c.openVacancyId}` : 'no open vacancy'].filter(Boolean).join(' · ')
+  `${c.poNumber} line ${c.lineNumber}`, c.openVacancyId ? `open vacancy ${posId(c.openVacancyId)}` : 'no open vacancy'].filter(Boolean).join(' · ')

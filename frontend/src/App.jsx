@@ -3,7 +3,7 @@ import { lazy } from './lib/lazy'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import {
   LayoutDashboard, Building2, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown, UserRound,
-  Pin, Gift, ChevronsLeft, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3,
+  Pin, Gift, ChevronsLeft, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3, Orbit,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
@@ -28,6 +28,7 @@ const ClientPage = lazy(() => import('./pages/ClientPage'))
 const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders'))
 const Employees = lazy(() => import('./pages/Employees'))
 const OpenedPositions = lazy(() => import('./pages/OpenedPositions'))
+const TalentPool = lazy(() => import('./pages/TalentPool'))
 const EmployeeProfile = lazy(() => import('./pages/EmployeeProfile'))
 const AddCandidate = lazy(() => import('./pages/AddCandidate'))
 const Invoices = lazy(() => import('./pages/Invoices'))
@@ -59,6 +60,7 @@ export const NAV_GROUPS = [
   { label: 'Talent', items: [
     { to: '/employees', label: 'Employees', icon: Users, needs: 'see.employees' },
     { to: '/positions', label: 'Opened Positions', icon: Briefcase, needs: 'see.employees' },
+    { to: '/talent', label: 'Talent Pool', icon: Orbit, needs: 'see.talent' },
   ] },
   { label: 'Finance & System', items: [
     { to: '/invoices', label: 'Monthly Invoices', icon: FileText, needs: 'see.invoices' },
@@ -242,6 +244,7 @@ function Shell() {
           <Route path="/purchase-orders" element={only(can.see.pos, <PurchaseOrders />)} />
           <Route path="/employees" element={only(can.see.employees, <Employees />)} />
           <Route path="/positions" element={only(can.see.employees, <OpenedPositions />)} />
+          <Route path="/talent" element={only(can.see.talent, <TalentPool />)} />
           <Route path="/employees/:id" element={only(can.see.employees, <EmployeeProfile />)} />
           <Route path="/add" element={(can.emp.add || can.emp.fill) && can.see.employees ? <AddCandidate /> : <Navigate to="/employees" replace />} />
           <Route path="/invoices" element={only(can.see.invoices, <Invoices />)} />

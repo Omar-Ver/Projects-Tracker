@@ -53,7 +53,9 @@ class SecurityIntegrationTest {
     void fullSignInJourney() throws Exception {
         // signed out: API is closed, branding is public
         mvc.perform(get("/api/employees")).andExpect(status().isUnauthorized());
-        mvc.perform(get("/api/settings/public")).andExpect(status().isOk());
+        mvc.perform(get("/api/settings/public")).andExpect(status().isOk())
+                .andExpect(header().string("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; form-action 'self'"))
+                .andExpect(header().string("X-Frame-Options", "SAMEORIGIN"));
         mvc.perform(get("/api/auth/me")).andExpect(jsonPath("$.authenticated").value(false));
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"boss\",\"password\":\"wrong-one-1\"}"))

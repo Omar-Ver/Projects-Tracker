@@ -225,6 +225,15 @@ public class MergeService {
             keep.blacklist(gone.getBlacklistReason(), gone.getBlacklistedBy(), gone.getBlacklistedOn());
             details.add("blacklisted (from " + goneCode + ")");
         }
+        // where they came from in the Talent Pool, their LinkedIn profile and picture
+        em.createQuery("update TalentCandidate t set t.hiredEmployee = :keep where t.hiredEmployee.id = :rid")
+                .setParameter("keep", keep).setParameter("rid", removeId).executeUpdate();
+        if (keep.getLinkedin() == null && gone.getLinkedin() != null) { keep.setLinkedin(gone.getLinkedin()); details.add("LinkedIn profile filled in"); }
+        if (keep.getPictureAt() == null && gone.getPictureAt() != null) {
+            em.createQuery("update EmployeePicture p set p.id = :kid where p.id = :rid").setParameter("kid", keepId).setParameter("rid", removeId).executeUpdate();
+            keep.setPictureAt(gone.getPictureAt());
+            details.add("picture moved");
+        }
         em.createQuery("update RehireApproval a set a.employee = :keep where a.employee.id = :rid")
                 .setParameter("keep", keep).setParameter("rid", removeId).executeUpdate();
 

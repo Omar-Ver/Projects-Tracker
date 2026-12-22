@@ -138,7 +138,8 @@ class ExcelExportIntegrationTest {
 
         // vacant positions and upcoming renewals
         try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc, Map.of("source", "VACANCIES", "status", ""), 200)))) {
-            assertThat(wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("Vacancy #");
+            assertThat(wb.getSheetAt(0).getRow(0).getCell(0).getStringCellValue()).isEqualTo("Position ID");
+            for (int i = 1; i <= wb.getSheetAt(0).getLastRowNum(); i++) assertThat(wb.getSheetAt(0).getRow(i).getCell(0).getStringCellValue()).matches("POS-\\d{4,}");
         }
         try (Workbook wb = new XSSFWorkbook(new ByteArrayInputStream(export(mvc,
                 Map.of("source", "VACANCIES", "statuses", List.of("OPEN", "ON_HOLD")), 200)))) {

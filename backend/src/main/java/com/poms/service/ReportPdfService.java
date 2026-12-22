@@ -827,7 +827,7 @@ public class ReportPdfService {
     }
 
     /** Standard PDF fonts only cover Western characters: replace anything else so rendering never fails. */
-    private static String safe(String t, PDFont f) {
+    static String safe(String t, PDFont f) {
         StringBuilder sb = new StringBuilder(t.length());
         for (int i = 0; i < t.length(); ) {
             int cp = t.codePointAt(i);

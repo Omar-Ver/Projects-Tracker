@@ -21,6 +21,7 @@ function ReportsSkeleton() {
 }
 import ReportChart, { CHART_KINDS } from '../components/ReportChart'
 import { ClientFilter, clientMatches, useClients } from '../components/Clients'
+import { NoPoTag } from './dashboard/parts'
 
 const ym = (d) => d.toISOString().slice(0, 10)
 function presetRange(key, todayIso) {
@@ -604,6 +605,10 @@ const LEVEL_ROW = [
   'text-slate-600 dark:text-slate-400',
 ]
 
+/** People with no running PO, and the groups made of them. */
+const NO_PO_ROW = '[&>td:first-child]:shadow-[inset_3px_0_0_#d97706]'
+const NO_PO_VALUES = ['No PO yet', 'PO ended']
+
 const KIND_ICON = { columns: Columns3, bars: ChartBar, stacked: ChartColumnStacked, lines: LineChart, area: ChartArea, share: AlignLeft, split: SquareSplitHorizontal }
 
 function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, onSort, chartRef }) {
@@ -868,7 +873,7 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
                 const lv = outline ? r._level : -1
                 const folded = collapsed.has(i)
                 return (
-                  <tr key={i} className={`${outline ? LEVEL_ROW[lv] || '' : ''} ${hasKids ? 'cursor-pointer' : ''} hover:bg-slate-100/70 dark:hover:bg-slate-800/60`}
+                  <tr key={i} className={`${outline ? LEVEL_ROW[lv] || '' : ''} ${r._noPo ? NO_PO_ROW : ''} ${hasKids ? 'cursor-pointer' : ''} hover:bg-slate-100/70 dark:hover:bg-slate-800/60`}
                     onClick={hasKids ? () => toggleRow(i) : undefined} title={hasKids ? (folded ? 'Show the rows under it' : 'Fold the rows under it') : undefined}>
                     {result.columns.map((c, ci) => (
                       <td key={c.key} style={outline && ci === 0 ? { paddingLeft: 12 + lv * 18 } : undefined}
@@ -880,7 +885,7 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
                               : <span className="w-3.5 shrink-0" />}
                             <ItemLabel text={r.item} />
                           </span>
-                        ) : fmtValue(r[c.key], c.type)}
+                        ) : c.key === 'poState' && NO_PO_VALUES.includes(r.poState) ? <NoPoTag>{r.poState}</NoPoTag> : fmtValue(r[c.key], c.type)}
                       </td>
                     ))}
                   </tr>
@@ -917,6 +922,8 @@ const STATUS_TONE = {
   working: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   hired: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
   ended: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
+  'working · no po yet': 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
+  'working · po ended': 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
   resigning: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
   closed: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300',
   'waiting to join': 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300',
@@ -1001,6 +1008,7 @@ function ResultCards({ result, visible, outline, collapsed, toggleRow, dataset, 
               {hasKids && (folded ? <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /> : <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />)}
               <span className="min-w-0 flex-1">
                 <span className={`block break-words font-semibold leading-snug ${outline && lv === 0 ? 'text-[15px] text-indigo-950 dark:text-indigo-100' : 'text-sm'}`}>{title}</span>
+                {r._noPo && !status && <span className="mt-1 block"><NoPoTag>{r.poState || 'No running PO'}</NoPoTag></span>}
                 {sub && <span className="mt-0.5 block break-words text-xs text-slate-500">{sub}</span>}
               </span>
               {status && <span className={`shrink-0 rounded-md px-2 py-0.5 text-[11px] font-semibold ${STATUS_TONE[status.toLowerCase()] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`}>{status}</span>}

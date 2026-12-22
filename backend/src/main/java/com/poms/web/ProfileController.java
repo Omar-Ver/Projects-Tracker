@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 public class ProfileController {
 
     @org.springframework.beans.factory.annotation.Autowired private com.poms.service.UserService users;
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.service.PasskeyService passkeys;
 
     private final ProfileService profiles;
     private final SeasonThemeService season;
@@ -48,6 +49,36 @@ public class ProfileController {
         users.setOwnTitle(auth.getName(), req.title());
         return profiles.get(auth.getName());
     }
+
+    @PutMapping("/api/me/username")
+    @Operation(summary = "Pick, change or (empty) remove your own username for signing in; your e-mail keeps working")
+    public ProfileDto username(@jakarta.validation.Valid @RequestBody com.poms.web.dto.AuthDtos.LoginNameRequest req, Authentication auth) {
+        users.setOwnLoginName(auth.getName(), req.loginName());
+        return profiles.get(auth.getName());
+    }
+
+    @GetMapping("/api/me/passkeys")
+    @Operation(summary = "Your devices with fingerprint sign-in")
+    public List<com.poms.web.dto.AuthDtos.PasskeyDto> passkeys(Authentication auth) { return passkeys.list(auth.getName()); }
+
+    @PostMapping("/api/me/passkeys/options")
+    @Operation(summary = "Start adding this device's fingerprint (needs your password)")
+    public com.poms.web.dto.AuthDtos.PasskeyOptions startPasskey(@jakarta.validation.Valid @RequestBody com.poms.web.dto.AuthDtos.PasskeyStart req,
+                                                                 jakarta.servlet.http.HttpServletRequest request, Authentication auth) {
+        return passkeys.startAdding(auth.getName(), req.password(), request);
+    }
+
+    @PostMapping("/api/me/passkeys")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Finish adding this device's fingerprint")
+    public com.poms.web.dto.AuthDtos.PasskeyDto addPasskey(@jakarta.validation.Valid @RequestBody com.poms.web.dto.AuthDtos.PasskeyRegistration req,
+                                                           jakarta.servlet.http.HttpServletRequest request, Authentication auth) {
+        return passkeys.add(auth.getName(), req, request);
+    }
+
+    @DeleteMapping("/api/me/passkeys/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removePasskey(@PathVariable Long id, Authentication auth) { passkeys.remove(auth.getName(), id); }
 
     /** The top bar's picture: 404 when there is none (the initials show instead). */
     @GetMapping("/api/me/avatar")

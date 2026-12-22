@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Ban, Check, Link2, Pause, Search, X } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useSystem, useToast } from '../context'
-import { fmtDate } from '../format'
+import { fmtDate, posId } from '../format'
 import { ConfirmDialog, Field, Modal, Spinner } from './ui'
 
 const where = (v) => v.poMissing ? `${v.projectName || 'no project'} (no PO yet)` : `${v.poNumber} line ${v.lineNumber}`
@@ -20,12 +20,12 @@ export function CancelVacancyModal({ vacancy, onClose, onDone }) {
     setBusy(true); setError('')
     try {
       await api.post(`/api/vacancies/${vacancy.id}/cancel`, { reason: reason.trim() })
-      toast.success('Vacancy cancelled', `#${vacancy.id} on ${where(vacancy)}`)
+      toast.success('Vacancy cancelled', `${posId(vacancy.id)} on ${where(vacancy)}`)
       onDone()
     } catch (e) { setError(e.fieldErrors?.reason || ''); toast.error('Could not cancel', errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <Modal open onClose={onClose} title={`Cancel vacancy #${vacancy.id}`}
+    <Modal open onClose={onClose} title={`Cancel vacancy ${posId(vacancy.id)}`}
       footer={<><button className="btn-secondary" onClick={onClose}>Keep it open</button>
         <button className="btn-danger inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50" disabled={busy || !reason.trim()} onClick={save}>
           {busy ? <Spinner className="h-4 w-4" /> : <Ban className="h-4 w-4" />}Cancel vacancy</button></>}>
@@ -57,12 +57,12 @@ export function DeleteVacancyDialog({ vacancy, onClose }) {
     setBusy(true)
     try {
       await api.del(`/api/vacancies/${vacancy.id}`)
-      toast.success('Position deleted', `${vacancy.role} · #${vacancy.id}`)
+      toast.success('Position deleted', `${vacancy.role} · ${posId(vacancy.id)}`)
       onClose(); refresh()
     } catch (e) { toast.error('Could not delete the position', errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <ConfirmDialog open={!!vacancy} onClose={onClose} onConfirm={run} busy={busy} title={`Delete position #${vacancy?.id ?? ''}?`} confirmLabel="Delete position">
+    <ConfirmDialog open={!!vacancy} onClose={onClose} onConfirm={run} busy={busy} title={`Delete position ${posId(vacancy?.id)}?`} confirmLabel="Delete position">
       {vacancy && <>
         <p><b>{vacancy.role}</b> on {where(vacancy)}{vacancy.vacatedByName ? <>, replacing <b>{vacancy.vacatedByName}</b></> : null}, is removed for good.
           {!vacancy.poMissing && ' Its slot on the line is released.'} This can't be undone.</p>
@@ -83,12 +83,12 @@ export function HoldVacancyModal({ vacancy, onClose, onDone }) {
     setBusy(true)
     try {
       await api.post(`/api/vacancies/${vacancy.id}/hold`, { reason: reason.trim() || null })
-      toast.success('Vacancy on hold', `#${vacancy.id} on ${where(vacancy)}`)
+      toast.success('Vacancy on hold', `${posId(vacancy.id)} on ${where(vacancy)}`)
       onDone()
     } catch (e) { toast.error('Could not put it on hold', errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <Modal open onClose={onClose} title={`Put vacancy #${vacancy.id} on hold`}
+    <Modal open onClose={onClose} title={`Put vacancy ${posId(vacancy.id)} on hold`}
       footer={<><button className="btn-secondary" onClick={onClose}>Keep it open</button>
         <button className="btn-primary" disabled={busy} onClick={save}>
           {busy ? <Spinner className="h-4 w-4" /> : <Pause className="h-4 w-4" />}Put on hold</button></>}>
@@ -133,12 +133,12 @@ export function VacancyLinksModal({ vacancy, onClose, onDone }) {
     setBusy(true); setErrors({})
     try {
       const r = await api.put(`/api/vacancies/${vacancy.id}/links`, { vacatedByEmployeeId: leaver?.id ?? null, filledByEmployeeId: filler?.id ?? null })
-      toast.success('Vacancy updated', `#${vacancy.id}: ${r.status === 'FILLED' ? `filled by ${r.filledByName}` : 'open'}${r.vacatedByName ? `, replacing ${r.vacatedByName}` : ''}`)
+      toast.success('Vacancy updated', `${posId(vacancy.id)}: ${r.status === 'FILLED' ? `filled by ${r.filledByName}` : 'open'}${r.vacatedByName ? `, replacing ${r.vacatedByName}` : ''}`)
       onDone()
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not update', errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <Modal open onClose={onClose} title={`Replacing / filled by · vacancy #${vacancy.id}`} width="max-w-2xl"
+    <Modal open onClose={onClose} title={`Replacing / filled by · vacancy ${posId(vacancy.id)}`} width="max-w-2xl"
       footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
         <button className="btn-primary" disabled={!changed || busy} onClick={save}>{busy ? <Spinner className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}Save</button></>}>
       {!people ? <div className="flex justify-center p-6"><Spinner /></div> : (

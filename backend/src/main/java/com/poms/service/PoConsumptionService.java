@@ -81,6 +81,9 @@ public class PoConsumptionService {
             if (!lineIds.contains(a.getLineItem().getId())) continue;
             YearMonth f = YearMonth.from(ProRata.billingStart(a.getStartDate(), start));
             if (f.isBefore(first)) first = f;
+            // confirmed to be billed after the PO ended
+            LocalDate until = a.billableUntil();
+            if (until != null && YearMonth.from(until).isAfter(last)) last = YearMonth.from(until);
         }
         Map<YearMonth, BigDecimal[]> m = new LinkedHashMap<>();   // [consumed, planned, rewards, invoiced]
         Map<YearMonth, Integer> heads = new HashMap<>();
@@ -97,7 +100,7 @@ public class PoConsumptionService {
             Employee e = a.getEmployee();
             PurchaseOrder own = a.getLineItem().getPurchaseOrder();
             LocalDate from = ProRata.billingStart(a.getStartDate(), own.getStartDate());
-            LocalDate to = ProRata.minOpen(ProRata.minOpen(a.getEndDate(), e.getLastWorkingDay()), own.getEndDate());
+            LocalDate to = a.billableUntil();
             if (to.isBefore(from)) continue;
             // the time charged to this PO's lines: all of it, or what a cost split moves here from another PO
             List<CostSplitService.Charge> here = plan.charges(a, from, to).stream().filter(c -> lineIds.contains(c.line().getId())).toList();

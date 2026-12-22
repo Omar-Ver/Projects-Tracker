@@ -44,6 +44,13 @@ public class AppUser {
     @Column(length = 200)
     private String email;
 
+    /** A second name they picked for signing in (never an e-mail). {@link #username} stays their account name everywhere. */
+    @Column(unique = true, length = 30)
+    private String loginName;
+
+    public String getLoginName() { return loginName; }
+    public void setLoginName(String loginName) { this.loginName = loginName; }
+
     public String getHrCode() { return hrCode; }
     public void setHrCode(String hrCode) { this.hrCode = hrCode; }
     public String getEmail() { return email; }

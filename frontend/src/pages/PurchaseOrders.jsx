@@ -57,7 +57,8 @@ export default function PurchaseOrders({ client } = {}) {
     Promise.all([api.get('/api/projects'), api.get('/api/purchase-orders'), api.get('/api/vacancies?status=OPEN')])
       .then(([p, o, v]) => { setProjects(p); setFullPos(o); setWaiting(v.filter((x) => x.poMissing)) }).catch(() => {})
   }, [version])
-  const waitingShown = waiting.filter((v) => (!project || v.projectName === project) && ofClient(v.projectId))
+  const waitingShown = waiting.filter((v) => (!project || v.projectName === project) && ofClient(v.projectId)
+    && (!spoc || (projects.find((p) => p.id === v.projectId)?.spocName || 'none') === spoc))
 
   // POs with a line over its limit first (the rest keep their order)
   const list = useMemo(() => (data?.purchaseOrders || []).filter((p) => status === 'ALL' || p.status === status)

@@ -29,6 +29,9 @@ public class SettingsService {
     static final String EMPLOYEE_ID_PREFIX = "numbering.employee_id_prefix";
     static final String INVOICE_PREFIX = "numbering.invoice_prefix";
     static final String INVOICE_FOOTER = "invoice.footer";
+    static final String TALENT_MANDATORY = "talent.assessments_mandatory";
+    static final String TALENT_POSITION_DAYS = "talent.position_days";
+    static final String TALENT_CANDIDATE_DAYS = "talent.candidate_days";
     /** Read directly by ClockService as well. */
     public static final String DATE_SIMULATION = "system.date_simulation";
 
@@ -63,7 +66,8 @@ public class SettingsService {
                 props.allowDateSimulation() && !"false".equals(s.get(DATE_SIMULATION)),
                 props.allowDateSimulation(),
                 BRAND_COLORS, LOCALES,
-                s.getOrDefault(LEGAL_NAME, ""));
+                s.getOrDefault(LEGAL_NAME, ""),
+                "true".equals(s.get(TALENT_MANDATORY)), number(s.get(TALENT_POSITION_DAYS), 30), number(s.get(TALENT_CANDIDATE_DAYS), 7));
     }
 
     @Transactional(readOnly = true)
@@ -108,6 +112,9 @@ public class SettingsService {
         next.put(INVOICE_PREFIX, u.invoicePrefix().toUpperCase(Locale.ROOT));
         next.put(INVOICE_FOOTER, u.invoiceFooter() == null ? "" : u.invoiceFooter().trim());
         next.put(DATE_SIMULATION, String.valueOf(u.dateSimulationEnabled()));
+        if (u.talentMandatory() != null) next.put(TALENT_MANDATORY, String.valueOf(u.talentMandatory()));
+        if (u.talentPositionDays() != null) next.put(TALENT_POSITION_DAYS, String.valueOf(u.talentPositionDays()));
+        if (u.talentCandidateDays() != null) next.put(TALENT_CANDIDATE_DAYS, String.valueOf(u.talentCandidateDays()));
 
         Map<String, String> before = all();
         List<String> changed = new ArrayList<>();
@@ -127,6 +134,10 @@ public class SettingsService {
     private Map<String, String> all() {
         return repo.findAll().stream().filter(s -> s.getValue() != null)
                 .collect(Collectors.toMap(SystemSetting::getKey, SystemSetting::getValue));
+    }
+
+    private static int number(String v, int otherwise) {
+        try { return v == null ? otherwise : Integer.parseInt(v); } catch (NumberFormatException e) { return otherwise; }
     }
 
     private static String abbreviate(String v) {

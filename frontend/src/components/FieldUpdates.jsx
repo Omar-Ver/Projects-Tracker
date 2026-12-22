@@ -8,7 +8,7 @@ export const FIELD_LABELS = {
   role: 'Title / role', team: 'Team', recruiter: 'Recruiter', seniority: 'Seniority', noticePeriod: 'Notice period', hireDate: 'Hire date',
   contractEndDate: 'Contract end', lastWorkingDay: 'Last working day', status: 'Status', monthlySalary: 'Current salary',
   positionBudget: 'Position budget', resignedOn: 'Resignation date', resignationReason: 'Resignation reason',
-  skills: 'Skills', experienceYears: 'Experience', notes: 'Notes',
+  skills: 'Skills', experienceYears: 'Experience', notes: 'Notes', linkedin: 'LinkedIn profile', pictureAt: 'Picture',
 }
 const label = (f) => FIELD_LABELS[f] || f.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())
 

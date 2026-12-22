@@ -76,13 +76,14 @@ class ResignationUndoAndReplacementPositionIntegrationTest {
     private long hire(String name, String email, String phone, LocalDate hired, Long line) throws Exception {
         Map<String, Object> body = new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", email, "phone", phone,
                 "role", "Backend Developer", "hireDate", hired.toString()));
+        body.put("extra", Map.of("seniority", "Mid"));
         if (line != null) { body.put("lineItemId", line); body.put("additionalHeadcount", true); }
         return call(post("/api/employees"), body, 201).get("id").asLong();
     }
 
     private long onboardWithoutPo(String name, String email, String phone, LocalDate start) throws Exception {
         long projectId = call(get("/api/projects"), null, 200).get(0).get("id").asLong();
-        long vacancy = call(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Backend Developer", "monthlyRate", 30000), 201).get("id").asLong();
+        long vacancy = call(post("/api/vacancies"), Map.of("projectId", projectId, "role", "Backend Developer", "seniority", "Mid", "monthlyRate", 30000), 201).get("id").asLong();
         return call(post("/api/employees"), new HashMap<>(Map.of("autoGenerateId", true, "fullName", name, "email", email, "phone", phone,
                 "role", "Backend Developer", "hireDate", start.toString(), "vacancyId", vacancy)), 201).get("id").asLong();
     }

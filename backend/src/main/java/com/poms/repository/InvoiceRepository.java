@@ -18,6 +18,12 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
     @Query("select distinct i.invoiceNumber from Invoice i join i.lines l where l.employeeCode = :code order by i.invoiceNumber")
     List<String> findNumbersByEmployeeCode(String code);
 
+    /** Issued invoices that bill this employee's time on a PO after a day (its end). */
+    @Query("select distinct i.invoiceNumber from Invoice i join i.lines l where l.employeeCode = :code and upper(l.poNumber) = upper(:po) "
+            + "and l.lineType = 'SERVICE' and l.periodTo > :after order by i.invoiceNumber")
+    List<String> findNumbersBillingAfter(@org.springframework.data.repository.query.Param("code") String code,
+            @org.springframework.data.repository.query.Param("po") String po, @org.springframework.data.repository.query.Param("after") java.time.LocalDate after);
+
     /** Issued invoices that contain this one-time reward (blocks deleting the reward). */
     @Query("select distinct i.invoiceNumber from Invoice i join i.lines l where l.rewardId = :rewardId order by i.invoiceNumber")
     List<String> findNumbersByRewardId(Long rewardId);
