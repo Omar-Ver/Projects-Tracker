@@ -19,7 +19,13 @@ public final class AuthDtos {
     public record UserDto(Long id, String username, String fullName, String role, String roleLabel,
                           List<String> permissions, boolean enabled, boolean mustChangePassword,
                           Instant lastLoginAt, Instant createdAt, Long roleId,
-                          /* set by an administrator, shown on the user's own profile */ String hrCode, String email) {}
+                          /* set by an administrator, shown on the user's own profile */ String hrCode, String email,
+                          /* what they are called; not the role */ String title,
+                          /* given to them on top of their role (part of permissions) */ List<String> extraPermissions) {}
+
+    /** For whoever sets titles: names and titles only. */
+    public record UserTitleDto(Long id, String fullName, String roleLabel, String title, boolean enabled) {}
+    public record TitleRequest(@Size(max = 100, message = "At most 100 characters") String title) {}
 
     /** avatarId: the user's profile picture (null: none), for the top bar. */
     public record MeResponse(boolean authenticated, UserDto user, List<String> permissions, Long avatarId) {}
@@ -41,9 +47,11 @@ public final class AuthDtos {
             /* the role to assign: its permissions are applied (and kept in step when the role changes) */
             Long roleId,
             @Size(max = 30, message = "At most 30 characters") String hrCode,
-            @Email(message = "Enter a valid email address") @Size(max = 200) String email) {}
+            @Email(message = "Enter a valid email address") @Size(max = 200) String email,
+            @Size(max = 100, message = "At most 100 characters") String title,
+            /* on top of the role's */ List<String> extraPermissions) {}
 
-    /** hrCode / email: null = keep the stored value (older clients don't send them); blank = clear. */
+    /** hrCode / email / title / extraPermissions: null = keep the stored value (older clients don't send them); blank = clear. */
     public record UpdateUserRequest(
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
             String role,
@@ -51,7 +59,9 @@ public final class AuthDtos {
             boolean enabled,
             Long roleId,
             @Size(max = 30, message = "At most 30 characters") String hrCode,
-            @Email(message = "Enter a valid email address") @Size(max = 200) String email) {}
+            @Email(message = "Enter a valid email address") @Size(max = 200) String email,
+            @Size(max = 100, message = "At most 100 characters") String title,
+            List<String> extraPermissions) {}
 
     /** Switch an account on or off without touching anything else. */
     public record UserStatusRequest(boolean enabled) {}
@@ -64,7 +74,8 @@ public final class AuthDtos {
 
     /** builtIn: one of the original presets; administrator: the Administrator role (always every permission). */
     public record RoleDto(Long id, String name, String description, List<String> permissions, boolean builtIn,
-                          boolean administrator, long users, Instant createdAt) {}
+                          boolean administrator, long users, Instant createdAt,
+                          /* names of its users who have extra permissions of their own */ List<String> usersWithExtras) {}
 
     /** Returned once when an admin creates a user or resets a password, so they can pass it on. */
     public record UserWithPassword(UserDto user, String temporaryPassword) {}

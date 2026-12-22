@@ -1,7 +1,7 @@
 // Teams: a free-text label on people and vacant positions. These helpers suggest the names already in use
 // (so the same team isn't typed three ways) and give every list the same team filter.
 import { useEffect, useState } from 'react'
-import { ChevronDown, UsersRound } from 'lucide-react'
+import { UsersRound } from 'lucide-react'
 import { api } from '../api'
 import { useSystem } from '../context'
 
@@ -39,7 +39,6 @@ export function TeamFilter({ value, onChange, teams, noTeam = true, className = 
         {teams.map((t) => <option key={t} value={t}>{t}</option>)}
         {noTeam && <option value={NO_TEAM}>No team</option>}
       </select>
-      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
     </div>
   )
 }

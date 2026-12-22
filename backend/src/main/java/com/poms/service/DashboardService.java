@@ -35,6 +35,8 @@ import java.util.stream.Collectors;
 @Service
 public class DashboardService {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.security.ClientVisibility visibility;
+
     private final PurchaseOrderRepository orders;
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
@@ -128,11 +130,20 @@ public class DashboardService {
                 .toList();
 
         int lineCount = poRows.stream().mapToInt(p -> p.lineItems().size()).sum();
-        Totals totals = new Totals(projectRows.size(), poRows.size(), lineCount,
-                sum(poRows.stream().map(PoRow::metrics).toList()));
-        return new DashboardResponse(today, !f.isEmpty(), totals, projectRows, poRows,
-                // the revenue panel is on the Dashboard only; the PO and Projects pages reuse the rest of this data
-                withRevenue && com.poms.security.Access.can(Permission.SEE_DASHBOARD) ? revenue(f, poRows, today) : null,
+        // open positions without a PO yet belong to no line, but are open vacancies all the same (as on Open Positions)
+        long noPo = openWithoutPo(f);
+        Metrics sumAll = sum(poRows.stream().map(PoRow::metrics).toList());
+        sumAll = new Metrics(sumAll.totalValue(), sumAll.utilized(), sumAll.committed(), sumAll.remaining(), sumAll.remainingAfterPlan(), sumAll.utilizationPct(),
+                sumAll.activeEmployees(), sumAll.resigningEmployees(), sumAll.openVacancies() + noPo);
+        Totals totals = new Totals(projectRows.size(), poRows.size(), lineCount, sumAll, noPo);
+        // the PO and Projects pages reuse this data, so a part is left out only for someone who may see it nowhere
+        boolean seesProjects = com.poms.security.Access.can(Permission.SEE_DASH_PROJECTS) || com.poms.security.Access.can(Permission.SEE_PROJECTS);
+        boolean seesPos = com.poms.security.Access.can(Permission.SEE_DASH_POS) || com.poms.security.Access.can(Permission.SEE_POS)
+                || com.poms.security.Access.can(Permission.SEE_PROJECTS);
+        return new DashboardResponse(today, !f.isEmpty(), totals, seesProjects ? projectRows : List.of(), seesPos ? poRows : List.of(),
+                // the revenue panel is on the Dashboard only (its summary); the PO and Projects pages reuse the rest of this data
+                withRevenue && com.poms.security.Access.can(Permission.SEE_DASHBOARD) && com.poms.security.Access.can(Permission.SEE_DASH_SUMMARY)
+                        ? revenue(f, poRows, today) : null,
                 facets(f, byLine, openByLine));
     }
 
@@ -286,12 +297,29 @@ public class DashboardService {
         chips.sort(Comparator.comparing(EmployeeChip::employeeId));
         BigDecimal committed = utilized.add(forecast);
         // a closed PO has nothing left to bill: its unused value is not "remaining" (until it is reopened)
-        Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, vs.size(), po.getStatus() == PoStatus.CLOSED);
+        // open vacancies: positions waiting to be filled (on hold ones are paused, so not counted)
+        long open = vs.stream().filter(v -> v.getStatus() == VacancyStatus.OPEN).count();
+        Metrics m = metrics(li.getAllocatedAmount(), utilized, committed, active, resigning, open, po.getStatus() == PoStatus.CLOSED);
         return new LineRow(li.getId(), li.getLineNumber(), li.getDescription(), li.getMonthlyRate(), li.getHeadcount(),
                 PurchaseOrderService.available(li, usage), m, chips, vacancyChips, users, PurchaseOrderService.budgetIfSeen(li.getPositionBudget()));
     }
 
     // ------------------------------------------------------------------ filtering
+
+    /** Open positions that have no PO yet, within the filters that can apply to them (project, client, status, search). */
+    private long openWithoutPo(DashboardFilter f) {
+        // a PO, SPOC, line or employee filter picks PO lines: these positions are on none
+        if (has(f.spoc()) || has(f.poNumber()) || has(f.lineItem()) || has(f.employeeId())) return 0;
+        if (has(f.status()) && tokens(f.status()).stream().map(t -> t.toUpperCase(Locale.ROOT)).noneMatch(t -> t.equals("VACANT") || t.equals("VACANCY") || t.equals("OPEN"))) return 0;
+        return vacancies.findAllWithDetails().stream()
+                .filter(v -> v.getStatus() == VacancyStatus.OPEN && !v.hasPo())
+                .filter(v -> {
+                    Project p = v.effectiveProject();
+                    if (has(f.project()) && (p == null || !projectMatch(p, f.project()))) return false;
+                    if (has(f.client()) && (p == null || tokens(f.client()).stream().noneMatch(t -> clientIs(p, t)))) return false;
+                    return !has(f.q()) || like(v.getRole(), f.q()) || (p != null && (like(p.getName(), f.q()) || like(p.getClientName(), f.q())));
+                }).count();
+    }
 
     private static boolean matches(DashboardFilter f, PurchaseOrder po, PoLineItem li, List<PoAssignment> as, List<VacantPosition> vs) {
         List<BooleanSupplier> checks = new ArrayList<>();
@@ -405,7 +433,8 @@ public class DashboardService {
                 if (l.periodFrom() != null && l.periodTo() != null)
                     for (LocalDate x = l.periodFrom(); !x.isAfter(l.periodTo()); x = x.plusDays(1)) days.add(x);
             var first = ls.get(0);
-            Employee e = first.employeeId() == null ? null : employees.findByEmployeeIdIgnoreCase(first.employeeId()).orElse(null);
+            Employee e = first.employeeId() == null ? null : employees.findByEmployeeIdIgnoreCase(first.employeeId())
+                    .filter(x -> visibility.seesEmployee(x.getId())).orElse(null);   // now at a client the user can't see: no salary
             BigDecimal salary = e == null ? null : e.getMonthlySalary();
             if (!service.isEmpty() && salary == null) withoutSalary++;
             BigDecimal salaryCost = salary == null || service.isEmpty() ? BigDecimal.ZERO
@@ -453,7 +482,8 @@ public class DashboardService {
             LocalDate from = ProRata.billingStart(a.getStartDate(), po.getStartDate());
             LocalDate to = a.billableUntil();
             if (from == null || (to != null && to.isBefore(from))) continue;
-            BigDecimal salary = e.getMonthlySalary();
+            // someone now at a client the user can't see counts as having no salary entered: it is not theirs to know
+            BigDecimal salary = visibility.seesEmployee(e.getId()) ? e.getMonthlySalary() : null;
             Acc acc = by.computeIfAbsent(Objects.requireNonNullElse(po.getCurrency(), ""), k -> new Acc());
             acc.people.add(e.getId());
             if (salary == null) acc.noSalary.add(e.getId());

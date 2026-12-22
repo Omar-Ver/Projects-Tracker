@@ -68,14 +68,6 @@
   .dark a:not([class]):hover, .dark a[class*="text-indigo-"]:hover, .dark a[class*="text-cyan-"]:hover { color: #00a8fc; text-decoration: underline; }
   .dark { color-scheme: dark; }
   .dark * { scrollbar-width: thin; scrollbar-color: #1e1f22 transparent; }
-  input[type='date']::-webkit-calendar-picker-indicator,
-  input[type='month']::-webkit-calendar-picker-indicator {
-    cursor: pointer;
-  }
-  .dark input[type='date']::-webkit-calendar-picker-indicator,
-  .dark input[type='month']::-webkit-calendar-picker-indicator {
-    filter: invert(0.85);
-  }
 }
 
 @layer components {
@@ -93,6 +85,38 @@
       disabled:cursor-not-allowed disabled:opacity-60
       dark:rounded-xl dark:border-transparent dark:bg-[#1e1f22] dark:text-slate-200 dark:placeholder-slate-500
       dark:focus:border-[#5865f2]/70 dark:focus:ring-[#5865f2]/20;
+  }
+  /* drop-downs draw their own arrow, inside the box with the same inner spacing as the text */
+  select.input {
+    appearance: none; -webkit-appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1rem 1rem;
+    text-overflow: ellipsis; cursor: pointer;
+  }
+  select.input:disabled { cursor: not-allowed; }
+  .dark select.input {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5bac1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+  select.input[multiple] { background-image: none; padding-right: 0.75rem; }
+  /* the calendar button of date / month boxes sits inside the box too */
+  input.input::-webkit-calendar-picker-indicator { margin-right: -0.125rem; }
+  /* dark mode: the browser draws light calendar / clock icons and a dark picker for date, month and time boxes */
+  .dark input.input, .dark select.input, .dark input[type='date'], .dark input[type='month'], .dark input[type='time'], .dark input[type='datetime-local'] { color-scheme: dark; }
+  /* our own calendar icon, clearly visible on both themes (the browser's own is faint on dark boxes) */
+  input[type='date']::-webkit-calendar-picker-indicator, input[type='month']::-webkit-calendar-picker-indicator,
+  input[type='datetime-local']::-webkit-calendar-picker-indicator {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E") center / 1rem 1rem no-repeat;
+    width: 1rem; height: 1rem; opacity: 0.9; cursor: pointer;
+  }
+  .dark input[type='date']::-webkit-calendar-picker-indicator, .dark input[type='month']::-webkit-calendar-picker-indicator,
+  .dark input[type='datetime-local']::-webkit-calendar-picker-indicator {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23dbdee1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E");
+  }
+  input[type='date']::-webkit-calendar-picker-indicator:hover, input[type='month']::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+  /* boxes on a dark card in light mode too (the revenue card's month) */
+  input[class*='color-scheme:dark']::-webkit-calendar-picker-indicator {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E");
   }
   .input-error {
     @apply border-rose-500 ring-2 ring-rose-500/20 focus:border-rose-500 focus:ring-rose-500/30 dark:border-rose-500;
@@ -190,6 +214,24 @@
 @keyframes intro-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes login-rise { from { opacity: 0; transform: translateY(10px); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes login-card-in { from { opacity: 0; transform: translateY(14px) scale(0.965); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+/* pop-ups: the backdrop fades, the window rises and settles (a sheet slides up on phones); closing is quicker */
+@keyframes modal-fade-in { from { opacity: 0; } }
+@keyframes modal-fade-out { to { opacity: 0; } }
+@keyframes modal-pop-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+@keyframes modal-pop-out { to { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes modal-sheet-in { from { transform: translateY(100%); } }
+@keyframes modal-sheet-out { to { transform: translateY(100%); } }
+.modal-backdrop { animation: modal-fade-in 0.22s ease-out both; }
+.modal-card { animation: modal-sheet-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.modal-leaving .modal-backdrop { animation: modal-fade-out 0.18s ease-in both; }
+.modal-leaving .modal-card { animation: modal-sheet-out 0.18s ease-in both; }
+@media (min-width: 640px) {
+  .modal-card { animation: modal-pop-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .modal-leaving .modal-card { animation: modal-pop-out 0.16s ease-in both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal-card, .modal-leaving .modal-backdrop, .modal-leaving .modal-card { animation: none; }
+}
 @keyframes streak-flow { from { stroke-dashoffset: 1; } to { stroke-dashoffset: -1; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -354,4 +396,27 @@ html:has(.festive-scene) header.sticky, html:has(.ramadan-scene) header.sticky {
   .table-stack th.w-52 { width: auto; }
   .table-stack > tbody > tr > td { overflow-wrap: anywhere; }
   .table-stack > tbody > tr > td[class*="min-w-"] { min-width: 8rem !important; }
+}
+
+/* Skeleton placeholders: grey blocks in the shape of what is loading, with a soft light sweep, so nothing jumps
+   when the real content arrives. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background-color: rgb(226 232 240 / 0.8);
+}
+.dark .skeleton { background-color: rgb(51 65 85 / 0.45); }
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.55), transparent);
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.dark .skeleton::after { background: linear-gradient(90deg, transparent, rgb(148 163 184 / 0.12), transparent); }
+@keyframes skeleton-shimmer { 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton::after { animation: none; display: none; }
 }

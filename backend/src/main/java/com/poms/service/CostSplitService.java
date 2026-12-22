@@ -154,6 +154,7 @@ public class CostSplitService {
         List<LineOption> lines = new ArrayList<>();
         for (PurchaseOrder po : orders.findAllWithDetails()) {
             if (po.getStatus() == PoStatus.CLOSED || !Objects.equals(po.getCurrency(), home.getCurrency())) continue;
+            if (!ClientService.sameClient(home.getProject(), po.getProject())) continue;   // only their own client's POs
             for (PoLineItem li : po.getLineItems())
                 lines.add(new LineOption(li.getId(), po.getId(), po.getPoNumber(), po.getProject().getName(), li.getLineNumber(),
                         li.getDescription(), li.getMonthlyRate(), po.getStartDate(), po.getEndDate(), po.displayStatus(clock.today()),
@@ -208,6 +209,8 @@ public class CostSplitService {
                     Map.of("shares", "One of the PO lines no longer exists.")));
             PurchaseOrder po = li.getPurchaseOrder();
             String where = po.getPoNumber() + " line " + li.getLineNumber();
+            if (!ClientService.sameClient(a.getLineItem().getPurchaseOrder().getProject(), po.getProject()))
+                throw ApiException.rule(where + " belongs to another client.", Map.of("shares", where + " belongs to " + Objects.toString(po.getProject().getClientName(), "no client") + ": a cost can only be split over the same client's POs."));
             if (!seen.add(li.getId())) throw ApiException.rule(where + " is listed twice.", Map.of("shares", where + " is listed twice."));
             if (in.amount().signum() <= 0) throw ApiException.rule("Each share must be more than zero.", Map.of("shares", where + ": enter more than zero."));
             if (in.amount().scale() > 2 && in.amount().stripTrailingZeros().scale() > 2)
@@ -306,7 +309,7 @@ public class CostSplitService {
     /** Months with an issued invoice that bills this person's time. */
     private Set<YearMonth> invoicedMonths(Employee e) {
         Set<YearMonth> out = new HashSet<>();
-        for (Invoice inv : invoices.findAll())
+        for (Invoice inv : com.poms.security.ClientVisibility.unrestricted(() -> invoices.findAll()))
             for (InvoiceLine l : inv.getLines())
                 if (!"REWARD".equals(l.getLineType()) && e.getEmployeeId().equalsIgnoreCase(l.getEmployeeCode())) {
                     out.add(YearMonth.of(inv.getBillingYear(), inv.getBillingMonth()));

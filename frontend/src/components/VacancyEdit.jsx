@@ -2,9 +2,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Ban, Check, Link2, Pause, Search, X } from 'lucide-react'
 import { api, errorText } from '../api'
-import { useToast } from '../context'
+import { useSystem, useToast } from '../context'
 import { fmtDate } from '../format'
-import { Field, Modal, Spinner } from './ui'
+import { ConfirmDialog, Field, Modal, Spinner } from './ui'
 
 const where = (v) => v.poMissing ? `${v.projectName || 'no project'} (no PO yet)` : `${v.poNumber} line ${v.lineNumber}`
 const QUICK_REASONS = ['Client cancelled the position', 'Budget or headcount cut', 'The leaver is staying', 'Filled through another vacancy', 'Opened by mistake']
@@ -45,6 +45,30 @@ export function CancelVacancyModal({ vacancy, onClose, onDone }) {
         <p className="text-xs text-slate-500">The reason is saved on the vacancy and in the history.</p>
       </div>
     </Modal>
+  )
+}
+
+/** Delete an open or on-hold position for good (its own permission: can.deletePositions). vacancy null = closed. */
+export function DeleteVacancyDialog({ vacancy, onClose }) {
+  const toast = useToast()
+  const { refresh } = useSystem()
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    try {
+      await api.del(`/api/vacancies/${vacancy.id}`)
+      toast.success('Position deleted', `${vacancy.role} · #${vacancy.id}`)
+      onClose(); refresh()
+    } catch (e) { toast.error('Could not delete the position', errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <ConfirmDialog open={!!vacancy} onClose={onClose} onConfirm={run} busy={busy} title={`Delete position #${vacancy?.id ?? ''}?`} confirmLabel="Delete position">
+      {vacancy && <>
+        <p><b>{vacancy.role}</b> on {where(vacancy)}{vacancy.vacatedByName ? <>, replacing <b>{vacancy.vacatedByName}</b></> : null}, is removed for good.
+          {!vacancy.poMissing && ' Its slot on the line is released.'} This can't be undone.</p>
+        <p>To keep it in the list with a reason, use <b>Cancel vacancy</b> on the Opened Positions page instead.</p>
+      </>}
+    </ConfirmDialog>
   )
 }
 

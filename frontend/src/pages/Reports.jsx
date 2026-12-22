@@ -1,12 +1,26 @@
 // Reports: pick a report, a period, a grouping and filters; see the table, chart it, export it, save the setup.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart3, ChevronDown, ChevronRight, Download, FileText, Save, Trash2, Table2, LineChart, AlignLeft, Columns3, LayoutList, EyeOff,
-  Maximize2, Minimize2, GripVertical, ArrowUp, ArrowDown, ArrowUpNarrowWide, ArrowDownWideNarrow, ChartBar, ChartColumnStacked, ChartArea, SquareSplitHorizontal } from 'lucide-react'
+  Maximize2, Minimize2, GripVertical, ArrowUp, ArrowDown, ArrowUpNarrowWide, ArrowDownWideNarrow, ChartBar, ChartColumnStacked, ChartArea, SquareSplitHorizontal, Users, Lock } from 'lucide-react'
 import { api, errorText } from '../api'
-import { useToast } from '../context'
+import { useAuth, useToast } from '../context'
 import { fmtDate, plainAmount } from '../format'
-import { Field, PageHeader, Spinner, useDebounced } from '../components/ui'
+import { Field, PageHeader, Spinner, useDebounced, CardSkeleton, Skeleton } from '../components/ui'
+
+/** Reports while its options load: the same two columns (settings on the left, result on the right). */
+function ReportsSkeleton() {
+  return (
+    <div role="status" aria-label="Loading reports">
+      <div className="mb-5 space-y-2.5"><Skeleton className="h-3 w-24" /><Skeleton className="h-7 w-40" /><Skeleton className="h-3.5 w-full max-w-md" /></div>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[22rem_minmax(0,1fr)]">
+        <CardSkeleton lines={8} />
+        <CardSkeleton lines={10} />
+      </div>
+    </div>
+  )
+}
 import ReportChart, { CHART_KINDS } from '../components/ReportChart'
+import { ClientFilter, clientMatches, useClients } from '../components/Clients'
 
 const ym = (d) => d.toISOString().slice(0, 10)
 function presetRange(key, todayIso) {
@@ -90,6 +104,7 @@ export default function Reports() {
   const toast = useToast()
   const [opts, setOpts] = useState(null)
   const [def, setDef] = useState(null)        // the report definition
+  const clientsInfo = useClients()
   const [preset, setPreset] = useState('12m')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -97,6 +112,8 @@ export default function Reports() {
   const [saved, setSaved] = useState([])
   const [showBuilder, setShowBuilder] = useState(false)
   const [saveName, setSaveName] = useState('')
+  const [saveShared, setSaveShared] = useState(false)
+  const { can } = useAuth()
   const [folded, setFolded] = useState(() => new Set(store.get('reports.folded', [])))
   const [maxi, setMaxi] = useState(false)
   const resultRef = useRef(null)
@@ -144,6 +161,7 @@ export default function Reports() {
   const custom = def?.dataset === 'projects'
   const runKey = def ? JSON.stringify({ ...def, pdf: null }) : ''
   const body = useMemo(() => def && ({ dataset: def.dataset, from: def.from, to: def.to, projectId: def.projectId ? Number(def.projectId) : null,
+    clientId: def.clientId ? Number(def.clientId) : null,
     groupBy: def.groupBy || null, filter: def.filter || null, status: def.status || null, columns: def.columns?.length ? def.columns : null,
     layout: def.dataset === 'projects' ? def.layout || 'outline' : null, people: def.dataset === 'projects' ? def.people || 'current' : null,
     sortBy: def.sortBy || null, sortDir: def.sortDir || 'asc', compact: def.compact !== false }), [runKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -171,9 +189,9 @@ export default function Reports() {
   const saveSetup = async () => {
     if (!saveName.trim()) { toast.error('Name the report setup first'); return }
     try {
-      await api.post('/api/saved-filters?scope=reports', { name: saveName.trim(), filters: JSON.stringify({ ...def, preset }) })
-      toast.success('Report saved', `${saveName.trim()}: pick it from "Saved reports" any time.`)
-      setSaveName(''); loadSaved()
+      await api.post('/api/saved-filters?scope=reports', { name: saveName.trim(), filters: JSON.stringify({ ...def, preset }), shared: saveShared })
+      toast.success('Report saved', `${saveName.trim()}: ${saveShared ? 'everyone who can open Reports sees it under "Shared reports".' : 'pick it from "My reports" any time.'}`)
+      setSaveName(''); setSaveShared(false); loadSaved()
     } catch (e) { toast.error('Could not save', errorText(e)) }
   }
   const loadSetup = (id) => {
@@ -186,12 +204,16 @@ export default function Reports() {
       setDef({ ...ARRANGE, ...d, ...(p ? { from: p[0], to: p[1] } : {}) })   // setups saved before sorting existed get the defaults
     } catch { toast.error('That saved report could not be read') }
   }
+  const shareSetup = async (s) => {
+    try { await api.put(`/api/saved-filters/${s.id}/shared`, { shared: !s.shared }); toast.success(s.shared ? 'Now personal' : 'Shared', s.shared ? `Only you see ${s.name}.` : `Everyone who can open Reports sees ${s.name}.`); loadSaved() }
+    catch (e) { toast.error('Could not change sharing', errorText(e)) }
+  }
   const removeSetup = async (id) => {
     try { await api.del(`/api/saved-filters/${id}`); loadSaved() } catch (e) { toast.error('Could not delete', errorText(e)) }
   }
 
   if (error && !opts) return <div className="card p-6 text-sm text-rose-600">{error}</div>
-  if (!opts || !def) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!opts || !def) return <ReportsSkeleton />
 
   const outlineNow = custom && def.layout !== 'table'
   /** Each settings section's fields; null when the section has nothing for this report. */
@@ -254,10 +276,15 @@ export default function Reports() {
               </select>
             </Field>
           )}
+          {clientsInfo.list.length > 1 && (
+            <Field label="Client">
+              <ClientFilter value={def.clientId || ''} onChange={(v) => set({ clientId: v, projectId: '' })} clients={clientsInfo.list} />
+            </Field>
+          )}
           <Field label="Project">
             <select className="input" value={def.projectId} onChange={(e) => set({ projectId: e.target.value })}>
-              <option value="">All projects</option>
-              {opts.projects.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+              <option value="">{def.clientId ? 'All its projects' : 'All projects'}</option>
+              {opts.projects.filter((p) => clientMatches(def.clientId, clientsInfo.clientOf(p.key))).map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
             </select>
           </Field>
           {STATUSES[def.dataset] && (
@@ -314,20 +341,38 @@ export default function Reports() {
       case 'pdf': return <PdfParts value={def.pdf || ARRANGE.pdf} onChange={(pdf) => set({ pdf })} />
       case 'saved': return (
         <div className="space-y-2">
-          {saved.length > 0 ? (
-            <ul className="space-y-1">
-              {saved.map((s) => (
-                <li key={s.id} className="flex items-center gap-1">
-                  <button className="flex-1 truncate rounded-md px-2 py-1 text-left text-sm font-medium text-indigo-700 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-[#4e5058]/30" onClick={() => loadSetup(String(s.id))}>{s.name}</button>
-                  <button className="rounded-md p-1 text-slate-400 hover:text-rose-600" onClick={() => removeSetup(s.id)} aria-label={`Delete saved report ${s.name}`}><Trash2 className="h-3.5 w-3.5" /></button>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-xs text-slate-500">None yet. Name this setup to reuse it; "Last 3 months" style periods stay relative to the day you open it.</p>}
+          {[['My reports', saved.filter((s) => s.mine)], ['Shared reports', saved.filter((s) => !s.mine)]].map(([title, list]) => (
+            <div key={title}>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{title}</p>
+              {list.length > 0 ? (
+                <ul className="space-y-1">
+                  {list.map((s) => (
+                    <li key={s.id} className="flex items-center gap-1">
+                      <button className="min-w-0 flex-1 rounded-md px-2 py-1 text-left hover:bg-indigo-50 dark:hover:bg-[#4e5058]/30" onClick={() => loadSetup(String(s.id))}>
+                        <span className="block truncate text-sm font-medium text-indigo-700 dark:text-cyan-300">{s.name}</span>
+                        {!s.mine && <span className="block truncate text-[11px] text-slate-500">by {s.owner}</span>}
+                      </button>
+                      {s.mine && (
+                        <button className={`rounded-md p-1 ${s.shared ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'} hover:text-indigo-600`} onClick={() => shareSetup(s)}
+                          title={s.shared ? 'Shared with everyone: click to make it personal' : 'Personal: click to share with everyone'} aria-label={s.shared ? `Make ${s.name} personal` : `Share ${s.name}`}>
+                          {s.shared ? <Users className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                        </button>
+                      )}
+                      {(s.mine || can.admin) && <button className="rounded-md p-1 text-slate-400 hover:text-rose-600" onClick={() => removeSetup(s.id)} aria-label={`Delete saved report ${s.name}`}><Trash2 className="h-3.5 w-3.5" /></button>}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-xs text-slate-500">{title === 'My reports' ? 'None yet. Name this setup to reuse it; "Last 3 months" style periods stay relative to the day you open it.' : 'Nobody has shared a report yet.'}</p>}
+            </div>
+          ))}
           <div className="flex gap-2">
             <input className="input min-w-0" maxLength={80} placeholder="Name this report…" value={saveName} onChange={(e) => setSaveName(e.target.value)} />
             <button className="btn-secondary shrink-0" onClick={saveSetup}><Save className="h-4 w-4" />Save</button>
           </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+            <input type="checkbox" className="h-4 w-4 accent-indigo-600" checked={saveShared} onChange={(e) => setSaveShared(e.target.checked)} />
+            Share with everyone who can open Reports
+          </label>
         </div>
       )
       default: return null
@@ -377,7 +422,7 @@ export default function Reports() {
           {error && <div className="card p-4 text-sm text-rose-600">{error}</div>}
           {result && <Result result={result} loading={loading} onExport={exportAs} exporting={exporting} dataset={def.dataset} groupBy={def.groupBy}
             sort={{ by: def.sortBy, dir: def.sortDir }} onSort={sortBy} chartRef={chartRef} />}
-          {!result && !error && <div className="flex justify-center p-16"><Spinner /></div>}
+          {!result && !error && <CardSkeleton lines={10} />}
         </section>
       </div>
       {maxi && <SettingsOverlay sections={sections} summary={summary + rowsText} loading={loading} onClose={() => setMaxi(false)} onSee={seeReport} />}
@@ -715,9 +760,10 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
         )}
         {showChart && chart && (
           <>
+            {/* chart type on one row, what to show on the next; both wrap instead of sliding off the screen */}
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-              <div className="scroll-strip -mx-4 w-[calc(100%+2rem)] px-4 sm:mx-0 sm:w-auto sm:px-0">
-                <div className="flex w-max rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800" role="group" aria-label="Chart type">
+              <div className="basis-full">
+                <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg bg-slate-100 p-0.5 dark:bg-slate-800" role="group" aria-label="Chart type">
                   {kinds.map(({ key: k, label: l }) => {
                     const Icon = KIND_ICON[k]
                     return <button key={k} onClick={() => setKind(k)} aria-pressed={shownKind === k} className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 font-semibold ${shownKind === k ? 'bg-white shadow-sm dark:bg-slate-700' : 'text-slate-500'}`}><Icon className="h-3.5 w-3.5" />{l}</button>
@@ -737,8 +783,7 @@ function Result({ result, loading, onExport, exporting, dataset, groupBy, sort, 
                   </select>
                 </>
               ) : (
-                // phones: one row of chips that slides sideways, edge to edge, instead of a tall stack of checkboxes
-                <div className="scroll-strip -mx-4 flex w-[calc(100%+2rem)] items-center gap-1.5 px-4 pb-0.5 sm:mx-0 sm:w-auto sm:flex-1 sm:flex-wrap sm:px-0">
+                <div className="flex basis-full flex-wrap items-center gap-1.5">
                   <span className="shrink-0 text-slate-500">Show<span className="hidden sm:inline"> (up to 3, same unit)</span>:</span>
                   {numeric.map((c) => (
                     <label key={c.key} className={`flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 ring-1 ${metrics.includes(c.key) ? 'bg-indigo-50 font-semibold text-indigo-800 ring-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-400/30' : 'text-slate-600 ring-slate-200 dark:text-slate-300 dark:ring-slate-700'}`}>

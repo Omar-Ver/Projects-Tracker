@@ -71,24 +71,28 @@ export default function SystemDateBar() {
 
   return (
     <>
-      <div className={`${group} hidden shrink-0 sm:flex`}>
-        <ModeBadge simulated={date.simulated} label={date.simulated ? 'Simulated' : 'Simulation'} />
+      {/* gives up parts as the bar narrows (step buttons, then the label, then the button text) instead of sliding under the icons */}
+      <div className={`${group} hidden min-w-0 sm:flex`}>
+        <span className="hidden lg:contents"><ModeBadge simulated={date.simulated} label={date.simulated ? 'Simulated' : 'Simulation'} /></span>
+        <span className={`ml-1.5 h-2 w-2 shrink-0 animate-pulse rounded-full lg:hidden ${date.simulated ? 'bg-amber-400' : 'bg-cyan-400'}`} title={date.simulated ? 'Simulated date' : 'Simulation'} />
         <input aria-label="Simulation date" type="date" value={date.systemDate} disabled={busy}
           onChange={(e) => setTo(e.target.value)}
           title="System date (daily cron simulator): change it to evaluate Last Working Days"
           className="w-[140px] bg-transparent px-1 font-mono text-[13px] font-medium text-slate-800 outline-none dark:text-slate-100 dark:[color-scheme:dark]" />
-        <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-white/10" />
-        <button className={step} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 1))} title="Advance one day">+1d</button>
-        <button className={step} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 7))} title="Advance one week">+7d</button>
+        <span className="hidden xl:contents">
+          <span className="mx-1 h-4 w-px bg-slate-200 dark:bg-white/10" />
+          <button className={step} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 1))} title="Advance one day">+1d</button>
+          <button className={step} disabled={busy} onClick={() => setTo(addDays(date.systemDate, 7))} title="Advance one week">+7d</button>
+        </span>
         {date.simulated && (
-          <button className={`${step} flex items-center gap-1`} disabled={busy} onClick={reset} title={`Back to the real date (${date.realDate})`}>
-            <RotateCcw size={13} />Today
+          <button className={`${step} flex shrink-0 items-center gap-1`} disabled={busy} onClick={reset} title={`Back to the real date (${date.realDate})`} aria-label="Back to today">
+            <RotateCcw size={13} /><span className="hidden xl:inline">Today</span>
           </button>
         )}
         <button onClick={runJob} disabled={running || busy}
           className="ml-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-gradient-to-r from-cyan-500 to-sky-500 px-3 py-1.5 text-xs font-bold text-[#04111d] shadow-[0_0_18px_rgba(14,165,233,.18)] transition hover:brightness-110 disabled:opacity-60 dark:bg-none dark:bg-[#5865f2] dark:text-white dark:shadow-none dark:hover:bg-[#4752c4] dark:hover:brightness-100"
-          title="Run the daily lifecycle job now">
-          <Play size={13} fill="currentColor" />{running ? 'Running…' : 'Run job'}
+          title="Run the daily lifecycle job now" aria-label="Run job">
+          <Play size={13} fill="currentColor" /><span className="hidden md:inline">{running ? 'Running…' : 'Run job'}</span>
         </button>
       </div>
       {/* phones: badge + run job */}

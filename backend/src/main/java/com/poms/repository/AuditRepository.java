@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface AuditRepository extends JpaRepository<AuditEntry, Long> {
+    /** Everything recorded in [from, to). */
+    List<AuditEntry> findByOccurredAtGreaterThanEqualAndOccurredAtLessThan(java.time.Instant from, java.time.Instant to);
     List<AuditEntry> findAllByOrderByOccurredAtDescIdDesc(Pageable page);
     List<AuditEntry> findByEntityTypeAndEntityIdOrderByOccurredAtDescIdDesc(String entityType, Long entityId);
 

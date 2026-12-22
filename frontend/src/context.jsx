@@ -131,8 +131,11 @@ export function AuthProvider({ children }) {
     return {
       emp, edit, po, projects: has('PROJECTS'), pos: Object.values(po).some(Boolean), employees: Object.values(emp).some(Boolean), invoices: has('INVOICES'),
       // bulk edit, files on profiles, past PO work, rewards
-      bulkEdit: has('BULK_EDIT'), files: has('EMPLOYEE_FILES'), pastWork: has('PAST_PO_WORK'), rewards: has('REWARDS_EDIT'),
+      bulkEdit: has('BULK_EDIT'), files: has('EMPLOYEE_FILES'), notes: has('EMPLOYEE_NOTES'), pastWork: has('PAST_PO_WORK'), rewards: has('REWARDS_EDIT'),
       delete: has('DELETE'), audit: has('AUDIT'), admin: has('ADMIN'),
+      // who may see a client; anyone's title / their own
+      clientAccess: has('ADMIN') || has('CLIENT_ACCESS'), userTitles: has('ADMIN') || has('USER_TITLES'), ownTitle: has('ADMIN') || has('USER_TITLES') || has('OWN_TITLE'),
+      onlyTitles: has('USER_TITLES') && !has('ADMIN'),
       // Excel exports from the Employees / Candidates page (granted in Administration)
       exportExcel: has('ADMIN') || has('EXPORT_EXCEL'),
       // moving the system date from the top bar (granted in Administration)
@@ -153,14 +156,21 @@ export function AuthProvider({ children }) {
       teams: has('ADMIN') || has('TEAMS'), projectSpoc: has('ADMIN') || has('PROJECT_SPOC'), hireWithoutPo: has('ADMIN') || has('HIRE_WITHOUT_PO'),
       // what the user's role lets them see (administrators see everything): sections, then sensitive fields
       see: Object.fromEntries([
-        ['dashboard', 'SEE_DASHBOARD'], ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
+        ['dashboard', 'SEE_DASHBOARD'], ['dashSummary', 'SEE_DASH_SUMMARY'], ['dashProjects', 'SEE_DASH_PROJECTS'], ['dashPos', 'SEE_DASH_POS'], ['projects', 'SEE_PROJECTS'], ['pos', 'SEE_POS'], ['employees', 'SEE_EMPLOYEES'], ['spoc', 'SEE_SPOC'],
         ['invoices', 'SEE_INVOICES'], ['rewards', 'SEE_REWARDS'], ['reports', 'SEE_REPORTS'], ['contacts', 'SEE_CONTACTS'],
         ['salary', 'SEE_SALARY'], ['budget', 'SEE_POSITION_BUDGET'], ['margins', 'SEE_MARGINS'], ['increases', 'SEE_SALARY_INCREASES'],
         ['netRevenue', 'SEE_NET_REVENUE'], ['netPeople', 'SEE_NET_REVENUE_PEOPLE'],
-      ].map(([k, perm]) => [k, has('ADMIN') || has(perm)])),
+        // parts of a candidate's profile, and unit prices, each given on its own
+        ['unitPrice', 'SEE_UNIT_PRICE'], ['activePo', 'SEE_ACTIVE_PO'], ['poHistory', 'SEE_PO_HISTORY'], ['changeHistory', 'SEE_CHANGE_HISTORY'],
+        ['profileUpdates', 'SEE_PROFILE_UPDATES'], ['updateTags', 'SEE_UPDATE_TAGS'],
+        // the Files card: whoever may attach files sees them too
+        ['files', 'SEE_FILES'],
+      ].map(([k, perm]) => [k, has('ADMIN') || has(perm) || (perm === 'SEE_FILES' && has('EMPLOYEE_FILES'))])),
       // deleting needs "Delete Records" plus the permission for that area
       // a PO added by mistake, deleted with everything on it (granted in Administration)
       poDeleteAll: has('ADMIN') || has('PO_DELETE_ALL'),
+      // deleting an open or on-hold position for good (granted in Administration)
+      deletePositions: has('ADMIN') || has('POSITION_DELETE'),
       del: {
         projects: has('DELETE') && has('PROJECTS'), pos: has('DELETE') && has('PO_EDIT'), lines: has('DELETE') && has('PO_LINES'),
         spocs: has('DELETE') && has('SPOC_DIRECTORY'), employees: has('DELETE') && has('EDIT_NAME_ID'), invoices: has('DELETE') && has('INVOICES'),

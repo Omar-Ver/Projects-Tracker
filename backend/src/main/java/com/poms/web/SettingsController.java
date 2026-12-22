@@ -39,5 +39,10 @@ public class SettingsController {
 
     @GetMapping("/history")
     @Operation(summary = "Change history of one record: type = Project | PurchaseOrder | Employee | User | Invoice")
-    public List<AuditDto> history(@RequestParam String type, @RequestParam Long id) { return audit.history(type, id); }
+    public List<AuditDto> history(@RequestParam String type, @RequestParam Long id) {
+        // a candidate's change history is a permission of its own
+        if ("Employee".equals(type) && !com.poms.security.Access.can(com.poms.domain.Permission.SEE_CHANGE_HISTORY))
+            throw new com.poms.common.ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "Seeing a candidate's change history needs the \"Change history\" permission.", null);
+        return audit.history(type, id);
+    }
 }

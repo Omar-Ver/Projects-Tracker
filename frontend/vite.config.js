@@ -18,7 +18,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // libraries change rarely: in their own file, browsers keep them across app updates
-        manualChunks: { vendor: ['react', 'react-dom', 'react-router-dom'] },
+        // the icons too: one shared file instead of copies spread over every page
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (/[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler|@remix-run)[\\/]/.test(id)) return 'vendor'
+          if (id.includes('lucide-react')) return 'icons'
+          return undefined
+        },
       },
     },
   },

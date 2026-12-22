@@ -29,6 +29,8 @@ public class DemoDataSeeder implements CommandLineRunner {
 
     private final AppProperties props;
     private final ProjectRepository projects;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.poms.repository.ClientRepository clients;
     private final PurchaseOrderRepository orders;
     private final EmployeeRepository employees;
     private final PoAssignmentRepository assignments;
@@ -51,6 +53,8 @@ public class DemoDataSeeder implements CommandLineRunner {
         Project atlas = projects.save(new Project("Atlas Digital Banking", "Northwind Bank", "Retail banking platform modernisation"));
         Project helios = projects.save(new Project("Helios ERP Migration", "Contoso Manufacturing", "SAP S/4HANA migration programme"));
         Project orion = projects.save(new Project("Orion Data Platform", "Fabrikam Retail", "Cloud data lakehouse and analytics"));
+        // each demo project under its own client record
+        for (Project p : java.util.List.of(atlas, helios, orion)) p.setClient(clients.save(new com.poms.domain.Client(p.getClientName())));
 
         PurchaseOrder po1 = po("PO-" + t.getYear() + "-001", atlas, now.minusMonths(10).atDay(1), now.plusMonths(13).atEndOfMonth());
         PoLineItem java = line(po1, "10", "Senior Java Developer", 9000, 3);

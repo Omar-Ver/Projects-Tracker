@@ -30,7 +30,7 @@ public class DelegationService {
     /** Session attribute: the delegation the signed-in user is acting under. */
     public static final String ACTING_FOR = "poms.actingFor";
     /** Never lent: administration, and delegating itself (no passing it on). */
-    static final Set<Permission> NEVER = EnumSet.of(Permission.ADMIN, Permission.DELEGATE);
+    static final Set<Permission> NEVER = EnumSet.of(Permission.ADMIN, Permission.DELEGATE, Permission.OWN_TITLE);
     static final int MAX_DAYS = 366;
 
     public record UserRef(Long id, String username, String fullName) {}
@@ -39,7 +39,8 @@ public class DelegationService {
                                 /* what the delegate gets from it right now (the delegator may have lost some since) */ List<String> effective) {}
     public record MyDelegations(boolean canDelegate, List<PermissionInfo> delegable, List<DelegationDto> given, List<DelegationDto> received,
                                 Long actingFor, LocalDate today, /* every permission's name, for the lists */ Map<String, String> labels) {}
-    public record CreateRequest(Long delegateId, List<String> permissions, LocalDate startDate, LocalDate endDate, String reason) {}
+    /** password: the delegator's own password again, so nobody can lend someone's permissions from a session left open. */
+    public record CreateRequest(Long delegateId, List<String> permissions, LocalDate startDate, LocalDate endDate, String reason, String password) {}
     /** While acting: whom for, and the permissions added on top of the user's own. */
     public record Acting(Long delegationId, String delegatorUsername, String delegatorName, Set<Permission> permissions) {}
 
@@ -47,8 +48,11 @@ public class DelegationService {
     private final AppUserRepository users;
     private final ClockService clock;
     private final AuditService audit;
+    private final org.springframework.security.crypto.password.PasswordEncoder encoder;
 
-    public DelegationService(DelegationRepository delegations, AppUserRepository users, ClockService clock, AuditService audit) {
+    public DelegationService(DelegationRepository delegations, AppUserRepository users, ClockService clock, AuditService audit,
+                             org.springframework.security.crypto.password.PasswordEncoder encoder) {
+        this.encoder = encoder;
         this.delegations = delegations; this.users = users; this.clock = clock; this.audit = audit;
     }
 
@@ -115,6 +119,10 @@ public class DelegationService {
         AppUser me = current();
         if (!mayDelegate(me))
             throw new ApiException(HttpStatus.FORBIDDEN, "Delegating needs the \"Delegate my permissions\" permission, given by an administrator.", null);
+        // their own password once more before lending anything (checked first; the value is never stored or logged)
+        if (req.password() == null || req.password().isEmpty() || me.getPasswordHash() == null || !encoder.matches(req.password(), me.getPasswordHash()))
+            throw ApiException.rule("Your password is not correct.", Map.of("password", req.password() == null || req.password().isEmpty()
+                    ? "Enter your password to confirm." : "That is not your password."));
         Map<String, String> errors = new LinkedHashMap<>();
         AppUser to = req.delegateId() == null ? null : users.findById(req.delegateId()).orElse(null);
         if (to == null || !to.isEnabled()) errors.put("delegateId", "Choose who will act for you.");

@@ -7,7 +7,7 @@ import { api, errorText } from '../api'
 import { useSystem, useToast } from '../context'
 import { fmtDate } from '../format'
 import { Field, Modal, Spinner } from './ui'
-import { PoPeriodFields } from './po'
+import { PoPeriodFields } from './po-parts/period'
 
 const dayBefore = (iso) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) }
 const minDate = (...ds) => ds.filter(Boolean).sort()[0] || ''

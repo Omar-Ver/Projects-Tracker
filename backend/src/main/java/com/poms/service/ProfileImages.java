@@ -84,31 +84,51 @@ final class ProfileImages {
         };
     }
 
-    private static BufferedImage decode(byte[] upload) {
+    static final long MAX_LOGO_BYTES = 5L * 1024 * 1024;
+
+    /**
+     * A client's logo, any shape: PNG and JPEG are drawn again at up to 256 px (see-through parts kept). A GIF is checked and
+     * kept as it is, so an animated one keeps moving.
+     */
+    static Encoded logo(byte[] upload) {
+        String accepted = "That file is not a PNG, JPEG or GIF picture.";
+        if (upload == null || upload.length == 0) throw ApiException.rule("Choose a picture to upload.");
+        if (upload.length > MAX_LOGO_BYTES) throw ApiException.rule("That logo is larger than 5 MB.");
+        boolean gif = upload.length > 3 && upload[0] == 'G' && upload[1] == 'I' && upload[2] == 'F';
+        BufferedImage img = decode(upload, gif ? Set.of("gif") : FORMATS, accepted);
+        int w = img.getWidth(), h = img.getHeight();
+        if (Math.max(w, h) < 32) throw ApiException.rule("A logo must be at least 32 pixels across.");
+        if (gif) {
+            if (Math.max(w, h) > 2000) throw ApiException.rule("A GIF logo can be at most 2,000 pixels on a side.");
+            return new Encoded(upload, "image/gif", w, h);
+        }
+        double f = Math.min(1, 256.0 / Math.max(w, h));
+        return png(scale(img, Math.max(1, (int) Math.round(w * f)), Math.max(1, (int) Math.round(h * f)), true));
+    }
+
+    private static BufferedImage decode(byte[] upload) { return decode(upload, FORMATS, "That file is not a JPEG or PNG picture."); }
+
+    private static BufferedImage decode(byte[] upload, Set<String> formats, String otherwise) {
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(upload))) {
             Iterator<ImageReader> readers = in == null ? null : ImageIO.getImageReaders(in);
-            if (readers == null || !readers.hasNext()) throw notAPicture();
+            if (readers == null || !readers.hasNext()) throw ApiException.rule(otherwise);
             ImageReader reader = readers.next();
             try {
-                if (!FORMATS.contains(reader.getFormatName().toLowerCase(Locale.ROOT))) throw notAPicture();
+                if (!formats.contains(reader.getFormatName().toLowerCase(Locale.ROOT))) throw ApiException.rule(otherwise);
                 reader.setInput(in, true, true);
                 int w = reader.getWidth(0), h = reader.getHeight(0);
                 if (w > MAX_SIDE || h > MAX_SIDE || (long) w * h > MAX_PIXELS)
                     throw ApiException.rule("That picture is too large (at most 10,000 pixels on a side).");
                 BufferedImage img = reader.read(0);
-                if (img == null) throw notAPicture();
+                if (img == null) throw ApiException.rule(otherwise);
                 return img;
             } finally {
                 reader.dispose();
             }
         } catch (IOException | RuntimeException e) {
             if (e instanceof ApiException a) throw a;
-            throw notAPicture();
+            throw ApiException.rule(otherwise);
         }
-    }
-
-    private static ApiException notAPicture() {
-        return ApiException.rule("That file is not a JPEG or PNG picture.");
     }
 
     /** The smallest box around everything that is not fully see-through. */

@@ -29,6 +29,8 @@ import java.util.concurrent.TimeUnit;
 @Tag(name = "Profile", description = "Your own profile: details, pictures and stickers")
 public class ProfileController {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.service.UserService users;
+
     private final ProfileService profiles;
     private final SeasonThemeService season;
 
@@ -39,6 +41,13 @@ public class ProfileController {
     @GetMapping("/api/me/profile")
     @Operation(summary = "Your profile: name, HR code, email, pictures, stickers and whether the festive theme is on")
     public ProfileDto profile(Authentication auth) { return profiles.get(auth.getName()); }
+
+    @PutMapping("/api/me/title")
+    @Operation(summary = "Change your own title (needs the \"Own profile title\" permission)")
+    public ProfileDto title(@jakarta.validation.Valid @RequestBody com.poms.web.dto.AuthDtos.TitleRequest req, Authentication auth) {
+        users.setOwnTitle(auth.getName(), req.title());
+        return profiles.get(auth.getName());
+    }
 
     /** The top bar's picture: 404 when there is none (the initials show instead). */
     @GetMapping("/api/me/avatar")

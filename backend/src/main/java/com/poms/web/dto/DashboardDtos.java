@@ -40,7 +40,8 @@ public final class DashboardDtos {
 
     public record ProjectRow(Long projectId, String projectName, String clientName, int poCount, Metrics metrics) {}
 
-    public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics) {}
+    /** openWithoutPo: open positions not on a PO yet, included in metrics.openVacancies (they belong to no PO row). */
+    public record Totals(int projectCount, int poCount, int lineItemCount, Metrics metrics, long openWithoutPo) {}
 
     /** Billed amount (pro-rata, like the invoice) for one month on the filtered lines. */
     public record Revenue(int year, int month, BigDecimal amount, String currency, int lines, long employees, long proRated,

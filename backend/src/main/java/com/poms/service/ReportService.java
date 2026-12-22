@@ -39,10 +39,10 @@ public class ReportService {
      */
     public record ReportRequest(String dataset, LocalDate from, LocalDate to, String groupBy, Long projectId,
                                 String status, String filter, List<String> columns, String layout, String people,
-                                String sortBy, String sortDir, Boolean compact, List<String> pdfSections, ChartSpec chart) {
+                                String sortBy, String sortDir, Boolean compact, List<String> pdfSections, ChartSpec chart, Long clientId) {
         public ReportRequest(String dataset, LocalDate from, LocalDate to, String groupBy, Long projectId,
                              String status, String filter, List<String> columns, String layout, String people) {
-            this(dataset, from, to, groupBy, projectId, status, filter, columns, layout, people, null, null, null, null, null);
+            this(dataset, from, to, groupBy, projectId, status, filter, columns, layout, people, null, null, null, null, null, null);
         }
     }
 
@@ -157,7 +157,7 @@ public class ReportService {
         c.add(new Column("hires", "Hires", "int", true));
         c.add(new Column("leavers", "Resignations / leavers", "int", true));
         c.add(new Column("net", "Net change", "int", true));
-        c.add(new Column("billing", "Monthly billing (unit prices)", "money", !month));
+        if (Access.seesUnitPrice()) c.add(new Column("billing", "Monthly billing (unit prices)", "money", !month));
         if (sal) {
             c.add(new Column("salary", "Monthly salaries", "money", !month));
             c.add(new Column("avgSalary", "Average salary", "money", false));
@@ -176,7 +176,7 @@ public class ReportService {
         Data d = load();
         boolean sal = Access.seesSalary(), mar = Access.seesMargins();
         List<Map<String, Object>> rows = new ArrayList<>();
-        Long pid = req.projectId();
+        Set<Long> pid = scope(req);
         if ("month".equals(groupBy)) {
             for (YearMonth m = YearMonth.from(from); !m.isAfter(YearMonth.from(to)); m = m.plusMonths(1)) {
                 // a month that runs past the period end (usually the current month) is counted up to that day
@@ -185,7 +185,7 @@ public class ReportService {
                 for (Employee e : d.employees) {
                     PoAssignment at = d.assignmentAt(e, end);
                     if (active(e, end) && inProject(at, pid)) a.addWorking(e, at, d.salaryAt(e, end));
-                    if (between(e.getHireDate(), start, end) && inProject(d.firstAssignment(e), pid)) a.hires++;
+                    if (hiredIn(e, start, end) && inProject(d.firstAssignment(e), pid)) a.hires++;
                     if (e.getLastWorkingDay() != null && between(e.getLastWorkingDay(), start, end) && inProject(d.assignmentAt(e, e.getLastWorkingDay()), pid)) a.leavers++;
                 }
                 rows.add(a.row(m.toString(), sal, mar));
@@ -195,7 +195,7 @@ public class ReportService {
             for (Employee e : d.employees) {
                 PoAssignment atEnd = d.assignmentAt(e, to);
                 if (active(e, to) && inProject(atEnd, pid)) groups.computeIfAbsent(key(groupBy, e, atEnd), k -> new Acc()).addWorking(e, atEnd, d.salaryAt(e, to));
-                if (between(e.getHireDate(), from, to)) {
+                if (hiredIn(e, from, to)) {
                     PoAssignment first = d.firstAssignment(e);
                     if (inProject(first, pid)) groups.computeIfAbsent(key(groupBy, e, first), k -> new Acc()).hires++;
                 }
@@ -212,7 +212,7 @@ public class ReportService {
                 + "; hires and resignations count the dates that fall in each " + ("month".equals(groupBy) ? "month." : "group during the period."));
         notes.add("Billing = the monthly unit prices of the PO lines people are on (before day-based proration). Salaries use the salary in force on that day, including applied increases.");
         if (!sal || !mar) notes.add((!sal && !mar ? "Salaries and margins are" : !sal ? "Salaries are" : "Margins are") + " hidden by your role.");
-        return new ReportResult("Workforce & payroll by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, pid), cols, rows, totals(cols, rows), notes);
+        return new ReportResult("Workforce & payroll by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, req), cols, rows, totals(cols, rows), notes);
     }
 
     /** Accumulates one row of the workforce report. */
@@ -227,7 +227,7 @@ public class ReportService {
         Map<String, Object> row(String key, boolean sal, boolean mar) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("key", key); r.put("headcount", headcount); r.put("hires", hires); r.put("leavers", leavers); r.put("net", hires - leavers);
-            r.put("billing", money(billing));
+            if (Access.seesUnitPrice()) r.put("billing", money(billing));
             if (sal) {
                 r.put("salary", money(salary));
                 r.put("avgSalary", withSalary == 0 ? null : money(salary.divide(BigDecimal.valueOf(withSalary), 2, RoundingMode.HALF_UP)));
@@ -262,8 +262,8 @@ public class ReportService {
     // ================================================================== employee list
 
     private static final Map<String, Permission> FIELD_COLS = Map.of("positionBudget", Permission.SEE_POSITION_BUDGET,
-            "salary", Permission.SEE_SALARY, "margin", Permission.SEE_MARGINS);
-    private static final List<String> CONTACT_COLS = List.of("email", "phone");
+            "salary", Permission.SEE_SALARY, "margin", Permission.SEE_MARGINS, "unitPrice", Permission.SEE_UNIT_PRICE);
+    private static final List<String> CONTACT_COLS = List.of("email", "workEmail", "phone");
 
     private List<Column> employeeColumns() {
         List<Column> all = new ArrayList<>(List.of(
@@ -278,9 +278,10 @@ public class ReportService {
                 new Column("hireDate", "Hire date", "date", false), new Column("lastWorkingDay", "Last working day", "date", false),
                 new Column("contractEndDate", "Contract end", "date", false), new Column("tenureMonths", "Months of service", "int", false),
                 new Column("resignationReason", "Resignation reason", "text", false), new Column("noticePeriod", "Notice period", "text", false),
-                new Column("email", "Email", "text", false), new Column("phone", "Phone", "text", false)));
+                new Column("email", "Email", "text", false), new Column("workEmail", "Work e-mail", "text", false), new Column("phone", "Phone", "text", false)));
         boolean con = Access.seesContacts();
-        all.removeIf(c -> (FIELD_COLS.containsKey(c.key()) && !Access.can(FIELD_COLS.get(c.key()))) || (!con && CONTACT_COLS.contains(c.key())));
+        all.removeIf(c -> (FIELD_COLS.containsKey(c.key()) && !Access.can(FIELD_COLS.get(c.key()))) || (!con && CONTACT_COLS.contains(c.key()))
+                || ("margin".equals(c.key()) && !Access.seesMargins()));
         return all;
     }
 
@@ -297,10 +298,11 @@ public class ReportService {
         if (wanted.stream().anyMatch(k -> !byKey.containsKey(k))) notes.add("Some columns are hidden by your role and were left out.");
         String filter = req.filter() == null ? "all" : req.filter();
         List<Map<String, Object>> rows = new ArrayList<>();
+        Set<Long> scope = scope(req);
         for (Employee e : d.employees) {
             boolean keep = switch (filter) {
                 case "active" -> active(e, to);
-                case "hired" -> between(e.getHireDate(), from, to);
+                case "hired" -> hiredIn(e, from, to);
                 case "left" -> e.getLastWorkingDay() != null && between(e.getLastWorkingDay(), from, to);
                 default -> true;
             };
@@ -308,7 +310,7 @@ public class ReportService {
             if (req.status() != null && !req.status().isBlank() && !e.displayStatus(today).equalsIgnoreCase(req.status())) continue;
             PoAssignment a = d.assignmentAt(e, "left".equals(filter) && e.getLastWorkingDay() != null ? e.getLastWorkingDay() : today);
             if (a == null) a = d.lastAssignment(e);
-            if (!inProject(a, req.projectId())) continue;
+            if (!inProject(a, scope)) continue;
             Map<String, Object> r = new LinkedHashMap<>();
             for (Column c : cols) r.put(c.key(), employeeValue(c.key(), e, a, today));
             rows.add(r);
@@ -318,7 +320,7 @@ public class ReportService {
             case "active" -> "working on " + to; case "hired" -> "hired " + from + " to " + to;
             case "left" -> "leaving " + from + " to " + to; default -> "everyone";
         };
-        return new ReportResult("Employee list", what + projectText(req.projectId()) + (req.status() == null || req.status().isBlank() ? "" : ", status " + req.status()),
+        return new ReportResult("Employee list", what + projectText(req) + (req.status() == null || req.status().isBlank() ? "" : ", status " + req.status()),
                 cols, rows, totals(cols, rows), notes);
     }
 
@@ -339,7 +341,7 @@ public class ReportService {
             case "tenureMonths" -> e.getHireDate() == null ? null
                     : (int) ChronoUnit.MONTHS.between(e.getHireDate(), e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(today) ? e.getLastWorkingDay() : today);
             case "resignationReason" -> e.getResignationReason(); case "noticePeriod" -> e.getNoticePeriod();
-            case "email" -> e.getEmail(); case "phone" -> e.getPhone();
+            case "email" -> e.getEmail(); case "workEmail" -> e.getWorkEmail(); case "phone" -> e.getPhone();
             default -> null;
         };
     }
@@ -375,8 +377,9 @@ public class ReportService {
         for (VacantPosition v : vacancies.findAllWithDetails())
             if (v.getStatus().isLive() && v.hasPo()) perLine.computeIfAbsent(v.getLineItem().getId(), k -> new long[2])[1]++;
         List<Map<String, Object>> rows = new ArrayList<>();
+        Set<Long> scope = scope(req);
         for (PurchaseOrder po : orders.findAllWithDetails()) {
-            if (req.projectId() != null && !po.getProject().getId().equals(req.projectId())) continue;
+            if (scope != null && !scope.contains(po.getProject().getId())) continue;
             if (req.status() != null && !req.status().isBlank() && !po.displayStatus(today).equalsIgnoreCase(req.status())) continue;
             boolean keep = switch (filter) {
                 case "overlap" -> !po.getStartDate().isAfter(to) && !po.getEndDate().isBefore(from);
@@ -413,7 +416,7 @@ public class ReportService {
         rows.sort(Comparator.comparing((Map<String, Object> r) -> String.valueOf(r.get("poNumber"))).thenComparing(r -> String.valueOf(r.getOrDefault("lineNumber", ""))));
         List<Column> cols = poColumns(groupBy);
         String what = switch (filter) { case "overlap" -> "running " + from + " to " + to; case "ending" -> "ending " + from + " to " + to; default -> "all POs"; };
-        return new ReportResult("Purchase orders" + ("line".equals(groupBy) ? " by line" : ""), what + projectText(req.projectId()),
+        return new ReportResult("Purchase orders" + ("line".equals(groupBy) ? " by line" : ""), what + projectText(req),
                 cols, rows, totals(cols, rows), List.of("People and open vacancies are as of today; the run rate is the sum of the monthly unit prices of the people on it now."));
     }
 
@@ -440,10 +443,11 @@ public class ReportService {
         YearMonth a = YearMonth.from(from), b = YearMonth.from(to);
         if ("month".equals(groupBy))   // every month shows, even without invoices
             for (YearMonth m = a; !m.isAfter(b); m = m.plusMonths(1)) groups.put(m + "|", null);
+        Set<Long> scope = scope(req);
         for (Invoice inv : invoices.findAll()) {
             YearMonth m = YearMonth.of(inv.getBillingYear(), inv.getBillingMonth());
             if (m.isBefore(a) || m.isAfter(b)) continue;
-            if (req.projectId() != null && !req.projectId().equals(inv.getProjectId())) continue;
+            if (scope != null && !scope.contains(inv.getProjectId())) continue;
             String key = switch (groupBy) {
                 case "project" -> projectNames.getOrDefault(inv.getProjectId(), "(none)");
                 case "po" -> inv.getPoNumber() == null ? "(several)" : inv.getPoNumber();
@@ -465,7 +469,7 @@ public class ReportService {
             else { Map<String, Object> n = new LinkedHashMap<>(); n.put("key", k.substring(0, k.length() - 1)); n.put("currency", null); n.put("invoices", 0); n.put("amount", BigDecimal.ZERO); rows.add(n); }
         });
         List<Column> cols = billingColumns(groupBy);
-        return new ReportResult("Invoiced amounts by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, req.projectId()), cols, rows,
+        return new ReportResult("Invoiced amounts by " + groupLabel(groupBy).toLowerCase(Locale.ROOT), period(from, to, req), cols, rows,
                 totals(cols, rows), List.of("Issued invoices, by billing month. Amounts in different currencies are listed separately."));
     }
 
@@ -678,21 +682,36 @@ public class ReportService {
         }
     }
 
+    /** Joined between the two days. Someone who dropped the offer never joined, so they are not a hire. */
+    private static boolean hiredIn(Employee e, LocalDate from, LocalDate to) { return !e.isDropped() && between(e.getHireDate(), from, to); }
+
+    /** Working on that day. Someone who dropped the offer keeps the hire date they never started on, so they never count. */
     private static boolean active(Employee e, LocalDate d) {
-        return e.getHireDate() != null && !e.getHireDate().isAfter(d) && (e.getLastWorkingDay() == null || !e.getLastWorkingDay().isBefore(d));
+        return !e.isDropped() && e.getHireDate() != null && !e.getHireDate().isAfter(d) && (e.getLastWorkingDay() == null || !e.getLastWorkingDay().isBefore(d));
     }
 
     private static boolean between(LocalDate d, LocalDate from, LocalDate to) { return d != null && !d.isBefore(from) && !d.isAfter(to); }
 
-    private static boolean inProject(PoAssignment a, Long projectId) {
-        return projectId == null || (a != null && a.effectiveProject().getId().equals(projectId));
+    /** The projects a report is limited to: the one picked, else every project of the client picked, else null (all). */
+    private Set<Long> scope(ReportRequest req) {
+        if (req.projectId() != null) return Set.of(req.projectId());
+        if (req.clientId() == null) return null;
+        return projects.findAll().stream().filter(p -> p.getClient() != null && req.clientId().equals(p.getClient().getId()))
+                .map(Project::getId).collect(Collectors.toSet());
     }
 
-    private String projectText(Long projectId) {
-        return projectId == null ? "" : ", project " + projects.findById(projectId).map(Project::getName).orElse("?");
+    private static boolean inProject(PoAssignment a, Set<Long> scope) {
+        return scope == null || (a != null && scope.contains(a.effectiveProject().getId()));
     }
 
-    private String period(LocalDate from, LocalDate to, Long projectId) { return from + " to " + to + projectText(projectId); }
+    private String projectText(ReportRequest req) {
+        if (req.projectId() != null) return ", project " + projects.findById(req.projectId()).map(Project::getName).orElse("?");
+        if (req.clientId() != null) return ", client " + projects.findAll().stream().map(Project::getClient).filter(c -> c != null && req.clientId().equals(c.getId()))
+                .map(com.poms.domain.Client::getName).findFirst().orElse("(no projects)");
+        return "";
+    }
+
+    private String period(LocalDate from, LocalDate to, ReportRequest req) { return from + " to " + to + projectText(req); }
 
     private static BigDecimal money(BigDecimal v) { return v == null ? null : v.setScale(2, RoundingMode.HALF_UP); }
 

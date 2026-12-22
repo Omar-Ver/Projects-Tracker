@@ -23,8 +23,18 @@ public class PurchaseOrderController {
     private final DashboardService dashboard;
     private final PoFileParserService parser;
 
-    public PurchaseOrderController(PurchaseOrderService service, DashboardService dashboard, PoFileParserService parser) {
-        this.service = service; this.dashboard = dashboard; this.parser = parser;
+    private final com.poms.service.PeriodReviewService periods;
+
+    public PurchaseOrderController(PurchaseOrderService service, DashboardService dashboard, PoFileParserService parser,
+                                   com.poms.service.PeriodReviewService periods) {
+        this.service = service; this.dashboard = dashboard; this.parser = parser; this.periods = periods;
+    }
+
+    @GetMapping("/dashboard/period")
+    @Operation(summary = "What happened between two days (a quarter or any from-to): people, POs, positions, invoices and changes. The system date is not moved.")
+    public com.poms.service.PeriodReviewService.PeriodReview period(@RequestParam java.time.LocalDate from, @RequestParam java.time.LocalDate to,
+                                                                   @RequestParam(required = false) String project) {
+        return periods.review(from, to, project == null ? java.util.List.of() : java.util.Arrays.asList(project.split(",")));
     }
 
     @GetMapping("/dashboard")

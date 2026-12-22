@@ -4,7 +4,7 @@ import { Building2, Globe2, ShieldCheck, Upload, Trash2, Save, Info, Sparkles, E
 import { api, errorText } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { PALETTES, applyBrand, swatch } from '../brand'
-import { Field, PageHeader, Spinner, Tabs, Toggle } from '../components/ui'
+import { Field, PageHeader, Spinner, Tabs, Toggle, CardSkeleton, TableSkeleton } from '../components/ui'
 import ImportPanel from '../components/ImportPanel'
 import { FESTIVES } from '../components/festives'
 
@@ -33,7 +33,7 @@ export default function Admin() {
   return (
     <div>
       <PageHeader title="System Settings" subtitle="Company branding, formats and numbering, the System Date simulator and data import. Users and roles are under Users & Roles." />
-      <div className="mb-5 overflow-x-auto">
+      <div className="mb-4 sm:mb-5">
         <Tabs active={tab} onChange={setTab} tabs={TABS.map((t) => ({ key: t.key, label: t.label }))} />
       </div>
       {['company', 'regional', 'access'].includes(tab) && <PreferencesForm tab={tab} />}
@@ -59,7 +59,7 @@ function PreferencesForm({ tab }) {
   const saved = useRef(settings)
   saved.current = settings
   useEffect(() => () => { if (saved.current?.brandColor) applyBrand(saved.current.brandColor) }, [])
-  if (!f) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!f) return <div className="space-y-6"><CardSkeleton lines={4} /><CardSkeleton lines={6} /></div>
 
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const dirty = Object.keys(f).some((k) => JSON.stringify(f[k]) !== JSON.stringify(settings?.[k]))
@@ -86,10 +86,10 @@ function PreferencesForm({ tab }) {
       {tab === 'company' && <CompanyTab f={f} set={set} errors={errors} />}
       {tab === 'regional' && <RegionalTab f={f} set={set} errors={errors} />}
       {tab === 'access' && <AccessTab f={f} set={set} errors={errors} />}
-      <div className="sticky bottom-4 z-10 flex justify-end gap-2">
-        {dirty && <span className="mr-auto self-center rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Unsaved changes</span>}
+      <div className={`sticky bottom-0 z-10 -mx-4 items-center justify-end gap-2 border-t border-slate-200 bg-white/95 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur dark:border-slate-800 dark:bg-surface-card/95 sm:bottom-4 sm:mx-0 sm:flex sm:rounded-xl sm:border sm:py-2 sm:shadow-lg ${dirty ? 'flex' : 'hidden'}`}>
+        {dirty && <span className="mr-auto self-center rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Unsaved<span className="hidden sm:inline"> changes</span></span>}
         <button className="btn-secondary" disabled={!dirty || saving} onClick={discard}>Discard</button>
-        <button className="btn-primary shadow-lg" disabled={!dirty || saving} onClick={save}>{saving ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />}Save settings</button>
+        <button className="btn-primary" disabled={!dirty || saving} onClick={save}>{saving ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />}Save settings</button>
       </div>
     </div>
   )
@@ -97,10 +97,10 @@ function PreferencesForm({ tab }) {
 
 function Section({ title, description, children }) {
   return (
-    <section className="card grid gap-7 p-5 md:grid-cols-3">
+    <section className="card grid gap-4 p-4 sm:p-5 md:grid-cols-3 md:gap-7">
       <div>
         <h2 className="font-semibold">{title}</h2>
-        {description && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{description}</p>}
+        {description && <p className="mt-1 text-[13px] text-slate-500 dark:text-slate-400 sm:text-sm">{description}</p>}
       </div>
       <div className="space-y-4 md:col-span-2">{children}</div>
     </section>
@@ -250,7 +250,7 @@ function SeasonTab() {
   const [list, setList] = useState(null)
   const load = () => api.get('/api/settings/festives').then(setList).catch((e) => toast.error('Could not load the festive designs', errorText(e)))
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!list) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!list) return <div className="card overflow-hidden"><TableSkeleton rows={6} cols={4} /></div>
   const shown = list.find((d) => d.shownNow)
   return (
     <div className="space-y-5">
@@ -309,7 +309,7 @@ function FestiveCard({ d, onSaved }) {
         </div>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Link to={`/profile?preview=${d.key}`} className="btn-secondary mr-auto"><ExternalLink className="h-4 w-4" />Show the design on my profile</Link>
+        <Link to={`/profile?preview=${d.key}`} className="btn-secondary mr-auto"><ExternalLink className="h-4 w-4" /><span className="sm:hidden">Preview</span><span className="hidden sm:inline">Show the design on my profile</span></Link>
         {dirty && <span className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Unsaved changes</span>}
         <button className="btn-primary" disabled={!dirty || saving} onClick={save}>{saving ? <Spinner className="h-4 w-4" /> : <Save className="h-4 w-4" />}Save</button>
       </div>

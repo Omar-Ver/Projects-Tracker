@@ -1,29 +1,30 @@
-import { Suspense, lazy as reactLazy, useEffect, useRef, useState } from 'react'
-import { Link, NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, useEffect, useRef, useState } from 'react'
+import { lazy } from './lib/lazy'
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import {
-  LayoutDashboard, FolderKanban, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown, UserRound,
+  LayoutDashboard, Building2, FileStack, Users, FileText, ScrollText, ShieldCheck, Moon, Sun, Menu, X, LogOut, KeyRound, ChevronDown, UserRound,
   Pin, Gift, ChevronsLeft, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
 import SystemDateBar from './components/SystemDateBar'
-import { NotificationBell } from './components/ActionCenter'
+import { NotificationBell } from './components/NotificationBell'
 import LwdReminders from './components/LwdReminders'
 import HireDateReminders from './components/HireDateReminders'
 import { ActingBar } from './components/Delegation'
 import BrandMark from './components/BrandMark'
-import { ChangePasswordModal, ForcePasswordChange } from './components/ChangePassword'
-import { Spinner } from './components/ui'
-import CommandPalette from './components/CommandPalette'
+import { Spinner, PageSkeleton } from './components/ui'
 import Login from './pages/Login'
 
 // Each page's code downloads only when it is first opened. After an update the old page files are
 // gone, so a tab left open from before reloads once to pick up the new version.
-const lazy = (load) => reactLazy(() => load().catch((e) => {
-  if (sessionStorage.getItem('poms:reloaded')) throw e
-  sessionStorage.setItem('poms:reloaded', '1'); window.location.reload(); return new Promise(() => {})
-}).then((m) => { sessionStorage.removeItem('poms:reloaded'); return m }))
+// (see lib/lazy.js)
+// pieces of the top bar only needed once opened: downloaded the first time they are used
+const CommandPalette = lazy(() => import('./components/CommandPalette'))
+const ChangePasswordModal = lazy(() => import('./components/ChangePassword'), 'ChangePasswordModal')
+const ForcePasswordChange = lazy(() => import('./components/ChangePassword'), 'ForcePasswordChange')
 const Dashboard = lazy(() => import('./pages/Dashboard'))
-const Projects = lazy(() => import('./pages/Projects'))
+const Clients = lazy(() => import('./pages/Clients'))
+const ClientPage = lazy(() => import('./pages/ClientPage'))
 const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders'))
 const Employees = lazy(() => import('./pages/Employees'))
 const OpenedPositions = lazy(() => import('./pages/OpenedPositions'))
@@ -36,6 +37,7 @@ const SpocProfile = lazy(() => import('./pages/SpocProfile'))
 const AuditLog = lazy(() => import('./pages/AuditLog'))
 const Admin = lazy(() => import('./pages/Settings'))
 const Administration = lazy(() => import('./pages/Administration'))
+const UserTitles = lazy(() => import('./pages/UserTitles'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Profile = lazy(() => import('./pages/Profile'))
 
@@ -43,13 +45,14 @@ const Profile = lazy(() => import('./pages/Profile'))
 export const NAV_GROUPS = [
   { label: 'Administration', items: [
     { to: '/administration', label: 'Users & Roles', icon: UserCog, needs: 'admin' },
+    { to: '/user-titles', label: 'User titles', icon: UserCog, needs: 'onlyTitles' },   // administrators do it in Users & Roles
     { to: '/admin', label: 'System Settings', icon: ShieldCheck, needs: 'admin' },
   ] },
   { label: 'Overview', items: [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, needs: 'see.dashboard' },
   ] },
   { label: 'Operations', items: [
-    { to: '/projects', label: 'Projects', icon: FolderKanban, needs: 'see.projects' },
+    { to: '/clients', label: 'Clients', icon: Building2, needs: 'see.projects' },
     { to: '/purchase-orders', label: 'Purchase Orders', icon: ClipboardList, needs: 'see.pos' },
     { to: '/spocs', label: 'Client SPOC', icon: UserRoundCog, needs: 'see.spoc' },
   ] },
@@ -74,7 +77,7 @@ export default function App() {
   const { loading, user } = useAuth()
   if (loading) return <div className="flex min-h-screen items-center justify-center"><Spinner className="h-6 w-6 text-indigo-500" /></div>
   if (!user) return <Login />
-  if (user.mustChangePassword) return <ForcePasswordChange />
+  if (user.mustChangePassword) return <Suspense fallback={null}><ForcePasswordChange /></Suspense>
   return <Shell />
 }
 
@@ -89,7 +92,15 @@ function usePinnedSidebar() {
   return [pinned, setPinned]
 }
 
+/** A newly opened page starts at the top (opening a profile from far down the list); Back and Forward keep their place. */
+function useScrollTopOnNavigate() {
+  const { pathname } = useLocation()
+  const type = useNavigationType()
+  useEffect(() => { if (type !== 'POP') window.scrollTo(0, 0) }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 function Shell() {
+  useScrollTopOnNavigate()
   const { dark, toggle } = useTheme()
   const { can } = useAuth()
   const [open, setOpen] = useState(false)          // phone / tablet drawer
@@ -99,7 +110,7 @@ function Shell() {
   const peekTimer = useRef(null)
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => allows(can, n.needs)) })).filter((g) => g.items.length)
   // where to land: the first page in the sidebar they may open (the Dashboard for most people)
-  const home = groups.flatMap((g) => g.items).find((n) => n.to !== '/administration' && n.to !== '/admin')?.to
+  const home = groups.flatMap((g) => g.items).find((n) => !['/administration', '/admin', '/user-titles'].includes(n.to))?.to
     || groups[0]?.items[0]?.to || '/no-access'
   const only = (ok, el) => (ok ? el : <Navigate to={home} replace />)
   const expanded = pinned || peek                   // desktop only; the drawer is always full width
@@ -193,7 +204,7 @@ function Shell() {
       {open && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       {/* Utility strip, and under it "Acting for …" while someone uses a delegation (both stay on screen) */}
-      <div className="sticky top-0 z-30 print:hidden">
+      <div id="top-bar" className="sticky top-0 z-30 print:hidden">
       <header className="flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-surface-side/95 print:hidden sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
           <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#4e5058]/30 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
@@ -216,15 +227,18 @@ function Shell() {
       </header>
       <ActingBar />
       </div>
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} groups={groups} />
+      {paletteOpen && <Suspense fallback={null}><CommandPalette open onClose={() => setPaletteOpen(false)} groups={groups} /></Suspense>}
 
       <main className="relative mx-auto max-w-[1600px] px-4 py-5 sm:px-8 lg:px-12 lg:py-8">
-        <Suspense fallback={<div className="flex justify-center py-24"><Spinner className="h-6 w-6 text-indigo-500" /></div>}>
+        <Suspense fallback={<PageSkeleton />}>
         <Routes>
           <Route path="/" element={<Navigate to={home} replace />} />
           <Route path="/dashboard" element={only(can.see.dashboard, <Dashboard />)} />
           <Route path="/no-access" element={<NoAccess />} />
-          <Route path="/projects" element={only(can.see.projects, <Projects />)} />
+          <Route path="/clients" element={only(can.see.projects, <Clients />)} />
+          <Route path="/clients/:id" element={only(can.see.projects, <ClientPage />)} />
+          {/* projects now live inside their client */}
+          <Route path="/projects" element={<Navigate to="/clients" replace />} />
           <Route path="/purchase-orders" element={only(can.see.pos, <PurchaseOrders />)} />
           <Route path="/employees" element={only(can.see.employees, <Employees />)} />
           <Route path="/positions" element={only(can.see.employees, <OpenedPositions />)} />
@@ -239,6 +253,7 @@ function Shell() {
           <Route path="/profile" element={<Profile />} />
           <Route path="/audit" element={only(can.audit, <AuditLog />)} />
           <Route path="/administration" element={only(can.admin, <Administration />)} />
+          <Route path="/user-titles" element={only(can.userTitles, <UserTitles />)} />
           <Route path="/admin" element={only(can.admin, <Admin />)} />
           <Route path="/settings" element={<Navigate to="/admin" replace />} />
           <Route path="*" element={<Navigate to={home} replace />} />
@@ -272,7 +287,7 @@ function UserMenu() {
           : <span className="grid h-10 w-10 place-items-center rounded-full border border-cyan-300/15 bg-gradient-to-br from-[#183c60] to-[#10233c] text-sm font-bold text-cyan-50">{initials}</span>}
         <span className="hidden text-left xl:block">
           <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{user.fullName}</span>
-          <span className="block text-xs text-slate-500 dark:text-slate-400">{user.roleLabel}</span>
+          <span className="block max-w-[14rem] truncate text-xs text-slate-500 dark:text-slate-400">{user.title || user.roleLabel}</span>
         </span>
         <ChevronDown size={13} className="hidden text-slate-500 xl:block" />
       </button>
@@ -280,7 +295,7 @@ function UserMenu() {
         <div className="card absolute right-0 mt-2 w-60 overflow-hidden p-1 shadow-lg" role="menu">
           <div className="px-3 py-2 xl:hidden">
             <p className="text-sm font-semibold">{user.fullName}</p>
-            <p className="text-xs text-slate-500">{user.roleLabel}</p>
+            <p className="text-xs text-slate-500">{user.title || user.roleLabel}</p>
           </div>
           <p className="px-3 py-1.5 text-xs text-slate-500">Signed in as <span className="font-mono">{user.username}</span></p>
           <Link className="btn-ghost w-full justify-start" role="menuitem" to="/profile" onClick={() => setOpen(false)}><UserRound className="h-4 w-4" />My profile</Link>
@@ -288,7 +303,7 @@ function UserMenu() {
           <button className="btn-ghost w-full justify-start text-rose-600 dark:text-rose-400" role="menuitem" onClick={logout}><LogOut className="h-4 w-4" />Sign out</button>
         </div>
       )}
-      <ChangePasswordModal open={pwOpen} onClose={() => setPwOpen(false)} />
+      {pwOpen && <Suspense fallback={null}><ChangePasswordModal open onClose={() => setPwOpen(false)} /></Suspense>}
     </div>
   )
 }

@@ -39,6 +39,7 @@ class RolesAndAccessIntegrationTest {
     @Autowired ObjectMapper json;
     @Autowired AppUserRepository users;
     @Autowired PasswordEncoder encoder;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     MockMvc admin;
 
     @BeforeEach
@@ -79,6 +80,58 @@ class RolesAndAccessIntegrationTest {
         b.put("phone", d.get("phone").isNull() ? null : d.get("phone").asText());
         b.put("monthlySalary", d.get("monthlySalary").isNull() ? null : d.get("monthlySalary").decimalValue());
         return b;
+    }
+
+    /** A title is only a label; an extra permission is one person's, on top of the role, and outlives changes to the role. */
+    @Test
+    void titlesAndExtraPermissions() throws Exception {
+        JsonNode role = call(admin, post("/api/roles"), Map.of("name", "Extras role", "permissions", List.of("SEE_EMPLOYEES", "SEE_PROJECTS")), 201);
+        long rid = role.get("id").asLong();
+        Map<String, Object> body = new HashMap<>(Map.of("username", "xena.extra", "fullName", "Xena Extra", "roleId", rid, "title", "  Senior   Recruiter ", "extraPermissions", List.of("CLIENT_ACCESS", "SEE_EMPLOYEES")));
+        JsonNode x = call(admin, post("/api/users"), body, 201).get("user");
+        long xid = x.get("id").asLong();
+        assertThat(x.get("title").asText()).isEqualTo("Senior Recruiter");
+        assertThat(x.get("roleLabel").asText()).isEqualTo("Extras role");
+        assertThat(x.get("extraPermissions").toString()).isEqualTo("[\"CLIENT_ACCESS\"]");   // the role gives the other one already
+        assertThat(x.get("permissions").toString()).contains("CLIENT_ACCESS", "SEE_EMPLOYEES", "SEE_PROJECTS");
+        call(admin, post("/api/users"), Map.of("username", "yan.plain", "fullName", "Yan Plain", "roleId", rid), 201);
+        assertThat(call(admin, get("/api/roles"), null, 200).toString()).contains("\"usersWithExtras\":[\"Xena Extra\"]");
+        jdbc.update("UPDATE app_users SET must_change_password = FALSE WHERE username IN ('xena.extra', 'yan.plain')");
+        MockMvc xena = as("xena.extra"), yan = as("yan.plain");
+        call(xena, get("/api/clients/access-choices"), null, 200);   // the extra works; her colleague with the same role doesn't have it
+        call(yan, get("/api/clients/access-choices"), null, 403);
+        JsonNode profile = call(xena, get("/api/me/profile"), null, 200);
+        assertThat(profile.get("title").asText()).isEqualTo("Senior Recruiter");
+        assertThat(profile.get("extraPermissions").get(0).get("label").asText()).isEqualTo("Client visibility");
+
+        // changing the role keeps the extra; once the role gives it too it is no longer an extra, and goes with the role
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Extras role", "permissions", List.of("SEE_PROJECTS")), 200);
+        assertThat(userNamed("xena.extra").get("permissions").toString()).contains("CLIENT_ACCESS").doesNotContain("SEE_EMPLOYEES");
+        // an edit that doesn't mention title or extras leaves both alone
+        JsonNode kept = call(admin, put("/api/users/" + xid), Map.of("fullName", "Xena Extra", "enabled", true, "roleId", rid), 200);
+        assertThat(kept.get("extraPermissions").toString()).contains("CLIENT_ACCESS");
+        assertThat(kept.get("title").asText()).isEqualTo("Senior Recruiter");
+        // administration only ever comes with its role
+        call(admin, put("/api/users/" + xid), Map.of("fullName", "Xena Extra", "enabled", true, "roleId", rid, "extraPermissions", List.of("ADMIN")), 422);
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Extras role", "permissions", List.of("SEE_PROJECTS", "CLIENT_ACCESS")), 200);
+        assertThat(userNamed("xena.extra").get("extraPermissions").size()).isZero();
+        call(admin, put("/api/roles/" + rid), Map.of("name", "Extras role", "permissions", List.of("SEE_PROJECTS")), 200);
+        assertThat(userNamed("xena.extra").get("permissions").toString()).doesNotContain("CLIENT_ACCESS");
+
+        // titles: nobody by default; their own with one permission; everyone's with the other, which shows nothing about access
+        long yid = userNamed("yan.plain").get("id").asLong();
+        call(yan, put("/api/me/title"), Map.of("title", "Boss"), 403);
+        call(yan, get("/api/users/titles"), null, 403);
+        call(admin, put("/api/users/" + yid), Map.of("fullName", "Yan Plain", "enabled", true, "roleId", rid, "extraPermissions", List.of("OWN_TITLE")), 200);
+        assertThat(call(yan, put("/api/me/title"), Map.of("title", "Coordinator"), 200).get("title").asText()).isEqualTo("Coordinator");
+        call(yan, put("/api/users/" + xid + "/title"), Map.of("title", "Nope"), 403);
+        call(admin, put("/api/users/" + yid), Map.of("fullName", "Yan Plain", "enabled", true, "roleId", rid, "extraPermissions", List.of("USER_TITLES")), 200);
+        assertThat(call(yan, get("/api/users/titles"), null, 200).toString()).contains("Xena Extra").doesNotContain("permissions").doesNotContain("xena.extra");
+        assertThat(call(yan, put("/api/users/" + xid + "/title"), Map.of("title", "Team Lead"), 200).get("title").asText()).isEqualTo("Team Lead");
+        assertThat(call(yan, put("/api/users/" + xid + "/title"), Map.of("title", " "), 200).get("title").isNull()).isTrue();
+        call(yan, put("/api/users/" + xid + "/title"), Map.of("title", "x".repeat(101)), 400);
+        call(yan, get("/api/users"), null, 403);
+        call(yan, put("/api/users/" + yid), Map.of("fullName", "Yan", "enabled", true, "roleId", rid, "extraPermissions", List.of("SEE_SALARY")), 403);
     }
 
     @Test

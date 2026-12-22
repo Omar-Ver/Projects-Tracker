@@ -7,7 +7,7 @@ import {
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, todayIso } from '../format'
-import { Field, Modal, Spinner, copyText } from './ui'
+import { Field, Modal, copyText, TableSkeleton } from './ui'
 import { ExcelExportButton } from './ExcelExport'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -254,7 +254,7 @@ export default function Renewals() {
                 </tr>
               ))}
               {data && shown.length === 0 && <tr><td colSpan="7" className="px-4 py-12 text-center text-[13px] text-slate-500">{rows.length ? 'No employees match the current filters.' : late ? 'Nothing overdue from earlier months.' : `No ${isPo ? 'POs' : 'contracts'} end in ${monthLabel(shownMonth)}.`}</td></tr>}
-              {!data && <tr><td colSpan="7" className="px-4 py-12"><div className="flex justify-center"><Spinner /></div></td></tr>}
+              {!data && <tr><td colSpan="7" className="p-0"><TableSkeleton rows={8} cols={6} header={false} /></td></tr>}
             </tbody>
           </table>
         </div>
@@ -284,7 +284,7 @@ export default function Renewals() {
             </div>
           ))}
           {data && shown.length === 0 && <div className="px-4 py-12 text-center text-[13px] text-slate-500">{rows.length ? 'No employees match the current filters.' : `Nothing due in ${windowLabel}.`}</div>}
-          {!data && <div className="flex justify-center py-12"><Spinner /></div>}
+          {!data && <TableSkeleton rows={6} cols={2} header={false} />}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500 dark:border-white/[.08] dark:text-slate-600">

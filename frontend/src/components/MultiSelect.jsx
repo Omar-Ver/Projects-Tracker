@@ -2,6 +2,7 @@
 // Nothing ticked means "all" (the placeholder, e.g. "All projects").
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { scrolledAway } from './ui'
 
 /**
  * options: [{ value, label }]. value: the ticked values (array). onChange(values).
@@ -15,8 +16,10 @@ export default function MultiSelect({ options, value, onChange, allLabel = 'All'
     if (!open) return
     const close = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
     const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    const scroll = () => { if (scrolledAway(box.current)) setOpen(false) }
     document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
+    window.addEventListener('scroll', scroll, true)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); window.removeEventListener('scroll', scroll, true) }
   }, [open])
   useEffect(() => { if (!open) setQ('') }, [open])
 
@@ -40,7 +43,8 @@ export default function MultiSelect({ options, value, onChange, allLabel = 'All'
         <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className="absolute z-30 mt-1 w-full min-w-[16rem] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
+        // under the top bar (z-30), above the rest of the page
+        <div className="absolute z-[25] mt-1 w-full min-w-[16rem] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900">
           {options.length > 6 && (
             <div className="relative border-b border-slate-100 p-2 dark:border-slate-800">
               <Search className="pointer-events-none absolute left-4 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />

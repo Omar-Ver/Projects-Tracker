@@ -5,7 +5,8 @@ import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
 import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { fmtDate, fmtDateTime, money, monthName, plainAmount } from '../format'
-import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, Spinner, Tabs } from '../components/ui'
+import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, Tabs, CardSkeleton, TableSkeleton } from '../components/ui'
+import { ClientFilter, clientMatches, useClients } from '../components/Clients'
 
 const SHEET_TIP = 'Formatted Excel billing sheet: one tab per PO with PO No., item, name, short name, HR code, position, joining date, working days, monthly and period pay'
 
@@ -34,6 +35,8 @@ function Generator({ onView }) {
   const [projectIds, setProjectIds] = useState([])
   const [poNumbers, setPoNumbers] = useState([])
   const [spocs, setSpocs] = useState([])
+  const clientsInfo = useClients()
+  const [client, setClient] = useState('')   // a client id: the draft covers only its projects
   const [projects, setProjects] = useState([])
   const [pos, setPos] = useState([])
   const [preview, setPreview] = useState(null)
@@ -50,8 +53,11 @@ function Generator({ onView }) {
   }, [version])
 
   const [year, month] = period ? period.split('-').map(Number) : [null, null]
-  const params = { year, month, projectIds, poNumbers, spocs }
-  const filterKey = JSON.stringify([projectIds, poNumbers, spocs])
+  // a client with no project ticked means all of its projects ([-1] when it has none: nothing to bill)
+  const clientProjectIds = client ? projects.filter((p) => clientMatches(client, p.clientId)).map((p) => p.id) : []
+  const scopeIds = projectIds.length || !client ? projectIds : clientProjectIds.length ? clientProjectIds : [-1]
+  const params = { year, month, projectIds: scopeIds, poNumbers, spocs }
+  const filterKey = JSON.stringify([scopeIds, poNumbers, spocs])
 
   useEffect(() => {
     if (!period) return
@@ -76,8 +82,8 @@ function Generator({ onView }) {
     return () => { cancel = true }
   }, [period, version, reload]) // eslint-disable-line react-hooks/exhaustive-deps
   const gaps = billing ? billing.notInvoiced + billing.partly : 0
-  const pickPo = (po) => { setProjectIds([]); setSpocs([]); setPoNumbers([po]); setGapsOpen(false); toast.info('Draft ready', `${po} for ${monthName(month)} ${year}: check it, then press Issue.`) }
-  const pickProject = (id, name) => { setProjectIds([id]); setPoNumbers([]); setSpocs([]); setGapsOpen(false); toast.info('Draft ready', `${name} for ${monthName(month)} ${year}: check it, then press Issue.`) }
+  const pickPo = (po) => { setClient(''); setProjectIds([]); setSpocs([]); setPoNumbers([po]); setGapsOpen(false); toast.info('Draft ready', `${po} for ${monthName(month)} ${year}: check it, then press Issue.`) }
+  const pickProject = (id, name) => { setClient(''); setProjectIds([id]); setPoNumbers([]); setSpocs([]); setGapsOpen(false); toast.info('Draft ready', `${name} for ${monthName(month)} ${year}: check it, then press Issue.`) }
 
   // The three lists narrow each other: each shows only what goes with the picks in the other two (e.g. a SPOC leaves
   // only their projects and POs). A PO answers to its own SPOC, else its project's. Picks stay listed so they can be unticked.
@@ -89,8 +95,10 @@ function Generator({ onView }) {
   const toBillPos = new Set(toBill.map((s) => String(s.poNumber).toUpperCase()))
   const toBillProjects = new Set(toBill.filter((s) => s.projectId != null).map((s) => String(s.projectId)))
   const { visibleProjects, visiblePos, spocOptions } = narrowFilters({
-    pos: monthKnown ? pos.filter((p) => toBillPos.has(String(p.poNumber).toUpperCase()) || poNumbers.includes(p.poNumber)) : billing === false ? pos : [],
-    projects: monthKnown ? projects.filter((p) => toBillProjects.has(String(p.id)) || projectIds.some((id) => String(id) === String(p.id))) : billing === false ? projects : [],
+    pos: (monthKnown ? pos.filter((p) => toBillPos.has(String(p.poNumber).toUpperCase()) || poNumbers.includes(p.poNumber)) : billing === false ? pos : [])
+      .filter((p) => clientMatches(client, clientsInfo.clientOf(p.projectId)) || poNumbers.includes(p.poNumber)),
+    projects: (monthKnown ? projects.filter((p) => toBillProjects.has(String(p.id)) || projectIds.some((id) => String(id) === String(p.id))) : billing === false ? projects : [])
+      .filter((p) => clientMatches(client, p.clientId) || projectIds.some((id) => String(id) === String(p.id))),
     projectIds, poNumbers, spocs })
 
   const defaultName = defaultInvoiceName(preview, pos)
@@ -99,7 +107,7 @@ function Generator({ onView }) {
   const issue = async () => {
     setIssuing(true)
     try {
-      const inv = await api.post('/api/invoices', { year, month, projectIds: projectIds.map(Number), poNumbers, spocs })
+      const inv = await api.post('/api/invoices', { year, month, projectIds: scopeIds.map(Number), poNumbers, spocs })
       toast.success('Invoice issued', `${inv.summary.invoiceNumber} · ${money(inv.summary.totalAmount, inv.summary.currency)}`)
       // stay here with the same month and filters (the draft refreshes: what was just invoiced drops out)
       setJustIssued((x) => [inv, ...x.filter((i) => i.summary.id !== inv.summary.id)])
@@ -124,11 +132,17 @@ function Generator({ onView }) {
           ))}
         </div>
       )}
-      <div className="card mb-6 grid grid-cols-1 gap-3 p-4 print:hidden sm:grid-cols-2 lg:grid-cols-4">
+      <div className={`card mb-6 grid grid-cols-1 gap-3 p-4 print:hidden sm:grid-cols-2 ${clientsInfo.list.length > 1 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
         <div>
           <label className="label">Billing month</label>
           <input type="month" className="input" value={period} onChange={(e) => setPeriod(e.target.value)} />
         </div>
+        {clientsInfo.list.length > 1 && (
+          <div>
+            <label className="label">Client</label>
+            <ClientFilter value={client} onChange={(v) => { setClient(v); setProjectIds([]); setPoNumbers([]) }} clients={clientsInfo.list} />
+          </div>
+        )}
         <div>
           <label className="label">Projects</label>
           <MultiSelect icon={FolderKanban} ariaLabel="Projects" allLabel="All projects" noun="projects" value={projectIds} onChange={setProjectIds}
@@ -184,7 +198,7 @@ function Generator({ onView }) {
         <p className="text-xs">Fix them first, or issue the invoice as it is. Issuing anyway is noted in the activity log.</p>
       </ConfirmDialog>
       {gapsOpen && billing && <UninvoicedModal state={billing} canIssue={can.invoices} onPickPo={pickPo} onPickProject={pickProject} onClose={() => setGapsOpen(false)} />}
-      {loading && !preview ? <div className="flex justify-center p-16"><Spinner /></div> : preview && <InvoiceDocument p={preview} title="Invoice (draft)" issues={preview.issues} />}
+      {loading && !preview ? <CardSkeleton lines={10} /> : preview && <InvoiceDocument p={preview} title="Invoice (draft)" issues={preview.issues} />}
     </>
   )
 }
@@ -501,7 +515,7 @@ function Issued({ viewing, setViewing }) {
         </tbody>
       </table>
       </div>
-      {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
+      {!rows && <TableSkeleton rows={6} cols={6} />}
       {rows && rows.length === 0 && <Empty icon={FileText} title="No invoices issued yet">Generate a month and click “Issue” to store an immutable invoice.</Empty>}
       {rows && rows.length > 0 && sorted.length === 0 && <Empty icon={FileText} title="No invoices for this month">Pick another month or show all months.</Empty>}
     </div>

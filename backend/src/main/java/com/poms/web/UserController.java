@@ -23,6 +23,13 @@ public class UserController {
     @GetMapping
     public List<UserDto> list() { return users.list(); }
 
+    @GetMapping("/titles")
+    @Operation(summary = "Users and their titles, for whoever may set them")
+    public List<UserTitleDto> titles() { return users.titles(); }
+
+    @PutMapping("/{id}/title")
+    public UserTitleDto title(@PathVariable Long id, @Valid @RequestBody TitleRequest req) { return users.setTitle(id, req.title()); }
+
     @GetMapping("/catalog")
     @Operation(summary = "Role presets and the permissions they grant")
     public Catalog catalog() { return users.catalog(); }

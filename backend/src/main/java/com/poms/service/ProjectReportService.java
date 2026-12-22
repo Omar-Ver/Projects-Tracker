@@ -84,7 +84,7 @@ public class ProjectReportService {
                 col("lines", "Lines", "int", true, l, false, PROJECT, PO),
                 col("lineNumber", "Line", "text", false, l, true, LINE),
                 col("description", "Line description", "text", false, l, true, LINE),
-                col("lineRate", "Line monthly rate", "money", false, l, true, LINE),
+                col("lineRate", "Line monthly rate", "money", false, l, true, LINE),   // removed below without "Unit prices"
                 col("headcount", "Headcount (PO lines)", "num", true, h, false, PROJECT, PO, LINE),
                 col("assigned", "Candidates assigned", "int", true, h, false, PROJECT, PO, LINE, PERSON),
                 col("working", "Hired & working", "int", true, h, false, PROJECT, PO, LINE, PERSON),
@@ -107,6 +107,7 @@ public class ProjectReportService {
                 col("onLineFrom", "On the line from", "date", false, e, false, PERSON),
                 col("onLineTo", "On the line until", "date", false, e, false, PERSON),
                 col("unitPrice", "Unit price (monthly)", "money", true, e, false, PERSON)));
+        if (!Access.seesUnitPrice()) c.removeIf(x -> List.of("lineRate", "runRate", "unitPrice").contains(x.key()));
         if (Access.seesSalary()) c.add(col("salary", "Salary", "money", true, e, false, PERSON));
         if (Access.seesMargins()) c.add(col("margin", "Margin (price − salary)", "money", true, e, false, PERSON));
         return c;
@@ -151,6 +152,7 @@ public class ProjectReportService {
         Map<Long, Node> projectNodes = new HashMap<>();
         for (Project p : projects.findAll()) {
             if (req.projectId() != null && !req.projectId().equals(p.getId())) continue;
+            if (req.clientId() != null && (p.getClient() == null || !req.clientId().equals(p.getClient().getId()))) continue;
             projectNodes.put(p.getId(), new Node(PROJECT, p.getName(), p));
         }
         Set<String> currencies = new TreeSet<>();
@@ -196,6 +198,8 @@ public class ProjectReportService {
         List<Map<String, Object>> rows = new ArrayList<>();
         Set<String> inheritKeys = all.stream().filter(Column::inherit).map(Column::key).collect(Collectors.toSet());
         for (Node pn : roots) emit(pn, level, outline, rows, Map.of(), inheritKeys);
+        // rows carry every figure of their item: unit prices leave them for people without "Unit prices"
+        if (!Access.seesUnitPrice()) rows.forEach(r -> { r.remove("unitPrice"); r.remove("lineRate"); r.remove("runRate"); });
 
         // ---- totals: over the rows (table), or in the outline over the highest level that has the column (projects for
         //      counts, people for unit prices), so nothing is counted twice
@@ -227,7 +231,7 @@ public class ProjectReportService {
                 new Highlight("Open vacancies", String.valueOf(sumLong(projectRows, "openVacancies")), "as of " + c.asOf)));
         if (!mixed && !currencies.isEmpty())
             highlights.add(new Highlight("PO value", plain(money(sumDec(projectRows, "value"))) + " " + currencies.iterator().next(),
-                    "run rate " + plain(money(sumDec(projectRows, "runRate"))) + " / month"));
+                    Access.seesUnitPrice() ? "run rate " + plain(money(sumDec(projectRows, "runRate"))) + " / month" : "run rate hidden by your role"));
 
         // ---- notes
         List<String> notes = new ArrayList<>();
@@ -251,6 +255,7 @@ public class ProjectReportService {
         };
         String subtitle = what + (status == null ? "" : " (" + status.toLowerCase(Locale.ROOT) + ")")
                 + (req.projectId() == null ? "" : ", project " + roots.stream().findFirst().map(n -> n.item).orElse("?"))
+                + (req.projectId() != null || req.clientId() == null ? "" : ", client " + clientName(req.clientId()))
                 + " · people as of " + c.asOf;
         return new ReportResult(title, subtitle, cols, rows, totals, notes, outline ? "outline" : "table", highlights);
     }
@@ -509,5 +514,10 @@ public class ProjectReportService {
     /** A count that may have decimals (headcount 2.5): 1,234.5 */
     private static String plainNum(BigDecimal v) {
         return v == null ? "-" : new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.ENGLISH)).format(v);
+    }
+
+    private String clientName(Long clientId) {
+        return projects.findAll().stream().map(Project::getClient).filter(c -> c != null && clientId.equals(c.getId()))
+                .map(com.poms.domain.Client::getName).findFirst().orElse("(no projects)");
     }
 }

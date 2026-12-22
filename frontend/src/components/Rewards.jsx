@@ -3,7 +3,7 @@ import { Gift, Plus, Trash2 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { ConfirmDialog, IconButton, Spinner } from './ui'
+import { ConfirmDialog, IconButton, SectionSkeleton } from './ui'
 import { RewardModal } from './RewardModal'
 
 export const monthLabel = (y, m) => new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
@@ -37,7 +37,7 @@ export function RewardsSection({ emp }) {
           <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setAdding(true)}><Plus className="h-3.5 w-3.5" />Add reward</button>
         )}
       </div>
-      {!rows ? <div className="flex justify-center p-4"><Spinner /></div> : rows.length === 0 ? (
+      {!rows ? <SectionSkeleton lines={2} /> : rows.length === 0 ? (
         <p className="text-sm text-slate-500">No rewards yet. A reward the client grants is billed once, on the chosen month's invoice.</p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">

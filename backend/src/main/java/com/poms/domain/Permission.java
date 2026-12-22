@@ -16,7 +16,8 @@ import java.util.Set;
 public enum Permission {
     // ---- what they may change, by area (each can be given on its own)
     // projects & clients
-    PROJECTS(Kind.CHANGE, Area.PROJECTS, "Projects", "Create and edit projects"),
+    PROJECTS(Kind.CHANGE, Area.PROJECTS, "Clients & projects", "Create and edit clients and their projects"),
+    CLIENT_ACCESS(Kind.CHANGE, Area.PROJECTS, "Client visibility", "Choose which users can see a client (everyone, or only the people picked), for the clients they can see themselves"),
     PROJECT_SPOC(Kind.CHANGE, Area.PROJECTS, "Project's client SPOC", "Set or change the client SPOC of a project, also before it has a PO"),
     SPOC_DIRECTORY(Kind.CHANGE, Area.PROJECTS, "Client SPOC profiles", "Create and edit client SPOC profiles (phone, job title, notes) and the SPOC named on POs"),
 
@@ -25,6 +26,7 @@ public enum Permission {
     PO_LINES(Kind.CHANGE, Area.POS, "PO line items", "Add and edit line items on a PO: description, monthly rate, headcount, position budget"),
     PO_PRICES(Kind.CHANGE, Area.POS, "Unit prices & billing dates", "A special unit price for a person, the rate of current allocations and open positions, and when billing on a PO line starts or ends"),
     POSITIONS(Kind.CHANGE, Area.POS, "Open & manage positions", "Open vacant positions, edit them, put them on hold, resume or cancel them"),
+    POSITION_DELETE(Kind.CHANGE, Area.POS, "Delete open positions", "Permanently delete a position that is open or on hold, e.g. one added by mistake (cancelling keeps it in the list with its reason)"),
     POSITION_PO(Kind.CHANGE, Area.POS, "Assign a PO to a position", "Put a position (or someone hired before their PO arrived) on a PO line"),
     VACANCY_LINKS(Kind.CHANGE, Area.POS, "Vacancy replacing / filled by", "Set or change whom a vacant position replaces and who filled it (closes or re-opens it and links both people)"),
     RATE_PAST(Kind.CHANGE, Area.POS, "Rates of past allocations", "Change the monthly rate on a PO line for people who resigned, were moved or whose allocation ended (for the whole allocation or from a date)"),
@@ -44,9 +46,10 @@ public enum Permission {
 
     // candidate profiles: each group of fields on its own, so HR can edit HR details without touching anything else
     EDIT_NAME_ID(Kind.CHANGE, Area.PROFILES, "Name & Employee ID", "Full name, short name and the Employee ID (HR code), including confirming a temporary one"),
-    EDIT_CONTACTS(Kind.CHANGE, Area.PROFILES, "Contact details", "Email address and phone number"),
+    EDIT_CONTACTS(Kind.CHANGE, Area.PROFILES, "Contact details", "Email, work e-mail and phone number"),
     EDIT_HR(Kind.CHANGE, Area.PROFILES, "HR details", "Job title, seniority, hire date, contract end date, recruiter and notice period"),
-    EDIT_SKILLS(Kind.CHANGE, Area.PROFILES, "Skills, experience & notes", "Skills, years of experience and notes"),
+    EDIT_SKILLS(Kind.CHANGE, Area.PROFILES, "Skills & experience", "Skills and years of experience"),
+    EMPLOYEE_NOTES(Kind.CHANGE, Area.PROFILES, "Add notes", "Add notes to a candidate's profile. Each note can be changed by whoever wrote it for 48 hours, then it is fixed"),
     EDIT_SALARY(Kind.CHANGE, Area.PROFILES, "Salary", "Change the current salary and schedule salary changes"),
     EDIT_BUDGET(Kind.CHANGE, Area.PROFILES, "Position budget of a person", "Change the position budget on a candidate's profile"),
     TEAMS(Kind.CHANGE, Area.PROFILES, "Teams", "Set or change the team of employees and vacant positions"),
@@ -65,11 +68,17 @@ public enum Permission {
     AUDIT(Kind.CHANGE, Area.ADMIN, "Audit Log", "View the global audit log"),
     SIMULATE_DATE(Kind.CHANGE, Area.ADMIN, "Simulate the system date", "Move the system date and run the daily job from the top bar, while the simulator is on (Settings). The date changes for everyone"),
     DELEGATE(Kind.CHANGE, Area.ADMIN, "Delegate my permissions", "From their own profile, lend some of their permissions to another user for a period (e.g. while on leave). What that user does with them is recorded as on their behalf"),
+    USER_TITLES(Kind.CHANGE, Area.ADMIN, "Users' titles", "Set the title of any user (e.g. Senior Recruiter). A title is only a label: it is separate from the role and gives no access"),
+    OWN_TITLE(Kind.CHANGE, Area.ADMIN, "Own profile title", "Change their own title on their profile page"),
     ADMIN(Kind.CHANGE, Area.ADMIN, "Administration", "Manage users, roles, permissions, company settings and the system date"),
 
     // ---- sections they can open
     SEE_DASHBOARD(Kind.SECTION, "Dashboard", "KPIs, PO and project overview, revenue and the dashboard filters"),
-    SEE_PROJECTS(Kind.SECTION, "Projects", "Projects page"),
+    // the Dashboard's three parts, each shown only to those it is given to (with "Dashboard")
+    SEE_DASH_SUMMARY(Kind.SECTION, "Dashboard · Summary", "The top of the Dashboard: month revenue, year so far, PO value, utilized, remaining and headcount cards"),
+    SEE_DASH_PROJECTS(Kind.SECTION, "Dashboard · By project", "The Dashboard's By project table"),
+    SEE_DASH_POS(Kind.SECTION, "Dashboard · Purchase orders & line items", "The Dashboard's purchase orders and their line items"),
+    SEE_PROJECTS(Kind.SECTION, "Clients", "Clients page: each client's projects, SPOCs, POs and staff"),
     SEE_POS(Kind.SECTION, "Purchase Orders", "Purchase orders, line items and open positions"),
     SEE_EMPLOYEES(Kind.SECTION, "Employees & Opened Positions", "Employee list, profiles and opened positions"),
     SEE_SPOC(Kind.SECTION, "Client SPOC", "Client SPOC page"),
@@ -83,6 +92,13 @@ public enum Permission {
     SEE_MARGINS(Kind.FIELD, "Margins", "Unit price minus budget / salary, on profiles and in reports"),
     SEE_SALARY_INCREASES(Kind.FIELD, "Salary increases", "Scheduled and applied salary increases on profiles"),
     SEE_CONTACTS(Kind.FIELD, "Contact details", "Employee email and phone number"),
+    SEE_UNIT_PRICE(Kind.FIELD, "Unit prices", "What each person and vacant position is billed per month (profiles, the Employees list, positions, reports and Excel sheets). Margins need it too"),
+    SEE_ACTIVE_PO(Kind.FIELD, "Current active PO", "The \"Current active PO\" card on a candidate's profile: PO, line, project and since when"),
+    SEE_PO_HISTORY(Kind.FIELD, "PO history log", "The PO history log on a candidate's profile: earlier POs, lines, dates and rates"),
+    SEE_CHANGE_HISTORY(Kind.FIELD, "Change history", "The change history of a candidate's profile: who changed what, and when"),
+    SEE_PROFILE_UPDATES(Kind.FIELD, "Profile updates", "The \"Profile updates\" card on a candidate's profile: the latest change to each field"),
+    SEE_FILES(Kind.FIELD, "Files & CVs on profiles", "The Files card on a candidate's profile (CVs, offers, e-mails): open, preview and download them. Off unless ticked for someone; attaching files needs \"Files & CVs\" too"),
+    SEE_UPDATE_TAGS(Kind.FIELD, "Who updated a field", "The small \"updated by … on …\" tag next to a field after someone changes it. Off unless ticked for someone"),
     SEE_NET_REVENUE(Kind.FIELD, "Net revenue & margin", "Dashboard cards: the month's revenue after salaries and the margin over the whole PO period. Off unless ticked for someone"),
     SEE_NET_REVENUE_PEOPLE(Kind.FIELD, "Net revenue per person", "On the net revenue card, open each person's unit price, salary and margin. Needs Net revenue & margin; off unless ticked for someone"),
 
@@ -118,6 +134,9 @@ public enum Permission {
             case EDIT_SALARY -> EnumSet.of(SEE_SALARY);
             case EDIT_CONTACTS -> EnumSet.of(SEE_CONTACTS);
             case EDIT_BUDGET -> EnumSet.of(SEE_POSITION_BUDGET);
+            case PO_PRICES, RATE_PAST -> EnumSet.of(SEE_UNIT_PRICE);
+            case EMPLOYEE_FILES -> EnumSet.of(SEE_FILES);
+            case CLIENT_ACCESS -> EnumSet.of(SEE_PROJECTS);
             default -> EnumSet.noneOf(Permission.class);
         };
     }
@@ -158,7 +177,8 @@ public enum Permission {
     public static Set<Permission> seeEverything() {
         Set<Permission> out = EnumSet.noneOf(Permission.class);
         // net revenue and its per-person detail are only for the people they are ticked for, never part of a preset
-        for (Permission p : values()) if (p.kind != Kind.CHANGE && p != SEE_NET_REVENUE && p != SEE_NET_REVENUE_PEOPLE) out.add(p);
+        // nor are the "updated by" tags or the files on profiles, which are for the specific people they are ticked for
+        for (Permission p : values()) if (p.kind != Kind.CHANGE && p != SEE_NET_REVENUE && p != SEE_NET_REVENUE_PEOPLE && p != SEE_UPDATE_TAGS && p != SEE_FILES) out.add(p);
         return out;
     }
 }

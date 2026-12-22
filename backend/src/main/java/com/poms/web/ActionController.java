@@ -21,18 +21,22 @@ import java.util.List;
 @RequestMapping("/api")
 public class ActionController {
 
-    public record SavedFilterDto(Long id, String scope, String name, String filters, Instant createdAt) {}
+    /** mine: saved by the signed-in user; shared: everyone sees it; owner: who saved it (full name). */
+    public record SavedFilterDto(Long id, String scope, String name, String filters, Instant createdAt, boolean shared, boolean mine, String owner) {}
     public record SavedFilterRequest(@NotBlank(message = "Name is required") @Size(max = 80) String name,
-                                     @NotBlank @Size(max = 4000) String filters) {}
+                                     @NotBlank @Size(max = 4000) String filters, Boolean shared) {}
+    public record ShareRequest(boolean shared) {}
 
     private final ActionService actions;
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.security.ClientVisibility visibility;
     private final SavedFilterRepository saved;
     private final com.poms.service.LwdReminderService lwdReminders;
     private final com.poms.service.HireDateReminderService hireDateReminders;
+    private final com.poms.repository.AppUserRepository users;
 
     public ActionController(ActionService actions, SavedFilterRepository saved, com.poms.service.LwdReminderService lwdReminders,
-                            com.poms.service.HireDateReminderService hireDateReminders) {
-        this.actions = actions; this.saved = saved; this.lwdReminders = lwdReminders; this.hireDateReminders = hireDateReminders;
+                            com.poms.service.HireDateReminderService hireDateReminders, com.poms.repository.AppUserRepository users) {
+        this.actions = actions; this.saved = saved; this.lwdReminders = lwdReminders; this.hireDateReminders = hireDateReminders; this.users = users;
     }
 
     /** People resigned without a last working day that the signed-in user is due to be reminded about (the pop-up). */
@@ -75,7 +79,21 @@ public class ActionController {
 
     @GetMapping("/saved-filters")
     public List<SavedFilterDto> list(@RequestParam(defaultValue = "dashboard") String scope, Authentication auth) {
-        return saved.findByUsernameAndScopeOrderByNameAsc(auth.getName(), scope).stream().map(ActionController::dto).toList();
+        // their own first, then what others shared
+        List<SavedFilterDto> out = new java.util.ArrayList<>(saved.findByUsernameAndScopeOrderByNameAsc(auth.getName(), scope).stream().map(f -> dto(f, auth)).toList());
+        saved.findByScopeAndSharedTrueOrderByNameAsc(scope).stream().filter(f -> !f.getUsername().equals(auth.getName()))
+                .filter(f -> visibility.seesText(f.getName() + " " + f.getFilters())).map(f -> dto(f, auth)).forEach(out::add);
+        return out;
+    }
+
+    /** Share a saved filter / report with everyone, or make it personal again (its owner only). */
+    @PutMapping("/saved-filters/{id}/shared")
+    @Transactional
+    public SavedFilterDto share(@PathVariable Long id, @RequestBody ShareRequest req, Authentication auth) {
+        SavedFilter f = saved.findById(id).filter(x -> x.getUsername().equals(auth.getName()))
+                .orElseThrow(() -> ApiException.notFound("Saved filter not found, or not yours to share."));
+        f.setShared(req.shared());
+        return dto(f, auth);
     }
 
     /** Saving under an existing name replaces that filter. */
@@ -90,18 +108,23 @@ public class ActionController {
                 .orElseGet(() -> new SavedFilter(auth.getName(), scope, name, req.filters()));
         if (f.getId() == null && saved.findByUsernameAndScopeOrderByNameAsc(auth.getName(), scope).size() >= 50)
             throw ApiException.rule("You can keep up to 50 saved filters. Delete one first.");
-        return dto(saved.save(f));
+        if (req.shared() != null) f.setShared(req.shared());
+        return dto(saved.save(f), auth);
     }
 
     @DeleteMapping("/saved-filters/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable Long id, Authentication auth) {
-        SavedFilter f = saved.findById(id).filter(x -> x.getUsername().equals(auth.getName()))
+        // the owner, or an administrator for a shared one
+        SavedFilter f = saved.findById(id).filter(x -> x.getUsername().equals(auth.getName())
+                        || (x.isShared() && com.poms.security.Access.can(com.poms.domain.Permission.ADMIN)))
                 .orElseThrow(() -> ApiException.notFound("Saved filter not found."));
         saved.delete(f);
     }
 
-    private static SavedFilterDto dto(SavedFilter f) {
-        return new SavedFilterDto(f.getId(), f.getScope(), f.getName(), f.getFilters(), f.getCreatedAt());
+    private SavedFilterDto dto(SavedFilter f, Authentication auth) {
+        boolean mine = f.getUsername().equals(auth.getName());
+        String owner = mine ? null : users.findByUsername(f.getUsername()).map(com.poms.domain.AppUser::getFullName).orElse(f.getUsername());
+        return new SavedFilterDto(f.getId(), f.getScope(), f.getName(), f.getFilters(), f.getCreatedAt(), f.isShared(), mine, owner);
     }
 }

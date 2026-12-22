@@ -4,7 +4,7 @@ import { ScrollText, Search, FileDown, FilterX, Lock } from 'lucide-react'
 import { api } from '../api'
 import { useSystem } from '../context'
 import { fmtDateTime } from '../format'
-import { Empty, PageHeader, Spinner } from '../components/ui'
+import { Empty, PageHeader, TableSkeleton } from '../components/ui'
 import { actionLabel } from '../components/History'
 import { OnBehalf } from '../components/Delegation'
 
@@ -25,7 +25,8 @@ function recordLink(r) {
   if (!r.entityId) return null
   if (r.entityType === 'Employee' && !r.action.includes('DELETED')) return `/employees/${r.entityId}`
   if (r.entityType === 'PurchaseOrder' && r.entityRef) return `/purchase-orders?po=${encodeURIComponent(r.entityRef.split(' / ')[0])}`
-  if (r.entityType === 'Project') return '/projects'
+  if (r.entityType === 'Project') return '/clients'
+  if (r.entityType === 'Client' && !r.action.includes('DELETED')) return `/clients/${r.entityId}`
   return null
 }
 
@@ -137,7 +138,7 @@ export default function AuditLog() {
                     <td className="td text-xs text-slate-500">{fmtDateTime(r.occurredAt)}</td>
                     <td className="td font-mono text-xs">{r.username}{r.onBehalfOf && <OnBehalf username={r.onBehalfOf} className="mt-1 flex w-fit font-sans" />}</td>
                     <td className="td">
-                      <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${r.action.includes('DELETED') || r.action.includes('FAILED')
+                      <span className={`inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold ${r.action.includes('DELETED') || r.action.includes('FAILED')
                         ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300'
                         : r.action.includes('PERMISSION') ? 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-300'
                           : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>{actionLabel(r.action)}</span>
@@ -149,7 +150,7 @@ export default function AuditLog() {
               })}
             </tbody>
           </table>
-          {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
+          {!rows && <TableSkeleton rows={10} cols={5} />}
           {rows && filtered.length === 0 && <Empty icon={ScrollText} title="No matching entries">Change or clear the filters.</Empty>}
           {filtered.length > 1000 && <p className="p-3 text-center text-xs text-slate-500">Showing the newest 1,000 matches. Narrow the filters or export CSV for all.</p>}
         </div>

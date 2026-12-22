@@ -4,7 +4,7 @@
 //   exactly) and a split bar (one whole cut into its five largest parts and "Other", instead of a donut).
 // At most three series, thin marks with 4px rounded data-ends, 2px surface gaps between stacked segments, hairline grid,
 // a legend for two or more series, hover / keyboard tooltips. The table under the chart has every value.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)', 'var(--series-6)']
 /** Plot size: shorter, with a narrower axis margin, on a phone so the bars get the room. */
@@ -257,7 +257,11 @@ function ShareBars({ categories, s, format }) {
   )
 }
 
-/** One whole split into parts: a tall segmented bar of the five largest and "Other", shares printed where they fit. */
+/** Rough width of a short label at 11px semibold (digits, "." and "%"), plus the segment's inner padding. */
+const labelWidth = (text) => text.length * 6.6 + 12
+
+/** One whole split into parts: a segmented bar of the five largest and "Other". Every share is printed: inside its
+ *  segment when it fits, otherwise just under it with a small tick (on a second line if it would touch its neighbour). */
 function SplitBar({ categories, s, format }) {
   const parts = useMemo(() => {
     const all = categories.map((c, i) => ({ c: String(c), v: Math.max(0, num(s.values[i])) })).filter((p) => p.v > 0).sort((a, b) => b.v - a.v)
@@ -267,26 +271,68 @@ function SplitBar({ categories, s, format }) {
       { c: `Other (${rest.length})`, v: rest.reduce((a, p) => a + p.v, 0), color: 'var(--series-other)', other: rest.map((p) => p.c) }]
   }, [categories, s])
   const total = parts.reduce((a, p) => a + p.v, 0)
+  // the bar's width decides which shares fit inside their segment
+  const barRef = useRef(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const el = barRef.current
+    if (!el) return undefined
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [parts.length])
   if (!parts.length) return <p className="p-6 text-center text-sm text-slate-500">No positive values to split.</p>
   const pct = (v) => `${((v / total) * 100).toFixed(1)}%`
+  // where each segment sits (gaps of 2px between them), and whether its share fits inside
+  const gap = 2, usable = Math.max(0, width - gap * (parts.length - 1))
+  let x = 0
+  const geo = parts.map((p) => {
+    const w = usable * (p.v / total), g = { left: x, w, center: x + w / 2, fits: width > 0 && w >= labelWidth(pct(p.v)) }
+    x += w + gap
+    return g
+  })
+  // shares that don't fit go under the bar, centred on their segment, kept inside the bar's width; a label that
+  // would touch one already placed goes to the next line down (as many lines as needed)
+  const outside = []
+  const lineEnd = []
+  parts.forEach((p, i) => {
+    if (geo[i].fits || !width) return
+    const lw = labelWidth(pct(p.v)) - 8
+    const left = Math.min(Math.max(geo[i].center - lw / 2, 0), Math.max(0, width - lw))
+    let line = lineEnd.findIndex((end) => left >= end + 4)
+    if (line < 0) line = lineEnd.length
+    lineEnd[line] = left + lw
+    outside.push({ i, left, line, lw })
+  })
+  const lines = outside.length ? Math.max(...outside.map((o) => o.line)) + 1 : 0
   return (
     <div>
-      <div className="flex h-7 w-full gap-0.5" role="img" aria-label={`${s.label}: ${parts.map((p) => `${p.c} ${format(p.v)} (${pct(p.v)})`).join(', ')}`}>
+      <div ref={barRef} className="flex h-7 w-full gap-0.5" role="img" aria-label={`${s.label}: ${parts.map((p) => `${p.c} ${format(p.v)} (${pct(p.v)})`).join(', ')}`}>
         {parts.map((p, i) => (
-          <div key={p.c} tabIndex={0} className="flex min-w-0 items-center overflow-visible rounded px-1.5 text-[11px] font-semibold"
+          <div key={p.c} tabIndex={0} className="flex min-w-0 items-center justify-center overflow-hidden rounded px-1.5 text-[11px] font-semibold"
             style={{ width: `${(p.v / total) * 100}%`, background: p.color, color: i === 3 && !p.other ? '#0b0b0b' : '#ffffff' }}
             title={`${p.c}: ${format(p.v)} (${pct(p.v)})${p.other ? ` · ${p.other.join(', ')}` : ''}`}>
-            {/* the share only where it fits; the legend and the table have every value */}
-            {(p.v / total) * 100 >= 6 && <span className="whitespace-nowrap">{pct(p.v)}</span>}
+            {geo[i].fits && <span className="whitespace-nowrap tabular-nums">{pct(p.v)}</span>}
           </div>
         ))}
       </div>
+      {/* shares too wide for their segment: under it, with a tick pointing up at it */}
+      {lines > 0 && (
+        <div className="relative w-full text-[11px] font-semibold tabular-nums" style={{ height: lines * 18 + 4, color: 'var(--viz-ink)' }} aria-hidden="true">
+          {outside.map(({ i, left, line, lw }) => (
+            <span key={parts[i].c}>
+              <span className="absolute w-px" style={{ left: geo[i].center, top: 0, height: 4 + line * 18, background: parts[i].color }} />
+              <span className="absolute whitespace-nowrap text-center" style={{ left, top: 4 + line * 18, width: lw, lineHeight: '16px' }}>{pct(parts[i].v)}</span>
+            </span>
+          ))}
+        </div>
+      )}
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs" style={{ color: 'var(--viz-ink-2)' }} aria-label="Legend">
         {parts.map((p) => (
           <li key={p.c} className="flex items-center gap-1.5" title={p.other ? p.other.join(', ') : undefined}>
             <svg width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="2" fill={p.color} /></svg>
             {p.c} <b className="tabular-nums" style={{ color: 'var(--viz-ink)' }}>{format(p.v)}</b>
-            {(p.v / total) * 100 < 6 && <span style={{ color: 'var(--viz-muted)' }}>{pct(p.v)}</span>}
+            <span style={{ color: 'var(--viz-muted)' }}>{pct(p.v)}</span>
           </li>
         ))}
       </ul>

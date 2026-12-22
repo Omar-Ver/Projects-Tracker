@@ -5,10 +5,10 @@
 // The designs (Christmas, Ramadan, …) live in components/festives.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Camera, ChevronLeft, ChevronRight, ImagePlus, Mail, BadgeCheck, AtSign, Sparkles, Trash2, X, Plus } from 'lucide-react'
+import { Check, CirclePlus, Pencil, Camera, ChevronLeft, ChevronRight, ImagePlus, Mail, BadgeCheck, AtSign, Sparkles, Trash2, X, Plus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSettings, useToast } from '../context'
-import { ConfirmDialog, Modal, Spinner } from '../components/ui'
+import { ConfirmDialog, Modal, CardSkeleton, Skeleton } from '../components/ui'
 import ImageCropper, { openPicture } from '../components/ImageCropper'
 import StickerMaker from '../components/StickerMaker'
 import { Tilt } from '../components/Festive'
@@ -29,6 +29,7 @@ export default function Profile() {
   const [stickerOpen, setStickerOpen] = useState(false)
   const [viewer, setViewer] = useState(null)      // a photo
   const [removing, setRemoving] = useState(null)  // { image, label }
+  const [titleDraft, setTitleDraft] = useState(null)   // null: not editing
   const fileRef = useRef(null)
   const pendingKind = useRef('PHOTO')
 
@@ -51,6 +52,15 @@ export default function Profile() {
   })
   const festive = seasonOn && !festiveOff
 
+  const saveTitle = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      setP(await api.put('/api/me/title', { title: titleDraft }))
+      setTitleDraft(null); refresh()
+      toast.success('Title saved')
+    } catch (err) { toast.error('Could not save your title', errorText(err)) } finally { setBusy(false) }
+  }
   const pick = (kind) => { pendingKind.current = kind; fileRef.current?.click() }
   const onFile = async (file) => {
     if (!file) return
@@ -102,13 +112,19 @@ export default function Profile() {
   }
 
   if (error) return <div className="card p-6 text-sm text-rose-600">{error}</div>
-  if (!p) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!p) return (
+    <div className="space-y-6" role="status" aria-label="Loading">
+      <div className="card overflow-hidden"><Skeleton className="h-40 w-full rounded-none" /><div className="flex items-center gap-4 p-5"><Skeleton className="h-20 w-20 rounded-full" /><div className="flex-1 space-y-2.5"><Skeleton className="h-5 w-48" /><Skeleton className="h-3.5 w-32" /></div></div></div>
+      <CardSkeleton lines={4} />
+    </div>
+  )
 
   const surface = festive ? `${design.glass} rounded-2xl` : 'card'
   const { Scene, Plate, Topper, CoverDecor, AvatarDecor } = design || {}
   const SwitchIcon = design?.icon
   const muted = festive ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
   const firstName = (p.fullName || user?.fullName || '').split(' ')[0]
+  const extraNames = (p.extraPermissions || []).map((x) => x.label).join(', ')
   const initials = (p.fullName || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase()
 
   return (
@@ -191,8 +207,24 @@ export default function Profile() {
                   </button>
                 </div>
                 <div className="min-w-0 flex-1 pt-3">
-                  <h2 className={`text-xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-3xl ${festive ? 'font-serif text-white' : ''}`}>{p.fullName}</h2>
-                  <p className={`mt-0.5 text-sm ${muted}`}>{p.roleLabel}</p>
+                  <h2 className={`text-xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-3xl ${festive ? 'font-serif' : ''} ${p.extraPermissions?.length ? (festive ? 'text-fuchsia-300' : 'text-fuchsia-700 dark:text-fuchsia-300') : festive ? 'text-white' : ''}`}>{p.fullName}
+                    {/* fuchsia name + symbol: they have permissions on top of their role */}
+                    {p.extraPermissions?.length > 0 && <span className="ml-2 inline-block align-middle" role="img" title={`On top of the role: ${extraNames}`} aria-label={`Has permissions on top of the role: ${extraNames}`}><CirclePlus className="h-5 w-5 sm:h-6 sm:w-6" /></span>}</h2>
+                  {/* the title is theirs; the role (what they may do) is said separately */}
+                  {titleDraft !== null ? (
+                    <form onSubmit={saveTitle} className="mt-1.5 flex max-w-md items-center gap-1.5">
+                      <input className="input py-1.5" maxLength={100} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setTitleDraft(null) }}
+                        placeholder="e.g. Senior Recruiter" aria-label="Your title" autoFocus />
+                      <button className="btn-primary px-2.5" disabled={busy} aria-label="Save your title"><Check className="h-4 w-4" /></button>
+                      <button type="button" className="btn-secondary px-2.5" onClick={() => setTitleDraft(null)} aria-label="Cancel"><X className="h-4 w-4" /></button>
+                    </form>
+                  ) : (p.title || can?.ownTitle) && (
+                    <p className={`mt-0.5 flex items-center gap-1.5 text-sm sm:text-base ${festive ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
+                      <span className={`[overflow-wrap:anywhere] ${p.title ? 'font-medium' : 'italic opacity-60'}`}>{p.title || 'No title yet'}</span>
+                      {can?.ownTitle && <button className="shrink-0 rounded p-1 opacity-60 hover:opacity-100" onClick={() => setTitleDraft(p.title || '')} aria-label="Change your title" title="Change your title"><Pencil className="h-3.5 w-3.5" /></button>}
+                    </p>
+                  )}
+                  <p className={`mt-1 text-sm ${muted}`}>Role: {p.roleLabel}</p>
                   {p.avatar && (
                     <button className={`mt-1 text-xs font-medium hover:underline ${festive ? 'text-slate-300' : 'text-slate-500'}`} onClick={() => setRemoving({ image: p.avatar, label: 'your profile picture' })}>Remove picture</button>
                   )}
@@ -296,7 +328,7 @@ function StickerBanner({ stickers, max, festive, onAdd, onMove, onRemove }) {
         {stickers.map((s, i) => (
           <li key={s.id} className={`group relative ${festive ? 'festive-ornament' : ''}`} style={festive ? { animationDelay: `${-i * 0.9}s` } : undefined}>
             {festive && <span className="absolute -top-12 left-1/2 h-12 w-px -translate-x-1/2 bg-amber-200/60" aria-hidden="true" />}
-            <img src={s.url} alt={s.cutOut ? 'Sticker (cut out)' : 'Sticker'}
+            <img loading="lazy" decoding="async" src={s.url} alt={s.cutOut ? 'Sticker (cut out)' : 'Sticker'}
               className="h-24 w-auto max-w-[9rem] object-contain drop-shadow-[0_6px_10px_rgba(15,23,42,.25)] transition duration-300 group-hover:scale-110 group-hover:rotate-0 sm:h-28"
               style={{ transform: festive ? undefined : `rotate(${TILTS[i % TILTS.length]}deg)` }} />
             {/* on hover or keyboard focus: move and remove */}

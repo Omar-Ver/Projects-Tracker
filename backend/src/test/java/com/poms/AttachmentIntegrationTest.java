@@ -41,10 +41,22 @@ class AttachmentIntegrationTest {
             x.setMustChangePassword(false);
             users.save(x);
         }
+        // a viewer that "Files & CVs on profiles" is ticked for (signed-in users' permissions come from their record)
+        if (!users.existsByUsername("files-viewer")) {
+            com.poms.domain.AppUser x = new com.poms.domain.AppUser("files-viewer", "files-viewer", encoder.encode("files-viewer-pass-1"), com.poms.domain.UserRole.VIEWER);
+            java.util.Set<com.poms.domain.Permission> set = x.getPermissionSet();
+            set.add(com.poms.domain.Permission.SEE_FILES);
+            x.setPermissionSet(set);
+            x.setMustChangePassword(false);
+            users.save(x);
+        }
     }
 
     static final RequestPostProcessor EDITOR = user("hr-editor").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"), new SimpleGrantedAuthority("PERM_EDIT_NAME_ID"), new SimpleGrantedAuthority("PERM_EDIT_CONTACTS"), new SimpleGrantedAuthority("PERM_EDIT_HR"), new SimpleGrantedAuthority("PERM_EDIT_SKILLS"), new SimpleGrantedAuthority("PERM_EDIT_SALARY"), new SimpleGrantedAuthority("PERM_EDIT_BUDGET"), new SimpleGrantedAuthority("PERM_BULK_EDIT"), new SimpleGrantedAuthority("PERM_EMPLOYEE_FILES"), new SimpleGrantedAuthority("PERM_PAST_PO_WORK"), new SimpleGrantedAuthority("PERM_REWARDS_EDIT"));
-    static final RequestPostProcessor VIEWER = user("viewer").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"));
+    // sees the files on profiles ("Files & CVs on profiles" ticked), may not attach any
+    static final RequestPostProcessor VIEWER = user("files-viewer").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"), new SimpleGrantedAuthority("PERM_SEE_FILES"));
+    // sees people, but files weren't ticked for them
+    static final RequestPostProcessor NO_FILES = user("viewer").authorities(new SimpleGrantedAuthority("PERM_EMPLOYEES"));
 
     private MockMvc mvc() { return MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }
 
@@ -74,7 +86,9 @@ class AttachmentIntegrationTest {
         assertThat(upload(mvc, "page.pdf", "<html><script>alert(1)</script>".getBytes(StandardCharsets.UTF_8), 422).toString()).contains("doesn't look like a PDF");
         assertThat(upload(mvc, "tool.exe", new byte[]{'M', 'Z', 0}, 422).toString()).contains(".eml, .msg");
 
-        // anyone who can see people sees the list (newest first) and opens the files
+        // without "Files & CVs on profiles" the list and the files are closed
+        mvc.perform(get("/api/employees/1/attachments").with(NO_FILES)).andExpect(status().isForbidden());
+        // those it is ticked for see the list (newest first) and open the files
         JsonNode list = json.readTree(mvc.perform(get("/api/employees/1/attachments").with(VIEWER)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(list).hasSize(3);
         assertThat(list.get(0).has("data")).isFalse();

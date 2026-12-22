@@ -7,5 +7,7 @@ import java.util.Optional;
 
 public interface SpocProfileRepository extends JpaRepository<SpocProfile, Long> {
     Optional<SpocProfile> findByNameIgnoreCase(String name);
+    /** The SPOC profile with this e-mail address, whatever its upper/lower case. */
+    Optional<SpocProfile> findFirstByEmailIgnoreCaseOrderByIdAsc(String email);
     boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
 }

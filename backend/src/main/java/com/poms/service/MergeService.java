@@ -19,6 +19,8 @@ import java.util.*;
 @Service
 public class MergeService {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.security.ClientVisibility visibility;
+
     public record MergeResult(Long keptId, String kept, String removed, List<String> details) {}
 
     private final PurchaseOrderRepository orders;
@@ -28,6 +30,7 @@ public class MergeService {
     private final PoAssignmentRepository assignments;
     private final VacantPositionRepository vacancies;
     private final EmployeeRewardRepository rewards;
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.repository.EmployeeNoteRepository employeeNotes;
     private final SalaryChangeRepository salaryChanges;
     private final InvoiceRepository invoices;
     private final AuditService audit;
@@ -53,6 +56,9 @@ public class MergeService {
         if (keepId.equals(removeId)) throw ApiException.rule("Choose two different POs.");
         PurchaseOrder keep = order(keepId), gone = order(removeId);
         String keepNo = keep.getPoNumber(), goneNo = gone.getPoNumber();
+        if (!ClientService.sameClient(keep.getProject(), gone.getProject()))
+            throw ApiException.rule("Different clients.", Map.of("merge", goneNo + " belongs to " + java.util.Objects.toString(gone.getProject().getClientName(), "no client") + " and " + keepNo
+                    + " to " + java.util.Objects.toString(keep.getProject().getClientName(), "no client") + ": POs of different clients can't be merged."));
         if (!keep.getCurrency().equalsIgnoreCase(gone.getCurrency()))
             throw ApiException.rule("Different currencies.", Map.of("merge", goneNo + " is in " + gone.getCurrency() + " and " + keepNo
                     + " in " + keep.getCurrency() + ": POs in different currencies can't be merged."));
@@ -122,7 +128,10 @@ public class MergeService {
         if (keepId.equals(removeId)) throw ApiException.rule("Choose two different projects.");
         Project keep = projects.findById(keepId).orElseThrow(() -> ApiException.notFound("Project " + keepId + " not found."));
         Project gone = projects.findById(removeId).orElseThrow(() -> ApiException.notFound("Project " + removeId + " not found."));
-        List<String> billed = invoices.findAll().stream().filter(i -> removeId.equals(i.getProjectId())).map(Invoice::getInvoiceNumber).sorted().toList();
+        if (keep.getClient() != null && gone.getClient() != null && !keep.getClient().getId().equals(gone.getClient().getId()))
+            throw ApiException.rule("Different clients.", Map.of("merge", gone.getName() + " belongs to " + gone.getClient().getName() + " and " + keep.getName()
+                    + " to " + keep.getClient().getName() + ": projects of different clients can't be merged."));
+        List<String> billed = com.poms.security.ClientVisibility.unrestricted(() -> invoices.findAll()).stream().filter(i -> removeId.equals(i.getProjectId())).map(Invoice::getInvoiceNumber).sorted().toList();
         if (!billed.isEmpty())
             throw ApiException.rule("Project already invoiced.", Map.of("merge", gone.getName() + " is on issued invoice(s) " + String.join(", ", billed)
                     + ". Issued invoices never change, so keep " + gone.getName() + " and merge " + keep.getName() + " into it instead."));
@@ -143,7 +152,8 @@ public class MergeService {
         for (VacantPosition v : vacancies.findAllWithDetails())
             if (v.getProject() != null && v.getProject().getId().equals(removeId)) { v.setProject(keep); open++; }
         if (open > 0) details.add(open + " position(s) moved");
-        if (keep.getClientName() == null && gone.getClientName() != null) { keep.setClientName(gone.getClientName()); details.add("client name filled in"); }
+        if (keep.getClient() == null && gone.getClient() != null) { keep.setClient(gone.getClient()); details.add("client set to " + gone.getClient().getName()); }
+        else if (keep.getClientName() == null && gone.getClientName() != null) { keep.setClientName(gone.getClientName()); details.add("client name filled in"); }
         if (gone.getDescription() != null && !gone.getDescription().isBlank()) {
             String d = (keep.getDescription() == null || keep.getDescription().isBlank() ? "" : keep.getDescription() + "\n") + "[from " + gone.getName() + "] " + gone.getDescription();
             keep.setDescription(d.length() > 1000 ? d.substring(0, 1000) : d);
@@ -164,6 +174,8 @@ public class MergeService {
         if (keepId == null || removeId == null) throw ApiException.rule("Choose the record to keep and the one to merge into it.");
         if (keepId.equals(removeId)) throw ApiException.rule("Choose two different people.");
         Employee keep = employee(keepId), gone = employee(removeId);
+        if (visibility.hasHiddenHistory(keepId) || visibility.hasHiddenHistory(removeId))
+            throw ApiException.rule("Part of their history is at a client you don't have access to. Ask an administrator to merge them.");
         String keepCode = keep.getEmployeeId(), goneCode = gone.getEmployeeId();
         List<String> billed = invoices.findNumbersByEmployeeCode(goneCode);
         if (!billed.isEmpty())
@@ -185,6 +197,9 @@ public class MergeService {
         int n = 0;
         for (EmployeeReward r : rewards.findByEmployeeIdOrderByBillingYearDescBillingMonthDescIdDesc(removeId)) { r.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " reward(s) moved");
+        n = 0;
+        for (com.poms.domain.EmployeeNote x : employeeNotes.findByEmployeeIdOrderByCreatedAtDescIdDesc(removeId)) { x.setEmployee(keep); n++; }
+        if (n > 0) details.add(n + " note(s) moved");
         n = 0;
         for (CostSplit s : costSplits.findByEmployeeIdOrderByStartDateDescIdDesc(removeId)) { s.setEmployee(keep); n++; }
         if (n > 0) details.add(n + " cost split(s) moved");
@@ -226,6 +241,9 @@ public class MergeService {
         em.flush();
         List<String> filled = new ArrayList<>();
         if (keep.getEmail() == null && email != null) { keep.setEmail(email); keep.setEmailNormalized(emailN); filled.add("email"); }
+        String work = gone.getWorkEmail(), workN = gone.getWorkEmailNormalized();
+        gone.setWorkEmail(null); gone.setWorkEmailNormalized(null);
+        if (keep.getWorkEmail() == null && work != null) { keep.setWorkEmail(work); keep.setWorkEmailNormalized(workN); filled.add("work e-mail"); }
         if (keep.getPhone() == null && phone != null) { keep.setPhone(phone); keep.setPhoneNormalized(phoneN); filled.add("phone"); }
         if (keep.getShortName() == null && gone.getShortName() != null) { keep.setShortName(gone.getShortName()); filled.add("short name"); }
         if (keep.getTeam() == null && gone.getTeam() != null) { keep.setTeam(gone.getTeam()); filled.add("team"); }

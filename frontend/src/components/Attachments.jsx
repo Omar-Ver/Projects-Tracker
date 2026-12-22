@@ -5,7 +5,7 @@ import {
 import { api, errorText } from '../api'
 import { useToast } from '../context'
 import { fmtDateTime } from '../format'
-import { ConfirmDialog, Modal, Spinner } from './ui'
+import { ConfirmDialog, Modal, Spinner, SectionSkeleton } from './ui'
 
 const ACCEPT = '.eml,.msg,.pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp'
 const ACCEPT_PERSONAL = '.pdf,.doc,.docx,.png,.jpg,.jpeg,.gif,.webp,.eml,.msg'
@@ -348,7 +348,7 @@ function ResumeApplyDialog({ emp, url, file, onApply, onClose }) {
       </>}>
       <p className="mb-3 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><Wand2 className="h-4 w-4 text-indigo-500" />Read from <b className="truncate">{file.fileName}</b></p>
       {error ? <p className="text-sm text-rose-600">{error}</p>
-        : !r ? <div className="flex justify-center p-6"><Spinner /></div>
+        : !r ? <SectionSkeleton lines={2} />
         : rows.length === 0 ? (
           <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
             Nothing new: {r.skills?.length || r.experienceYears != null ? 'the profile already has what the CV says.' : 'no skills or years of experience could be found in this CV.'}

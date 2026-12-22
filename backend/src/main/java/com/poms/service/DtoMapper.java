@@ -13,9 +13,10 @@ public final class DtoMapper {
         if (a == null) return null;
         PoLineItem li = a.getLineItem();
         PurchaseOrder po = li.getPurchaseOrder();
+        boolean price = com.poms.security.Access.seesUnitPrice();
         return new AssignmentDto(a.getId(), li.getId(), po.getPoNumber(), a.effectiveProject().getName(), li.getLineNumber(),
-                li.getDescription(), a.getStartDate(), a.getEndDate(), a.getMonthlyRate(), a.isActive(), a.getEndReason(), po.getCurrency(),
-                po.getId(), li.getMonthlyRate(), a.isBillPastPoEnd(), a.effectiveProject().getClientName());
+                li.getDescription(), a.getStartDate(), a.getEndDate(), price ? a.getMonthlyRate() : null, a.isActive(), a.getEndReason(), po.getCurrency(),
+                po.getId(), price ? li.getMonthlyRate() : null, a.isBillPastPoEnd(), a.effectiveProject().getClientName());
     }
 
     public static VacancyDto vacancy(VacantPosition v, java.time.LocalDate today) {
@@ -25,7 +26,7 @@ public final class DtoMapper {
         Employee from = v.getVacatedBy();
         Employee by = v.getFilledBy();
         Project p = v.effectiveProject();
-        return new VacancyDto(v.getId(), v.getStatus().name(), v.getRole(), v.getMonthlyRate(), li == null ? null : li.getId(),
+        return new VacancyDto(v.getId(), v.getStatus().name(), v.getRole(), com.poms.security.Access.seesUnitPrice() ? v.getMonthlyRate() : null, li == null ? null : li.getId(),
                 po == null ? null : po.getPoNumber(), p == null ? null : p.getName(), li == null ? null : li.getLineNumber(),
                 li == null ? null : li.getDescription(),
                 from == null ? null : from.getEmployeeId(), from == null ? null : from.getFullName(),
@@ -71,19 +72,22 @@ public final class DtoMapper {
         PoLineItem li = current == null ? null : current.getLineItem();
         PurchaseOrder po = li == null ? null : li.getPurchaseOrder();
         boolean sal = com.poms.security.Access.seesSalary(), bud = com.poms.security.Access.seesBudget(), con = com.poms.security.Access.seesContacts();
+        boolean price = com.poms.security.Access.seesUnitPrice();
         return new EmployeeSummary(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 hire(e), e.getLastWorkingDay(), e.displayStatus(today),
                 po == null ? null : po.getPoNumber(), li == null ? null : li.getLineNumber(),
-                current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
+                current == null ? projectWithoutPo : current.effectiveProject().getName(), current == null || !price ? null : current.getMonthlyRate(), po == null ? null : po.getCurrency(),
                 e.getShortName(), e.getTeam(), bud ? e.getPositionBudget() : null, sal ? e.getMonthlySalary() : null, li == null ? null : li.getId(), e.getContractEndDate(), e.isSystemEmployeeId(),
-                li == null ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, missing(e, con, sal, bud), e.getSeniority(), e.isBlacklisted());
+                li == null || !price ? null : li.getMonthlyRate(), e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, missing(e, con, sal, bud), e.getSeniority(), e.isBlacklisted(), con ? e.getWorkEmail() : null);
     }
 
 
     /** The main profile details still empty, among those the viewer may see (see EmployeeSummary.missing). Optional
-     *  details (recruiter, notice period, experience, skills, notes) are not counted. */
+     *  details (work e-mail, recruiter, notice period, experience, skills, notes) are not counted. Someone who dropped
+     *  the offer never joins, so nothing (hiring date included) is asked for. */
     static java.util.List<String> missing(Employee e, boolean contacts, boolean salary, boolean budget) {
         java.util.List<String> out = new java.util.ArrayList<>();
+        if (e.isDropped()) return out;
         if (e.isSystemEmployeeId()) out.add("EMPLOYEE_ID");
         if (e.isHireDatePending()) out.add("HIRE_DATE");
         if (contacts && blank(e.getEmail())) out.add("EMAIL");
@@ -102,17 +106,20 @@ public final class DtoMapper {
     public static EmployeeDetail detail(Employee e, List<PoAssignment> assignments, List<VacantPosition> vacancies, java.time.LocalDate today,
                                         List<com.poms.web.dto.EmployeeDtos.ReplacementStep> chain) {
         PoAssignment current = assignments.stream().filter(PoAssignment::isActive).findFirst().orElse(null);
-        List<AssignmentDto> history = assignments.stream().filter(a -> !a.isActive()).map(DtoMapper::assignment).toList();
+        // the current PO card and the PO history log are each given on their own
+        List<AssignmentDto> history = !com.poms.security.Access.can(com.poms.domain.Permission.SEE_PO_HISTORY) ? List.of()
+                : assignments.stream().filter(a -> !a.isActive()).map(DtoMapper::assignment).toList();
+        AssignmentDto shownCurrent = com.poms.security.Access.can(com.poms.domain.Permission.SEE_ACTIVE_PO) ? assignment(current) : null;
         boolean sal = com.poms.security.Access.seesSalary(), bud = com.poms.security.Access.seesBudget(), con = com.poms.security.Access.seesContacts();
         return new EmployeeDetail(e.getId(), e.getEmployeeId(), e.getFullName(), con ? e.getEmail() : null, con ? e.getPhone() : null, e.getRole(),
                 hire(e), e.getLastWorkingDay(), e.displayStatus(today), sal ? e.getMonthlySalary() : null, e.getSkills(),
-                e.getExperienceYears(), e.getReplacementRequested(), assignment(current), history,
+                e.getExperienceYears(), e.getReplacementRequested(), shownCurrent, history,
                 vacancies.stream().map(v -> vacancy(v, today)).toList(),
                 e.getShortName(), e.getTeam(), e.getRecruiter(), e.getNoticePeriod(), bud ? e.getPositionBudget() : null,
                 e.getResignationReason(), e.getResignedOn(), e.getNotes(), e.getContractEndDate(), e.isSystemEmployeeId(),
                 margin(current, e.getPositionBudget()), margin(current, e.getMonthlySalary()), chain, e.isContractEnd() ? Employee.CONTRACT_END : e.isDropped() ? Employee.DROPPED : null, e.getSeniority(),
                 e.isBlacklisted(), e.isBlacklisted() && BlacklistService.seesReason() ? e.getBlacklistReason() : null,
-                e.isBlacklisted() ? e.getBlacklistedBy() : null, e.isBlacklisted() ? e.getBlacklistedOn() : null, e.isHireDatePending());
+                e.isBlacklisted() ? e.getBlacklistedBy() : null, e.isBlacklisted() ? e.getBlacklistedOn() : null, e.isHireDatePending(), con ? e.getWorkEmail() : null);
     }
 
     /** Unit price minus a cost, for roles that may see margins. */

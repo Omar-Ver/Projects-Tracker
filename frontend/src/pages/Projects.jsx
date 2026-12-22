@@ -1,17 +1,22 @@
 import { SeniorityBadge } from '../components/Seniority'
 import { useEffect, useMemo, useState } from 'react'
+import { lazy } from '../lib/lazy'
+import Deferred from '../lib/Deferred'
 import { Link } from 'react-router-dom'
 import { FolderKanban, Plus, Search, Pencil, Trash2, History as HistoryIcon, ArrowRight, Briefcase, GitMerge } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, Spinner, StatusBadge, Tabs, employeeStatus } from '../components/ui'
+import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, ProgressBar, StatusBadge, Tabs, employeeStatus, TableSkeleton } from '../components/ui'
 import { NO_TEAM, TeamFilter, TeamInput, teamMatches, useTeams } from '../components/Teams'
-import { ProjectModal } from '../components/po'
+// the project form: downloaded the first time it is opened
+const ProjectModal = lazy(() => import('../components/po-parts/PoForms'), 'ProjectModal')
 import HistoryTimeline from '../components/History'
 import { AssignPoModal, OpenPositionsList, PoMissingBadge, PositionModal } from '../components/Positions'
+import { DeleteVacancyDialog } from '../components/VacancyEdit'
 
-export default function Projects() {
+/** All projects, or (client given) only that client's, shown inside its page. */
+export default function Projects({ client } = {}) {
   const { version, refresh } = useSystem()
   const { can } = useAuth()
   const toast = useToast()
@@ -27,6 +32,7 @@ export default function Projects() {
   const [openPos, setOpenPos] = useState([]) // open vacancies, incl. ones waiting for a PO
   const [newPosition, setNewPosition] = useState(null) // '' = any project, or a project id
   const [assigning, setAssigning] = useState(null)
+  const [deletingPos, setDeletingPos] = useState(null)   // an open or on-hold position about to be deleted
   const [editingPos, setEditingPos] = useState(null)   // an open or on-hold position whose details are being changed
   const [merging, setMerging] = useState(false)
   // teams: current people and live positions (open or on hold) of each project
@@ -34,7 +40,15 @@ export default function Projects() {
   const [livePos, setLivePos] = useState([])
   const [allVac, setAllVac] = useState([])   // every vacancy, for a project's Positions tab
   const [team, setTeam] = useState('')
-  const teams = useTeams()
+  const allTeams = useTeams()
+  // inside a client's page: only the teams its people and positions are in
+  const teams = useMemo(() => {
+    if (!client) return allTeams
+    const names = new Set((projects || []).map((p) => p.name)), ids = new Set((projects || []).map((p) => p.id))
+    const used = new Set([...people.filter((e) => names.has(e.projectName)), ...livePos.filter((v) => ids.has(v.projectId))]
+      .map((x) => (x.team || '').trim().toLowerCase()).filter(Boolean))
+    return allTeams.filter((t) => used.has(t.trim().toLowerCase()))
+  }, [client, allTeams, projects, people, livePos])
   const [viewTab, setViewTab] = useState('overview')
 
   useEffect(() => {
@@ -46,12 +60,12 @@ export default function Projects() {
         setAllVac(all)
         setPeople(emps.filter((e) => e.status !== 'RESIGNED' && e.projectName))
         setOpenPos(v)
-        setProjects(p)
+        setProjects(client ? p.filter((x) => String(x.clientId) === String(client.id)) : p)
         setMetrics(Object.fromEntries(d.projects.map((r) => [r.projectId, r.metrics])))
         setPos(o)
       })
       .catch((e) => { setProjects([]); toast.error('Could not load projects', e.message) })
-  }, [version]) // eslint-disable-line
+  }, [version, client?.id]) // eslint-disable-line
 
   // who is on a project now, and its live positions
   const peopleOf = (p) => people.filter((e) => e.projectName === p.name)
@@ -84,12 +98,16 @@ export default function Projects() {
 
   return (
     <div>
-      <PageHeader title="Projects" subtitle="Client projects and the purchase orders that fund them"
-        actions={<>
+      {(() => {
+        const actions = <>
           {can.del.projects && <button className="btn-secondary" onClick={() => setMerging(true)} title="Merge two projects into one"><GitMerge className="h-4 w-4" />Merge projects</button>}
           {can.po.positions && <button className="btn-secondary" onClick={() => setNewPosition('')}><Briefcase className="h-4 w-4" />Open position</button>}
           {can.projects && <button className="btn-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New project</button>}
-        </>} />
+        </>
+        // inside a client's page the page title is the client's; only the buttons show here
+        return client ? <div className="mb-4 flex flex-wrap justify-end gap-2 print:hidden">{actions}</div>
+          : <PageHeader title="Projects" subtitle="Client projects and the purchase orders that fund them" actions={actions} />
+      })()}
 
       <div className="card overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 md:flex-row md:items-center">
@@ -112,7 +130,7 @@ export default function Projects() {
                 const cur = currencyOf(p.id)
                 return (
                   <tr key={p.id} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40" onClick={() => { setViewTab(team ? 'teams' : 'overview'); setViewing(p) }}>
-                    <td className="td"><p className="font-semibold">{p.name}</p><p className="text-xs text-slate-500">{p.clientName || '—'}</p>
+                    <td className="td"><p className="font-semibold">{p.name}</p>{!client && <p className="text-xs text-slate-500">{p.clientName || '—'}</p>}
                       {p.spocName && <p className="text-xs text-slate-500">SPOC: <span className="font-medium text-slate-700 dark:text-slate-200">{p.spocName}</span></p>}
                       {team && <p className="text-xs text-indigo-700 dark:text-indigo-300">{plural(peopleOf(p).filter((e) => teamMatches(e.team, team)).length, 'person', 'people')} · {plural(livePositionsOf(p).filter((v) => teamMatches(v.team, team)).length, 'position')} in this team</p>}</td>
                     <td className="td text-center">{p.poCount + (p.sharedPoCount || 0)}{p.sharedPoCount > 0 && <p className="text-[10px] text-slate-500">{p.sharedPoCount} shared</p>}</td>
@@ -135,8 +153,8 @@ export default function Projects() {
               })}
             </tbody>
           </table>
-          {!projects && <div className="flex justify-center p-10"><Spinner /></div>}
-          {projects && rows.length === 0 && <Empty icon={FolderKanban} title={q ? 'No matching projects' : 'No projects yet'}>{can.projects && !q ? 'Create your first project to start adding purchase orders.' : ''}</Empty>}
+          {!projects && <TableSkeleton rows={6} cols={5} />}
+          {projects && rows.length === 0 && <Empty icon={FolderKanban} title={q ? 'No matching projects' : 'No projects yet'}>{can.projects && !q ? (client ? `Add ${client.name}'s first project with New project.` : 'Create your first project to start adding purchase orders.') : ''}</Empty>}
         </div>
       </div>
 
@@ -153,12 +171,13 @@ export default function Projects() {
               { key: 'positions', label: `Positions (${projectPositions(viewing, peopleOf(viewing), allVac).filter((r) => r.kind !== 'CANCELLED').length})` },
               { key: 'teams', label:`Teams (${new Set([...peopleOf(viewing), ...livePositionsOf(viewing)].map((x) => (x.team || '').trim().toLowerCase())).size})` }]} />
         )}
-        {viewing && viewTab === 'positions' && <ProjectPositions rows={projectPositions(viewing, peopleOf(viewing), allVac)} onAssign={setAssigning} canAssign={can.po.assign} onEdit={can.po.positions ? setEditingPos : null} />}
+        {viewing && viewTab === 'positions' && <ProjectPositions rows={projectPositions(viewing, peopleOf(viewing), allVac)} onAssign={setAssigning} canAssign={can.po.assign} onEdit={can.po.positions ? setEditingPos : null} onDelete={can.deletePositions ? setDeletingPos : null} />}
         {viewing && viewTab === 'teams' &&<ProjectTeams people={peopleOf(viewing)} positions={livePositionsOf(viewing)} team={team} onTeam={setTeam} teams={teams} />}
         {viewing && viewTab === 'overview' && (
           <div className="mt-4 space-y-7">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div><p className="label">Client</p><p className="text-sm">{viewing.clientName || '—'}</p></div>
+              <div><p className="label">Client</p><p className="text-sm">{viewing.clientId && !client
+                ? <Link className="font-medium text-indigo-600 hover:underline dark:text-indigo-400" to={`/clients/${viewing.clientId}`}>{viewing.clientName}</Link> : viewing.clientName || '—'}</p></div>
               <div><p className="label">Client SPOC</p><p className="text-sm">{viewing.spocName
                 ? <>{can.see.spoc ? <Link className="font-medium text-indigo-600 hover:underline dark:text-indigo-400" to={`/spocs/${encodeURIComponent(viewing.spocName)}`}>{viewing.spocName}</Link> : viewing.spocName}
                   {viewing.spocEmail && <span className="text-slate-500"> · {viewing.spocEmail}</span>}</>
@@ -199,12 +218,13 @@ export default function Projects() {
         )}
       </Modal>
 
-      <PositionModal open={newPosition !== null} projectId={newPosition || undefined} onClose={() => setNewPosition(null)} />
+      <PositionModal open={newPosition !== null} projectId={newPosition || undefined} client={client} onClose={() => setNewPosition(null)} />
       <AssignPoModal vacancy={assigning} onClose={() => setAssigning(null)} />
+      <DeleteVacancyDialog vacancy={deletingPos} onClose={() => setDeletingPos(null)} />
       {editingPos && <EditPositionModal vacancy={editingPos} projects={projects || []} onClose={() => setEditingPos(null)} onSaved={() => { setEditingPos(null); refresh() }} />}
-      <ProjectModal open={creating} onClose={() => setCreating(false)} onSaved={refresh} />
+      <Deferred open={creating}><ProjectModal open={creating} client={client} onClose={() => setCreating(false)} onSaved={refresh} /></Deferred>
       {merging && <MergeProjectsModal projects={projects || []} positionsOf={positionsOf} onClose={() => setMerging(false)} onDone={() => { setMerging(false); setViewing(null); refresh() }} />}
-      <ProjectModal open={!!editing} project={editing} onClose={() => setEditing(null)} onSaved={() => { refresh(); setViewing(null) }} />
+      <Deferred open={!!editing}><ProjectModal open={!!editing} project={editing} onClose={() => setEditing(null)} onSaved={() => { refresh(); setViewing(null) }} /></Deferred>
       <ConfirmDialog open={!!deleting} onClose={() => setDeleting(null)} onConfirm={remove} busy={busy} title="Delete project?" confirmLabel="Delete project" requireText={deleting?.name}>
         <p>Delete <b>{deleting?.name}</b> permanently? This only works when the project has no purchase orders. The deletion is recorded in the audit log.</p>
       </ConfirmDialog>
@@ -252,7 +272,8 @@ const POSITION_FILTERS = [
 ]
 
 /** The Positions tab: the project's whole staffing picture, titles first. */
-function ProjectPositions({ rows, onAssign, canAssign, onEdit }) {
+function ProjectPositions({ rows, onAssign, canAssign, onEdit, onDelete }) {
+  const acts = onEdit || onDelete   // the last column: edit and / or delete a live position
   const [filter, setFilter] = useState('all')
   const live = rows.filter((r) => r.kind !== 'CANCELLED')
   const count = (k) => rows.filter(POSITION_FILTERS.find((f) => f.key === k).test).length
@@ -300,9 +321,9 @@ function ProjectPositions({ rows, onAssign, canAssign, onEdit }) {
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
           {/* fixed columns that wrap: no sideways scrolling */}
           <table className="table-stack w-full table-fixed text-sm">
-            <colgroup><col className="w-[26%]" /><col className="w-[24%]" /><col className="w-[13%]" /><col className={onEdit ? 'w-[17%]' : 'w-[20%]'} /><col className={onEdit ? 'w-[14%]' : 'w-[17%]'} />{onEdit && <col className="w-[6%]" />}</colgroup>
+            <colgroup><col className="w-[26%]" /><col className="w-[24%]" /><col className="w-[13%]" /><col className={acts ? 'w-[17%]' : 'w-[20%]'} /><col className={acts ? 'w-[14%]' : 'w-[17%]'} />{acts && <col className={onEdit && onDelete ? 'w-[10%]' : 'w-[6%]'} />}</colgroup>
             <thead><tr className="text-left">
-              <th className="th whitespace-normal">Title</th><th className="th whitespace-normal">Person</th><th className="th whitespace-normal">Status</th><th className="th whitespace-normal">PO</th><th className="th whitespace-normal">Dates</th>{onEdit && <th className="th" />}
+              <th className="th whitespace-normal">Title</th><th className="th whitespace-normal">Person</th><th className="th whitespace-normal">Status</th><th className="th whitespace-normal">PO</th><th className="th whitespace-normal">Dates</th>{acts && <th className="th" />}
             </tr></thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {shown.map((r) => (
@@ -327,8 +348,9 @@ function ProjectPositions({ rows, onAssign, canAssign, onEdit }) {
                     {r.kind === 'FILLED' ? <>since {r.since ? fmtDate(r.since) : '—'}{r.lastDay && <p>last day {fmtDate(r.lastDay)}</p>}</>
                       : r.kind === 'CANCELLED' ? '—' : <>from {r.since ? fmtDate(r.since) : '—'}{r.daysOpen != null && <p>{r.daysOpen} days open</p>}</>}
                   </td>
-                  {onEdit && <td className="td text-right">{r.vacancy && (r.kind === 'OPEN' || r.kind === 'ON_HOLD') &&
-                    <IconButton icon={Pencil} label="Edit position details" onClick={() => onEdit(r.vacancy)} />}</td>}
+                  {acts && <td className="td whitespace-normal px-1 text-right">{r.vacancy && (r.kind === 'OPEN' || r.kind === 'ON_HOLD') && <>
+                    {onEdit && <IconButton icon={Pencil} label="Edit position details" onClick={() => onEdit(r.vacancy)} />}
+                    {onDelete && <IconButton icon={Trash2} label={`Delete position #${r.vacancyId}`} danger onClick={() => onDelete(r.vacancy)} />}</>}</td>}
                 </tr>
               ))}
             </tbody>
@@ -424,14 +446,14 @@ function MergeProjectsModal({ projects, positionsOf, onClose, onDone }) {
             <label className="block"><span className="label">Project to keep *</span>
               <select className="input" value={keepId} onChange={(e) => { setKeepId(e.target.value); if (e.target.value === goneId) setGoneId('') }}><option value="">Choose…</option>{sorted.map(option)}</select></label>
             <label className="block"><span className="label">Project to merge in (then deleted) *</span>
-              <select className="input" value={goneId} onChange={(e) => setGoneId(e.target.value)}><option value="">Choose…</option>{sorted.filter((p) => String(p.id) !== keepId).map(option)}</select></label>
+              <select className="input" value={goneId} onChange={(e) => setGoneId(e.target.value)}><option value="">Choose…</option>{sorted.filter((p) => String(p.id) !== keepId && (!keep || !keep.clientId || !p.clientId || p.clientId === keep.clientId)).map(option)}</select></label>
           </div>
           {keep && gone && (
             <ul className="list-disc space-y-1 rounded-lg bg-slate-50 p-3 pl-8 text-sm dark:bg-slate-800/60">
               <li>{gone.poCount} purchase order{gone.poCount === 1 ? '' : 's'} move to <b>{keep.name}</b>, with everyone on them.</li>
               {gone.sharedPoCount > 0 && <li>People of {gone.name} working on other projects' POs move to {keep.name} too.</li>}
               <li>{positionsOf(gone.id).length} open position{positionsOf(gone.id).length === 1 ? '' : 's'} (including any waiting for a PO) move to {keep.name}.</li>
-              {!keep.clientName && gone.clientName && <li>The client name "{gone.clientName}" is copied over.</li>}
+              {!keep.clientName && gone.clientName && <li>It goes under {gone.clientName}, like {gone.name}.</li>}
               <li>Refused if {gone.name} is on an issued invoice (merge the other way round instead).</li>
             </ul>
           )}

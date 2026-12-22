@@ -19,6 +19,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
   const [options, setOptions] = useState(null)
   const [poMeta, setPoMeta] = useState({}) // poNumber -> projects sharing the PO
   const [projectIds, setProjectIds] = useState({}) // project name -> id
+  const [clientOfProject, setClientOfProject] = useState({}) // project name -> client name
   const [projectMode, setProjectMode] = useState('same')
   const [project, setProject] = useState('')
   const [po, setPo] = useState('')
@@ -51,6 +52,7 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
       .then(([o, list, prj]) => {
         setPoMeta(Object.fromEntries(list.map((p) => [p.poNumber, p.sharedProjectNames || []])))
         setProjectIds(Object.fromEntries(prj.map((p) => [p.name, p.id])))
+        setClientOfProject(Object.fromEntries(prj.map((p) => [p.name, p.clientName || 'No client'])))
         setOptions(o.filter((x) => x.lineItemId !== current?.lineItemId))
       })
       .catch(() => setOptions([]))
@@ -153,7 +155,12 @@ export default function ReallocateModal({ open, onClose, emp, current, onSaved }
             {projectMode === 'different' && (
               <select className="input" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
                 <option value="">Select the project…</option>
-                {projects.filter((p) => !current || p !== current.projectName).map((p) => <option key={p}>{p}</option>)}
+                {/* grouped by client: the PO list then only shows that client's POs */}
+                {[...new Set(projects.map((p) => clientOfProject[p] || 'No client'))].sort().map((c) => (
+                  <optgroup key={c} label={c}>
+                    {projects.filter((p) => (clientOfProject[p] || 'No client') === c && (!current || p !== current.projectName)).map((p) => <option key={p}>{p}</option>)}
+                  </optgroup>
+                ))}
               </select>
             )}
           </Step>

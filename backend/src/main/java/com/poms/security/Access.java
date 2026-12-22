@@ -34,7 +34,9 @@ public final class Access {
 
     public static boolean seesSalary() { return can(Permission.SEE_SALARY); }
     public static boolean seesBudget() { return can(Permission.SEE_POSITION_BUDGET); }
-    public static boolean seesMargins() { return can(Permission.SEE_MARGINS); }
+    /** A margin is the unit price minus a cost, so it gives the price away: it needs both. */
+    public static boolean seesMargins() { return can(Permission.SEE_MARGINS) && seesUnitPrice(); }
+    public static boolean seesUnitPrice() { return can(Permission.SEE_UNIT_PRICE); }
     public static boolean seesIncreases() { return can(Permission.SEE_SALARY_INCREASES); }
     public static boolean seesContacts() { return can(Permission.SEE_CONTACTS); }
 }

@@ -1,7 +1,7 @@
 import { SeniorityInput } from '../components/Seniority'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw } from 'lucide-react'
+import { UploadCloud, FileText, Wand2, ShieldCheck, ShieldAlert, Loader2, Sparkles, Briefcase, UserPlus, AlertTriangle, RefreshCw, IdCard, Mail, CalendarDays, Wallet } from 'lucide-react'
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { contractEndFromHire, fmtDate, money } from '../format'
@@ -22,12 +22,14 @@ const PRESETS = [
 ]
 
 export default function AddCandidate() {
-  const { can } = useAuth()   // salary and position budget fields follow the role's field access
+  const { can, user } = useAuth()   // salary and position budget fields follow the role's field access
+  // the recruiter is whoever fills the form, unless they change it
+  const me = user?.fullName || ''
   const toast = useToast()
   const navigate = useNavigate()
   const { date, refresh } = useSystem()
   const [params] = useSearchParams()
-  const [form, setForm] = useState(EMPTY)
+  const [form, setForm] = useState(() => ({ ...EMPTY, recruiter: me }))
   const endByHand = useRef(false)   // contract end typed in by hand: stop following the hire date
   // contract end follows the hire date (including the default hire date and resume parsing)
   useEffect(() => {
@@ -253,7 +255,7 @@ export default function AddCandidate() {
   const reset = () => {
     endByHand.current = false
     setResumeFile(null)
-    setForm({ ...EMPTY, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({}); setBlMatch(null)
+    setForm({ ...EMPTY, recruiter: me, hireDate: date?.systemDate || '' }); setParsed(null); setConflicts({}); setServerErrors({}); setBlMatch(null)
     if (autoId) loadNextId()
   }
 
@@ -408,8 +410,9 @@ export default function AddCandidate() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Employee ID" required error={errorFor('employeeId')} className="sm:col-span-2">
+          <div className="space-y-6">
+            <FormSection icon={IdCard} title="Identity">
+              <Field className="sm:col-span-2" label="Employee ID" required error={errorFor('employeeId')}>
               <div className="flex gap-2">
                 <input className={`input font-mono ${errorFor('employeeId') ? 'input-error' : ''}`} value={form.employeeId}
                   disabled={autoId} onChange={set('employeeId')} placeholder="EMP-1042" />
@@ -419,11 +422,24 @@ export default function AddCandidate() {
                 </label>
               </div>
             </Field>
-            <Field label="Full name" required error={errorFor('fullName')}><input className={`input ${errorFor('fullName') ? 'input-error' : ''}`} value={form.fullName} onChange={set('fullName')} /></Field>
-            <Field label="Role" required error={errorFor('role')} hint={roleTaken ? `Same as ${takeOver.from}` : undefined}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Java Developer, Frontend (seniority goes in its own field)" /></Field>
-            <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
-            <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
-            <Field label="Hire date" required={!hireUnknown} error={errorFor('hireDate')}
+              <Field label="Full name" required error={errorFor('fullName')}><input className={`input ${errorFor('fullName') ? 'input-error' : ''}`} value={form.fullName} onChange={set('fullName')} /></Field>
+              <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
+            </FormSection>
+            <FormSection icon={Mail} title="Contact">
+              <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
+              <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
+            </FormSection>
+            <FormSection icon={Briefcase} title="Role & experience">
+              <Field label="Role" required error={errorFor('role')} hint={roleTaken ? `Same as ${takeOver.from}` : undefined}><input className="input" value={form.role} onChange={set('role')} placeholder="e.g. Java Developer, Frontend (seniority goes in its own field)" /></Field>
+              <Field label="Seniority" hint={seniorityTaken ? `Same as ${takeOver.from}` : undefined}><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
+              <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy #${selected.vacancyId}` : undefined}>
+              <TeamInput value={form.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => setForm((f) => ({ ...f, team: v }))} /></Field>
+              <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} />
+              {parsed?.experienceNote && <p className="mt-1 text-[11px] leading-snug text-slate-500" title="Worked out from the jobs in the CV">From the CV: {parsed.experienceNote}</p>}</Field>
+              <Field label="Skills" className="sm:col-span-2"><input className="input" value={form.skills} onChange={set('skills')} placeholder="Comma separated" /></Field>
+            </FormSection>
+            <FormSection icon={CalendarDays} title="Hiring & employment">
+              <Field label="Hire date" required={!hireUnknown} error={errorFor('hireDate')}
               hint={hireUnknown ? 'Set it later: they hold the position but go on the PO line (and are billed) only from that date. You are reminded every 2 days.' : undefined}>
               <input type="date" className={`input ${errorFor('hireDate') ? 'input-error' : ''}`} value={hireUnknown ? '' : form.hireDate} disabled={hireUnknown}
                 onChange={(e) => { const hireDate = e.target.value; setForm((f) => ({ ...f, hireDate, ...(endByHand.current || !hireDate ? {} : { contractEndDate: contractEndFromHire(hireDate, date?.systemDate) }) })) }} />
@@ -432,33 +448,31 @@ export default function AddCandidate() {
                 Not known yet
               </label>
             </Field>
-            <Field label="Contract end date" error={errorFor('contractEndDate')}
+              <Field label="Contract end date" error={errorFor('contractEndDate')}
               hint={contractEnded ? `Already passed: added as Resigned, with ${fmtDate(form.hireDate)} → ${fmtDate(form.contractEndDate)} as their history on the PO line`
                 : endByHand.current ? 'Set by hand. A date that has already passed adds them as Resigned (history)' : 'Follows the hire date (one year from joining); change it if needed'}>
               <input type="date" className={`input ${contractEnded ? 'border-amber-400 ring-2 ring-amber-400/20' : ''}`} min={form.hireDate || undefined}
                 value={form.contractEndDate} onChange={(e) => { endByHand.current = true; set('contractEndDate')(e) }} />
             </Field>
-            {can.see.salary && (
-              <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
-            )}
-            {can.see.budget && (
-            <Field label="Position budget" hint={budgetFromLine && !selected.poNumber ? `From vacancy #${selected.vacancyId}; change it if needed` : budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
-              <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />
-            </Field>
-            )}
-            <Field label="Short name"><input className="input" value={form.shortName} onChange={set('shortName')} /></Field>
-            <Field label="Team" hint={selected?.team && form.team === selected.team ? `From vacancy #${selected.vacancyId}` : undefined}>
-              <TeamInput value={form.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => setForm((f) => ({ ...f, team: v }))} /></Field>
-            <Field label="Seniority" hint={seniorityTaken ? `Same as ${takeOver.from}` : undefined}><SeniorityInput value={form.seniority} onChange={(v) => setForm((f) => ({ ...f, seniority: v }))} /></Field>
-            <Field label="Recruiter"><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>
-            <Field label="Notice period (days)"><input className="input" value={form.noticePeriod} onChange={set('noticePeriod')} /></Field>
-            <Field label="Resignation date" hint="Only for someone leaving or already gone: Resigned once it has passed; the contract ends on it">
+              <Field label="Notice period (days)"><input className="input" value={form.noticePeriod} onChange={set('noticePeriod')} /></Field>
+              <Field label="Resignation date" hint="Only for someone leaving or already gone: Resigned once it has passed; the contract ends on it">
               <input type="date" className="input" min={form.hireDate || undefined} value={form.resignedOn}
                 onChange={(e) => { const d = e.target.value; if (d) endByHand.current = true; setForm((f) => ({ ...f, resignedOn: d, contractEndDate: d || f.contractEndDate })) }} />
             </Field>
-            <Field label="Experience (years)"><input type="number" min="0" max="60" className="input" value={form.experienceYears} onChange={set('experienceYears')} />
-              {parsed?.experienceNote && <p className="mt-1 text-[11px] leading-snug text-slate-500" title="Worked out from the jobs in the CV">From the CV: {parsed.experienceNote}</p>}</Field>
-            <Field label="Skills"><input className="input" value={form.skills} onChange={set('skills')} placeholder="Comma separated" /></Field>
+              <Field label="Recruiter" hint={me && form.recruiter === me ? 'You, as the one adding them; change it if someone else recruited them' : undefined}><input className="input" value={form.recruiter} onChange={set('recruiter')} /></Field>
+            </FormSection>
+            {(can.see.salary || can.see.budget) && (
+              <FormSection icon={Wallet} title="Pay & budget">
+                {can.see.salary && (
+                  <Field label="Current salary" hint="Internal cost (unit price comes from the PO line)"><input type="number" min="0" className="input" value={form.monthlySalary} onChange={set('monthlySalary')} /></Field>
+                )}
+                {can.see.budget && (
+                <Field label="Position budget" hint={budgetFromLine && !selected.poNumber ? `From vacancy #${selected.vacancyId}; change it if needed` : budgetFromLine ? `From ${selected.poNumber} line ${selected.lineNumber}${selected.type === 'VACANCY' ? ` (vacancy #${selected.vacancyId})` : ''}; change it if needed` : 'Paid for the position after our margin'}>
+              <input type="number" min="0" className="input" value={form.positionBudget} onChange={set('positionBudget')} />
+            </Field>
+                )}
+              </FormSection>
+            )}
           </div>
 
           {/* Mandatory PO allocation */}
@@ -704,4 +718,16 @@ function ValidationPill({ checking, conflicts, blacklisted }) {
   if (blacklisted) return <span className="flex items-center gap-1.5 text-xs font-semibold text-rose-600"><ShieldAlert className="h-3.5 w-3.5" />Blacklisted: needs approval</span>
   if (n) return <span className="flex items-center gap-1.5 text-xs font-semibold text-rose-600"><ShieldAlert className="h-3.5 w-3.5" />{n} conflict{n > 1 ? 's' : ''}</span>
   return <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600"><ShieldCheck className="h-3.5 w-3.5" />No duplicates</span>
+}
+
+/** One group of the candidate form: a small heading over a two-column grid (one column on phones). */
+function FormSection({ icon: Icon, title, children }) {
+  return (
+    <section>
+      <h3 className="mb-3 flex items-center gap-2 border-b border-slate-200 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:border-white/10 dark:text-slate-400">
+        <Icon className="h-3.5 w-3.5 text-indigo-500 dark:text-cyan-400" />{title}
+      </h3>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+    </section>
+  )
 }

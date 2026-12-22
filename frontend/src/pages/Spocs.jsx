@@ -4,8 +4,9 @@ import { Contact, Search, UserCog, Mail, ArrowRight, UserPlus, IdCard } from 'lu
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
-import { Empty, Field, Modal, PageHeader, Spinner, StatusBadge, useDebounced } from '../components/ui'
+import { Empty, Field, Modal, PageHeader, StatusBadge, useDebounced, CardSkeleton } from '../components/ui'
 import { SpocProfileModal, spocPath } from './SpocProfile'
+import { ClientFilter, ClientLogoButton, useClients } from '../components/Clients'
 import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
 import { spocPositions } from '../components/SpocPositions'
 
@@ -20,6 +21,8 @@ export default function Spocs() {
   const [pos, setPos] = useState(null)
   const [profiles, setProfiles] = useState(null)
   const [projects, setProjects] = useState([])
+  const clientsInfo = useClients()
+  const [client, setClient] = useState('')   // only SPOCs of this client (by their projects and POs)
   const [q, setQ] = useState('')
   const [assign, setAssign] = useState(null) // { name, email, poIds }
   const [newProfile, setNewProfile] = useState(null) // { name, email } to create a profile
@@ -54,11 +57,14 @@ export default function Spocs() {
     })
     const needle = dq.trim().toLowerCase()
     return [...m.entries()]
-      .map(([key, g]) => ({ key, ...g, pos: g.pos.sort((a, b) => a.poNumber.localeCompare(b.poNumber)) }))
+      .map(([key, g]) => ({ key, ...g, pos: g.pos.sort((a, b) => a.poNumber.localeCompare(b.poNumber)),
+        // the clients of the projects and POs they look after
+        clientIds: [...new Set([...g.projects.map((p) => p.clientId), ...g.pos.map((p) => clientsInfo.clientOf(p.projectId))].filter((x) => x != null).map(String))] }))
+      .filter((g) => !client || g.clientIds.includes(client))
       .filter((g) => !needle || [g.name, g.email, g.profile?.jobTitle, g.profile?.organization, ...g.pos.flatMap((p) => [p.poNumber, p.projectName]), ...g.projects.map((p) => p.name)]
         .some((x) => x && x.toLowerCase().includes(needle)))
       .sort((a, b) => (a.key === NONE) - (b.key === NONE) || (a.name || '').localeCompare(b.name || ''))
-  }, [pos, profiles, projects, dq])
+  }, [pos, profiles, projects, dq, client, clientsInfo])
 
   const totalOf = (list) => {
     const byCur = {}
@@ -81,10 +87,11 @@ export default function Spocs() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search SPOC name, email, PO number or project…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search SPOCs" />
         </div>
+        <ClientFilter value={client} onChange={setClient} clients={clientsInfo.list} className="sm:w-52" />
         {pos && <p className="text-xs text-slate-500">{named} SPOC{named === 1 ? '' : 's'} · {pos.filter((p) => p.spocName).length} of {pos.length} POs assigned</p>}
       </div>
 
-      {!pos || !profiles ? <div className="flex justify-center p-16"><Spinner /></div> : groups.length === 0 ? (
+      {!pos || !profiles ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <CardSkeleton key={i} lines={3} />)}</div> : groups.length === 0 ? (
         <div className="card"><Empty icon={Contact} title="No matches">Change the search.</Empty></div>
       ) : (
         <div className="grid gap-4 2xl:grid-cols-2">
@@ -101,6 +108,16 @@ export default function Spocs() {
                   {(g.profile?.jobTitle || g.profile?.organization) &&
                     <p className="text-xs text-slate-500">{[g.profile.jobTitle, g.profile.organization].filter(Boolean).join(' · ')}</p>}
                   {g.email && <a href={`mailto:${g.email}`} className="flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"><Mail className="h-3 w-3" />{g.email}</a>}
+                  {g.clientIds?.length > 0 && (
+                    <div className="my-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">Client:
+                      {g.clientIds.map((id) => clientsInfo.byId.get(id)).filter(Boolean).map((c) => (
+                        <span key={c.id} className="inline-flex items-center gap-1.5">
+                          <Link to={`/clients/${c.id}`} className="font-medium text-slate-700 hover:text-indigo-600 hover:underline dark:text-slate-200 dark:hover:text-indigo-300">{c.name}</Link>
+                          <ClientLogoButton client={c} size="sm" />
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {g.projects?.length > 0 && <p className="text-xs text-slate-500">Projects: <span className="font-medium text-slate-700 dark:text-slate-200">{g.projects.map((p) => p.name).join(', ')}</span></p>}
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500"><span>{g.pos.length} PO{g.pos.length === 1 ? '' : 's'}{g.pos.length ? ` · ${totalOf(g.pos)}` : ''}</span>
                     {g.key !== NONE && (() => { const list = spocPositions(g.name, { vacancies, pos, projects }); const noPo = list.filter((v) => v.poMissing).length

@@ -30,7 +30,22 @@ public class EmployeeController {
 
     @GetMapping("/employees/{id}/field-updates")
     @Operation(summary = "When each profile field was last changed and by whom (fields never changed are not listed)")
-    public List<com.poms.service.EmployeeFieldUpdates.FieldUpdate> fieldUpdates(@PathVariable Long id) { return fieldUpdates.forEmployee(id); }
+    public List<com.poms.service.EmployeeFieldUpdates.FieldUpdate> fieldUpdates(@PathVariable Long id) {
+        // feeds the "Profile updates" card and the "updated by" tags; each is a permission of its own
+        if (!com.poms.security.Access.can(com.poms.domain.Permission.SEE_PROFILE_UPDATES) && !com.poms.security.Access.can(com.poms.domain.Permission.SEE_UPDATE_TAGS))
+            return List.of();
+        return fieldUpdates.forEmployee(id);
+    }
+
+    @GetMapping("/employees/month-events")
+    @Operation(summary = "What happened to whom in one month (YYYY-MM): joined, waiting to join at its end, resigned, left, dropped the offer")
+    public List<EmployeeService.MonthEvents> monthEvents(@RequestParam String month) {
+        java.time.YearMonth m;
+        try { m = java.time.YearMonth.parse(month); } catch (java.time.format.DateTimeParseException ex) {
+            throw com.poms.common.ApiException.rule("Choose a month.", java.util.Map.of("month", "Use the format YYYY-MM."));
+        }
+        return service.monthEvents(m);
+    }
 
     @GetMapping("/employees")
     @Operation(summary = "Employee directory (search by ID, name, email, phone, role, PO, project)")
@@ -133,6 +148,12 @@ public class EmployeeController {
     @Operation(summary = "Mark as resigned before the last working day is known (Resigning; reminded until the LWD is set)")
     public LifecycleChange resign(@PathVariable Long id, @Valid @RequestBody ResignRequest req) { return service.resign(id, req); }
 
+    public record WorkEmailRequest(String workEmail) {}
+
+    @PutMapping("/employees/{id}/work-email")
+    @Operation(summary = "Set, change or remove (blank) the company e-mail")
+    public EmployeeDetail setWorkEmail(@PathVariable Long id, @RequestBody WorkEmailRequest req) { return service.setWorkEmail(id, req.workEmail()); }
+
     @PutMapping("/employees/{id}/confirm-employee-id")
     @Operation(summary = "Keep the current (system-made) Employee ID as the real one")
     public EmployeeDetail confirmEmployeeId(@PathVariable Long id) { return service.confirmEmployeeId(id); }
@@ -150,6 +171,11 @@ public class EmployeeController {
     @PostMapping("/vacancies/{id}/cancel")
     @Operation(summary = "Cancel an open vacancy (a reason is required)")
     public VacancyDto cancelVacancy(@PathVariable Long id, @Valid @RequestBody VacancyCancelRequest req) { return service.cancelVacancy(id, req.reason()); }
+
+    @DeleteMapping("/vacancies/{id}")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    @Operation(summary = "Permanently delete an open or on-hold position")
+    public void deleteVacancy(@PathVariable Long id) { service.deleteVacancy(id); }
 
     @PutMapping("/vacancies/{id}/links")
     @Operation(summary = "Set who a vacancy replaces and who filled it (filling closes it and links both people)")

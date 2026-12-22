@@ -82,6 +82,7 @@ public class SecurityConfig {
                     // personal saved filters: any signed-in user, own records only (checked in the controller)
                     .requestMatchers("/api/saved-filters", "/api/saved-filters/**").authenticated()
                     // your own profile and pictures: any signed-in user, only their own (there is no "someone else's")
+                    .requestMatchers("/api/me/title").hasAnyAuthority("PERM_OWN_TITLE", "PERM_USER_TITLES", "PERM_ADMIN")
                     .requestMatchers("/api/me/**").authenticated()
                     // marking your own "position filled" notifications as read
                     .requestMatchers(HttpMethod.POST, "/api/actions/filled/read", "/api/actions/read").authenticated()
@@ -91,6 +92,9 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     // moving the system date / running the daily job: administrators, or whoever was given the simulator
                     .requestMatchers("/api/system/**").hasAnyAuthority("PERM_ADMIN", "PERM_SIMULATE_DATE")
+                    // titles: whoever sets them sees names, roles and titles, nothing else about users
+                    .requestMatchers(HttpMethod.GET, "/api/users/titles").hasAnyAuthority("PERM_USER_TITLES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/users/*/title").hasAnyAuthority("PERM_USER_TITLES", "PERM_ADMIN")
                     .requestMatchers("/api/users/**", "/api/roles/**", "/api/system/**", "/api/import/**", "/api/salary-increases/**").hasAuthority("PERM_ADMIN")
                     // Excel exports: only people given "Excel exports"
                     .requestMatchers("/api/employees/export", "/api/exports/**").hasAnyAuthority("PERM_EXPORT_EXCEL", "PERM_ADMIN")
@@ -115,8 +119,14 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.PUT, "/api/purchase-orders/*/assignments/*/rate").hasAnyAuthority("PERM_PO_PRICES", "PERM_RATE_PAST", "PERM_ADMIN")
                     // a PO added by mistake, deleted with everything on it: only with its own permission
                     .requestMatchers("/api/purchase-orders/*/delete-everything").hasAnyAuthority("PERM_PO_DELETE_ALL", "PERM_ADMIN")
+                    // an open position, deleted for good: only with its own permission
+                    .requestMatchers(HttpMethod.DELETE, "/api/vacancies/*").hasAnyAuthority("PERM_POSITION_DELETE", "PERM_ADMIN")
+                    // who may see a client: administrators, or whoever was given "Client visibility" (for clients they see)
+                    .requestMatchers("/api/clients/*/access", "/api/clients/access-choices").hasAnyAuthority("PERM_CLIENT_ACCESS", "PERM_ADMIN")
+                    // taking a client's logo off is an edit of the client, not a deletion
+                    .requestMatchers(HttpMethod.DELETE, "/api/clients/*/logo").hasAuthority("PERM_PROJECTS")
                     // deletes: "Delete Records" plus the permission for that area
-                    .requestMatchers(HttpMethod.DELETE, "/api/projects/**").access(allOf("DELETE", "PROJECTS"))
+                    .requestMatchers(HttpMethod.DELETE, "/api/projects/**", "/api/clients/**").access(allOf("DELETE", "PROJECTS"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/*/line-items/*").access(allOf("DELETE", "PO_LINES"))
                     .requestMatchers(HttpMethod.DELETE, "/api/purchase-orders/**").access(allOf("DELETE", "PO_EDIT"))
                     .requestMatchers(HttpMethod.DELETE, "/api/spocs/**").access(allOf("DELETE", "SPOC_DIRECTORY"))
@@ -131,6 +141,11 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.DELETE, "/api/rehire-requests/*").authenticated()
                     // the resume a candidate was added from, kept as their caliber CV (Add candidate)
                     .requestMatchers(HttpMethod.POST, "/api/employees/*/attachments/resume-cv").hasAnyAuthority("PERM_EMPLOYEES_ADD", "PERM_EMPLOYEES_FILL", "PERM_EMPLOYEE_FILES", "PERM_ADMIN")
+                    // notes on a profile: read with the profile, added (and changed by their author for 48 h) with "Add notes"
+                    .requestMatchers(HttpMethod.POST, "/api/employees/*/notes").hasAnyAuthority("PERM_EMPLOYEE_NOTES", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/notes/*").hasAnyAuthority("PERM_EMPLOYEE_NOTES", "PERM_ADMIN")
+                    // files on a profile: seeing and opening them only for the people "Files & CVs on profiles" is ticked for
+                    .requestMatchers(HttpMethod.GET, "/api/employees/*/attachments", "/api/employees/*/attachments/**").hasAnyAuthority("PERM_SEE_FILES", "PERM_EMPLOYEE_FILES", "PERM_ADMIN")
                     // files on a profile: adding, renaming, choosing the CV and removing them
                     .requestMatchers(HttpMethod.POST, "/api/employees/*/attachments", "/api/employees/*/attachments/**").hasAnyAuthority("PERM_EMPLOYEE_FILES", "PERM_ADMIN")
                     .requestMatchers(HttpMethod.PUT, "/api/employees/*/attachments/**").hasAnyAuthority("PERM_EMPLOYEE_FILES", "PERM_ADMIN")
@@ -148,7 +163,7 @@ public class SecurityConfig {
                     // everyone signed in can view
                     .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
                     // changes, by area
-                    .requestMatchers("/api/projects/**").hasAuthority("PERM_PROJECTS")
+                    .requestMatchers("/api/projects/**", "/api/clients/**").hasAuthority("PERM_PROJECTS")
                     // who a vacancy replaces / who filled it: its own permission, granted in Administration
                     .requestMatchers("/api/vacancies/*/links").hasAnyAuthority("PERM_VACANCY_LINKS", "PERM_ADMIN")
                     // the team of a position: its own permission
@@ -181,6 +196,7 @@ public class SecurityConfig {
                         .hasAnyAuthority("PERM_PAST_PO_WORK", "PERM_ADMIN")
                     .requestMatchers("/api/employees/*/rewards", "/api/employees/*/rewards/**").hasAnyAuthority("PERM_REWARDS_EDIT", "PERM_ADMIN")
                     .requestMatchers("/api/employees/*/salary-changes", "/api/employees/*/salary-changes/**").hasAnyAuthority("PERM_EDIT_SALARY", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.PUT, "/api/employees/*/work-email").hasAnyAuthority("PERM_EDIT_CONTACTS", "PERM_ADMIN")
                     .requestMatchers("/api/employees/*/confirm-employee-id").hasAnyAuthority("PERM_EDIT_NAME_ID", "PERM_ADMIN")
                     // the profile itself: any of the field permissions (each changed field is checked in EmployeeService.update)
                     .requestMatchers(HttpMethod.PUT, "/api/employees/*").hasAnyAuthority(Permission.PROFILE_EDITS.stream().map(Permission::authority).toArray(String[]::new))

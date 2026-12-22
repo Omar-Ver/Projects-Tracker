@@ -17,57 +17,16 @@ const REASON = {
   PO_ENDING_SOON: { label: 'PO ends soon', tone: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300' },
 }
 
-/** Load the action list (optionally for one PO). */
-export function useActions(poId) {
-  const { version } = useSystem()
-  const [data, setData] = useState(null)
-  const [tick, setTick] = useState(0)
-  useEffect(() => {
-    let cancel = false
-    api.get('/api/actions' + (poId ? `?poId=${poId}` : '')).then((d) => !cancel && setData(d)).catch(() => !cancel && setData(null))
-    return () => { cancel = true }
-  }, [poId, version, tick])
-  // refresh every 5 minutes so the bell stays current
-  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 300000); return () => clearInterval(t) }, [])
-  // reload when notifications are marked as read (bell count)
-  useEffect(() => {
-    const f = () => setTick((x) => x + 1)
-    window.addEventListener(NOTIFICATIONS_CHANGED, f)
-    return () => window.removeEventListener(NOTIFICATIONS_CHANGED, f)
-  }, [])
-  return data
-}
+// the bell's data: kept in its own small file so the top bar doesn't load this pop-up until it is opened
+import { useActions } from './useActions'
+export { useActions }
 
-/** Top-bar bell: number of people/vacancies on closed, ended or soon-ending POs. */
-export function NotificationBell() {
-  const data = useActions(null)
-  const [open, setOpen] = useState(false)
-  // red when anyone is on a closed / ended PO or a line can't cover next month; amber for "soon" items
-  const urgent = data ? data.closed + data.expired + (data.linesShort || 0) + (data.overLimit?.length || 0) : 0
-  const total = data ? data.items.length + (data.lines?.length || 0) + (data.overLimit?.length || 0) + (data.newIds?.length || 0) + (data.noPo?.length || 0) + (data.filled?.length || 0) + (data.changes?.length || 0) + (data.missingLwd?.length || 0) + (data.approvals?.length || 0) + (data.decisions?.length || 0) : 0
-  // only news (position filled, changes): nothing to act on, so a calm blue badge
-  const infoOnly = !!data && total > 0 && total === (data.filled?.length || 0) + (data.changes?.length || 0) + (data.decisions?.length || 0)
-  return (
-    <>
-      <button onClick={() => setOpen(true)} className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.09] dark:bg-white/[.035] dark:text-slate-400 dark:hover:text-cyan-200" aria-label={`${total} item(s) need action`}
-        title={total ? `${data.closed + data.expired} on closed / ended POs · ${data.endingSoon} on POs ending soon · ${data.overLimit?.length || 0} PO line(s) over their limit · ${data.linesShort || 0} PO line(s) can't cover next month · ${data.linesLow || 0} running out · ${data.newIds?.length || 0} joined with a temporary Employee ID · ${data.noPo?.length || 0} position(s) waiting for a PO · ${data.filled?.length || 0} position(s) filled · ${data.missingLwd?.length || 0} resigned without a last working day · ${data.changes?.length || 0} change(s) by others · ${data.approvals?.length || 0} blacklisted re-hire(s) to approve · ${data.decisions?.length || 0} answer(s) to your requests` : 'Nothing new'}>
-        <Bell size={16} />
-        {total > 0 && (
-          <span className={`absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-white px-1 text-[10px] font-bold text-white dark:border-surface-side ${urgent ? 'bg-rose-500' : infoOnly ? 'bg-sky-500' : 'bg-amber-500'}`}>
-            {total > 99 ? '99+' : total}
-          </span>
-        )}
-      </button>
-      {open && <ActionCenter open onClose={() => setOpen(false)} />}
-    </>
-  )
-}
 
 /**
  * Pop-up listing everyone who needs a decision because their PO is closed, ended or about to end:
  * re-allocate them to another PO, or set a last working day. Open vacancies on such POs can be cancelled.
  */
-export default function ActionCenter({ open, onClose, poId, poNumber }) {
+export default function ActionCenter({ open, onClose, poId, poNumber, animateExit = false }) {
   const { can } = useAuth()
   const { refresh } = useSystem()
   const toast = useToast()
@@ -115,7 +74,7 @@ export default function ActionCenter({ open, onClose, poId, poNumber }) {
 
   return (
     <>
-      <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl"
+      <Modal open={open && !moving && !assigning && !cancelling} onClose={onClose} width="max-w-4xl" animateExit={animateExit}
         title={poNumber ? `Action needed: PO ${poNumber}` : 'Notifications'}
         footer={<button className="btn-primary" onClick={onClose}>Done</button>}>
         {!data ? <div className="flex justify-center p-8"><Spinner /></div> : items.length === 0 && lines.length === 0 && overLimit.length === 0 && newIds.length === 0 && noPo.length === 0 && filled.length === 0 && changes.length === 0 && missingLwd.length === 0 && approvals.length === 0 && decisions.length === 0 ? (

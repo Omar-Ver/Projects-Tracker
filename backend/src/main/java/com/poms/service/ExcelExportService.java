@@ -142,8 +142,9 @@ public class ExcelExportService {
                 new Col<>("Short name", EmployeeSummary::shortName), new Col<>("Role", EmployeeSummary::role),
                 new Col<>("Team", EmployeeSummary::team), new Col<>("Status", s -> label(s.status())),
                 new Col<>("Project", s -> project(s.projectName())), new Col<>("PO", EmployeeSummary::currentPoNumber),
-                new Col<>("Line", EmployeeSummary::currentLineNumber), new Col<>("Unit price", EmployeeSummary::billingRate), new Col<>("PO line price", EmployeeSummary::linePrice),
-                new Col<>("Currency", EmployeeSummary::currency)));
+                new Col<>("Line", EmployeeSummary::currentLineNumber)));
+        if (Access.seesUnitPrice()) c.addAll(List.of(new Col<>("Unit price", EmployeeSummary::billingRate), new Col<>("PO line price", EmployeeSummary::linePrice)));
+        c.add(new Col<>("Currency", EmployeeSummary::currency));
         if (bud) c.add(new Col<>("Position budget", EmployeeSummary::positionBudget));
         if (sal) c.add(new Col<>("Current salary", EmployeeSummary::monthlySalary));
         c.addAll(List.of(new Col<>("Hire date", EmployeeSummary::hireDate), new Col<>("Last working day", EmployeeSummary::lastWorkingDay),
@@ -158,8 +159,9 @@ public class ExcelExportService {
                 new Col<>("Vacancy #", VacancyDto::id), new Col<>("Status", v -> label(v.status())),
                 new Col<>("Project", v -> project(v.projectName())), new Col<>("Role", VacancyDto::role), new Col<>("Team", VacancyDto::team),
                 new Col<>("PO", v -> v.poMissing() ? "No PO yet" : v.poNumber()), new Col<>("Line", VacancyDto::lineNumber),
-                new Col<>("Line description", VacancyDto::lineDescription), new Col<>("Unit price", VacancyDto::monthlyRate),
-                new Col<>("Currency", VacancyDto::currency)));
+                new Col<>("Line description", VacancyDto::lineDescription)));
+        if (Access.seesUnitPrice()) c.add(new Col<>("Unit price", VacancyDto::monthlyRate));
+        c.add(new Col<>("Currency", VacancyDto::currency));
         if (bud) c.add(new Col<>("Position budget", VacancyDto::positionBudget));
         c.addAll(List.of(new Col<>("Available from", VacancyDto::availableFrom),
                 new Col<>("Opened on", VacancyDto::openedOn), new Col<>("Days open", VacancyDto::daysOpen), new Col<>("Days on hold", VacancyDto::daysOnHold),

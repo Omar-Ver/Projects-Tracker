@@ -19,6 +19,9 @@ public class SavedFilter {
     private String filters;
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
+    /** Shared: everyone who can open the screen sees it in their list (only the owner changes or deletes it). */
+    @Column(nullable = false)
+    private boolean shared;
 
     protected SavedFilter() {}
     public SavedFilter(String username, String scope, String name, String filters) {
@@ -31,4 +34,6 @@ public class SavedFilter {
     public String getFilters() { return filters; }
     public void setFilters(String filters) { this.filters = filters; }
     public Instant getCreatedAt() { return createdAt; }
+    public boolean isShared() { return shared; }
+    public void setShared(boolean shared) { this.shared = shared; }
 }

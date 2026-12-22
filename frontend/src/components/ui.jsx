@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X, Loader2, AlertTriangle, ChevronDown, Check, Search, MoreHorizontal } from 'lucide-react'
+import { X, Loader2, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Check, Search, MoreHorizontal } from 'lucide-react'
 
 const STATUS_LABEL = { WAITING_TO_JOIN: 'Waiting to join', ON_HOLD: 'On hold', CONTRACT_ENDING: 'Contract ending', CONTRACT_ENDED: 'Contract ended', DROPPED: 'Dropped' }
 /** A candidate's badge status: a contract that was not renewed shows as Contract ending / ended (still counted with the resigned). */
@@ -26,7 +26,7 @@ const STATUS = {
 export function StatusBadge({ status, className = '', title }) {
   const label = STATUS_LABEL[status] || (status ? status.charAt(0) + status.slice(1).toLowerCase() : '—')
   return (
-    <span title={title} className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${STATUS[status] || STATUS.CLOSED} ${className}`}>
+    <span title={title} className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-5 ring-1 ring-inset ${STATUS[status] || STATUS.CLOSED} ${className}`}>
       {label}
     </span>
   )
@@ -103,7 +103,20 @@ export function useScrollLock(on) {
   }, [on])
 }
 
-export function Modal({ open, onClose, title, children, footer, width = 'max-w-lg' }) {
+export function Modal({ open, onClose, title, children, footer, width = 'max-w-lg', animateExit = false }) {
+  // every pop-up eases in; with animateExit it also eases out (only where its content stays valid while closing)
+  const [shown, setShown] = useState(open)
+  const [leaving, setLeaving] = useState(false)
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (open) { wasOpen.current = true; setShown(true); setLeaving(false); return undefined }
+    // only a pop-up that was actually open eases out; one that starts closed must not flash its closing animation
+    if (!animateExit || !wasOpen.current) { setShown(false); return undefined }
+    wasOpen.current = false
+    setLeaving(true)
+    const t = setTimeout(() => { setShown(false); setLeaving(false) }, 180)
+    return () => clearTimeout(t)
+  }, [open, animateExit])
   useEffect(() => {
     if (!open) return
     const onKey = (e) => e.key === 'Escape' && onClose?.()
@@ -111,13 +124,13 @@ export function Modal({ open, onClose, title, children, footer, width = 'max-w-l
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
   useScrollLock(open)
-  if (!open) return null
+  if (!open && !(animateExit && (shown || leaving))) return null
   // rendered at the end of <body> so a blurred or transformed parent (e.g. the top bar) can't displace it
   // phones: a sheet from the bottom, full width; title and buttons stay put while the content scrolls
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center print:hidden sm:items-center sm:p-4">
-      <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={onClose} />
-      <div className={`card relative z-10 flex w-full ${width} max-h-[92dvh] flex-col overflow-hidden rounded-b-none sm:max-h-[90vh] sm:rounded-b-2xl`} role="dialog" aria-modal="true">
+    <div className={`fixed inset-0 z-50 flex items-end justify-center print:hidden sm:items-center sm:p-4 ${!open ? 'modal-leaving pointer-events-none' : ''}`}>
+      <div className="modal-backdrop absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={onClose} />
+      <div className={`modal-card card relative z-10 flex w-full ${width} max-h-[92dvh] flex-col overflow-hidden rounded-b-none sm:max-h-[90vh] sm:rounded-b-2xl`} role="dialog" aria-modal="true">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-5 sm:py-4">
           <h2 className="min-w-0 break-words text-base font-semibold">{title}</h2>
           <button onClick={onClose} className="btn-ghost -mr-2 shrink-0 p-1.5" aria-label="Close"><X className="h-4 w-4" /></button>
@@ -178,12 +191,12 @@ export function ProgressBar({ value, max = 100, tone = 'bg-indigo-500' }) {
 
 export function Tabs({ tabs, active, onChange }) {
   return (
-    <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1.5 dark:border-transparent dark:bg-surface-card">
+    <div className="flex w-full flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-transparent dark:bg-surface-card sm:inline-flex sm:w-auto sm:p-1.5">
       {tabs.map((t) => (
         <button
           key={t.key}
           onClick={() => onChange(t.key)}
-          className={`rounded-lg border px-3 py-2 text-[13px] font-semibold transition ${
+          className={`min-h-[2.5rem] flex-1 whitespace-nowrap rounded-lg border px-2.5 py-2 text-[13px] font-semibold transition sm:min-h-0 sm:flex-none sm:px-3 ${
             active === t.key
               ? 'border-transparent bg-white text-slate-900 shadow-sm dark:bg-[#404249] dark:text-white dark:shadow-none'
               : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-[#949ba4] dark:hover:bg-[#4e5058]/30 dark:hover:text-[#dbdee1]'
@@ -250,11 +263,169 @@ export function IconButton({ icon: Icon, label, onClick, danger, disabled }) {
   return (
     <button type="button" title={label} aria-label={label} disabled={disabled}
       onClick={(e) => { e.stopPropagation(); onClick?.(e) }}
-      className={`rounded-lg p-1.5 transition disabled:opacity-40 ${danger
+      className={`rounded-lg p-2.5 transition disabled:opacity-40 sm:p-1.5 ${danger
         ? 'text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10'
         : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200'}`}>
       <Icon className="h-4 w-4" />
     </button>
+  )
+}
+
+/**
+ * useState that is remembered for this browser tab (sessionStorage): a page's filters are still set when you come
+ * back to it, e.g. from a profile, until you change them. Closing the tab forgets them.
+ */
+export function useKept(key, initial) {
+  const k = `kept:${key}`
+  const [v, setV] = useState(() => {
+    try { const s = sessionStorage.getItem(k); return s == null ? initial : JSON.parse(s) } catch { return initial }
+  })
+  useEffect(() => {
+    try { sessionStorage.setItem(k, JSON.stringify(v)) } catch { /* storage full or blocked: just not kept */ }
+  }, [k, v])
+  return [v, setV]
+}
+
+/** useState kept in this browser for good (localStorage): a preference such as how many rows a page shows. */
+export function usePref(key, initial) {
+  const k = `pref:${key}`
+  const [v, setV] = useState(() => {
+    try { const s = localStorage.getItem(k); return s == null ? initial : JSON.parse(s) } catch { return initial }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* blocked: just not kept */ }
+  }, [k, v])
+  return [v, setV]
+}
+
+export const PAGE_SIZES = [10, 20, 50, 100]
+
+/**
+ * Pages over a list that is already searched, filtered and sorted. The page size is the user's preference (kept in
+ * this browser); the page goes back to 1 whenever `signature` changes (a new search or filter), so results found
+ * anywhere in the list show from the first page. The page is remembered for this tab while the filters stay the same.
+ */
+export function usePaged(rows, key, signature) {
+  const [size, setSize] = usePref(`pageSize:${key}`, 20)
+  const [kept, setKept] = useKept(`page:${key}`, { sig: signature, page: 1 })
+  const total = rows ? rows.length : 0
+  const pages = Math.max(1, Math.ceil(total / size))
+  const page = Math.min(kept.sig === signature ? kept.page : 1, pages)
+  const setPage = (p) => setKept({ sig: signature, page: Math.max(1, Math.min(pages, p)) })
+  const from = (page - 1) * size
+  return {
+    pageRows: rows ? rows.slice(from, from + size) : rows, page, pages, size, total, from,
+    setPage, setSize: (n) => { setSize(n); setKept({ sig: signature, page: 1 }) },
+  }
+}
+
+/** The page numbers to show: first, last, the current one and its neighbours, with gaps as "…". */
+function pageList(page, pages) {
+  const want = new Set([1, pages, page - 1, page, page + 1].filter((p) => p >= 1 && p <= pages))
+  const out = []
+  ;[...want].sort((a, b) => a - b).forEach((p, i, all) => { if (i && p - all[i - 1] > 1) out.push('…' + p); out.push(p) })
+  return out
+}
+
+/** "Showing 21–40 of 197", the per-page choice and the page buttons, under a paged list. */
+export function Pager({ paged, noun = 'rows', className = '' }) {
+  const { page, pages, size, total, from, setPage, setSize } = paged
+  if (!total) return null
+  const btn = 'inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm tabular-nums transition disabled:cursor-not-allowed disabled:opacity-40'
+  return (
+    <nav className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-slate-500 dark:text-slate-400 ${className}`} aria-label="Pages">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="tabular-nums">Showing <b className="text-slate-700 dark:text-slate-200">{from + 1}–{Math.min(from + size, total)}</b> of {total} {noun}</span>
+        <label className="inline-flex items-center gap-1.5">
+          <span className="text-xs">Per page</span>
+          <select className="input h-8 w-auto py-0 pl-2 text-sm" value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Rows per page">
+            {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      </div>
+      {pages > 1 && (
+        <div className="flex items-center gap-1">
+          <button type="button" className={`${btn} hover:bg-slate-100 dark:hover:bg-white/5`} disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></button>
+          {pageList(page, pages).map((p) => typeof p === 'string'
+            ? <span key={p} className="px-1 text-slate-400">…</span>
+            : <button key={p} type="button" onClick={() => setPage(p)} aria-current={p === page ? 'page' : undefined}
+                className={`${btn} ${p === page ? 'bg-indigo-600 font-semibold text-white dark:bg-cyan-500 dark:text-slate-950' : 'hover:bg-slate-100 dark:hover:bg-white/5'}`}>{p}</button>)}
+          <button type="button" className={`${btn} hover:bg-slate-100 dark:hover:bg-white/5`} disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Next page"><ChevronRight className="h-4 w-4" /></button>
+        </div>
+      )}
+    </nav>
+  )
+}
+
+/* ---------- Skeletons: placeholders in the shape of what is loading, so the page doesn't jump when it arrives ---------- */
+
+/** One grey shimmering block; size it with classes (h-4 w-32, rounded-full...). */
+export function Skeleton({ className = '' }) {
+  return <div className={`skeleton ${className}`} aria-hidden="true" />
+}
+
+/** A few lines of text: the last one shorter, like a paragraph. */
+export function SkeletonText({ lines = 3, className = '' }) {
+  return (
+    <div className={`space-y-2.5 ${className}`} aria-hidden="true">
+      {Array.from({ length: lines }, (_, i) => <Skeleton key={i} className={`h-3.5 ${i === lines - 1 && lines > 1 ? 'w-3/5' : 'w-full'}`} />)}
+    </div>
+  )
+}
+
+/** A table that is loading: a header and rows of cells; the first cell looks like an avatar + name. */
+export function TableSkeleton({ rows = 8, cols = 5, header = true, className = '' }) {
+  return (
+    <div className={className} role="status" aria-label="Loading">
+      {header && <div className="hidden gap-4 border-b border-slate-100 px-4 py-3 dark:border-slate-800 md:grid" style={{ gridTemplateColumns: `2fr repeat(${cols - 1}, 1fr)` }}>
+        {Array.from({ length: cols }, (_, i) => <Skeleton key={i} className="h-3 w-2/3" />)}
+      </div>}
+      {Array.from({ length: rows }, (_, r) => (
+        <div key={r} className="grid items-center gap-4 border-b border-slate-100 px-4 py-3.5 last:border-0 dark:border-slate-800/70 md:[grid-template-columns:var(--cols)]"
+          style={{ '--cols': `2fr repeat(${cols - 1}, 1fr)` }}>
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+            <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-3.5 w-3/4" /><Skeleton className="h-3 w-1/2" /></div>
+          </div>
+          {Array.from({ length: cols - 1 }, (_, c) => <Skeleton key={c} className={`hidden h-3.5 md:block ${c % 2 ? 'w-1/2' : 'w-3/4'}`} />)}
+        </div>
+      ))}
+      <span className="sr-only">Loading…</span>
+    </div>
+  )
+}
+
+/** A card that is loading: a heading and a few lines. */
+export function CardSkeleton({ lines = 3, className = '' }) {
+  return (
+    <div className={`card p-5 ${className}`} role="status" aria-label="Loading">
+      <Skeleton className="mb-4 h-4 w-40" />
+      <SkeletonText lines={lines} />
+    </div>
+  )
+}
+
+/** A section inside a card that is loading (history, rewards, notes...): just lines, no card around them. */
+export function SectionSkeleton({ lines = 3, className = '' }) {
+  return <div className={`py-1 ${className}`} role="status" aria-label="Loading"><SkeletonText lines={lines} /></div>
+}
+
+/** A whole page that is loading (opening a page for the first time): title, figures, then a list. */
+export function PageSkeleton() {
+  return (
+    <div role="status" aria-label="Loading page">
+      <div className="mb-5 space-y-2.5">
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-7 w-56" />
+        <Skeleton className="h-3.5 w-full max-w-md" />
+      </div>
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="card space-y-3 p-4"><Skeleton className="h-3 w-20" /><Skeleton className="h-6 w-24" /></div>
+        ))}
+      </div>
+      <div className="card overflow-hidden"><TableSkeleton rows={6} /></div>
+    </div>
   )
 }
 
@@ -266,6 +437,13 @@ export function useDebounced(value, delay = 350) {
     return () => clearTimeout(t)
   }, [value, delay])
   return v
+}
+
+/** The button of an open list went under the top bar or off the screen while scrolling: the list closes (not inside a dialog, which has its own scrolling). */
+export function scrolledAway(el) {
+  if (!el || el.closest('[role="dialog"]')) return false
+  const r = el.getBoundingClientRect()
+  return r.bottom <= (document.getElementById('top-bar')?.getBoundingClientRect().bottom ?? 0) || r.top >= window.innerHeight
 }
 
 /**
@@ -294,11 +472,12 @@ export function MultiSelect({ value = [], onChange, options, allLabel = 'All', l
     const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', close)
     document.addEventListener('keydown', esc)
-    window.addEventListener('scroll', place, true)
+    const scroll = () => (scrolledAway(ref.current) ? setOpen(false) : place())
+    window.addEventListener('scroll', scroll, true)
     window.addEventListener('resize', place)
     return () => {
       document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc)
-      window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', place)
     }
   }, [open])
   const toggle = (v) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
@@ -375,14 +554,15 @@ export function ActionMenu({ items, label = 'More actions', className = '' }) {
     const close = (e) => { if (!ref.current?.contains(e.target) && !pop.current?.contains(e.target)) setOpen(false) }
     const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
     document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
-    window.addEventListener('scroll', place, true); window.addEventListener('resize', place)
+    const scroll = () => (scrolledAway(ref.current) ? setOpen(false) : place())
+    window.addEventListener('scroll', scroll, true); window.addEventListener('resize', place)
     return () => {
       document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc)
-      window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', scroll, true); window.removeEventListener('resize', place)
     }
   }, [open])
   if (!list.length) return null
-  const itemCls = (danger) => `flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm ${danger ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'} hover:bg-slate-100 dark:hover:bg-[#4e5058]/30`
+  const itemCls = (danger) => `flex w-full items-center gap-2 min-h-[2.75rem] rounded-md px-2.5 py-2 text-left sm:min-h-0 text-sm ${danger ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'} hover:bg-slate-100 dark:hover:bg-[#4e5058]/30`
   return (
     <>
       <button ref={ref} type="button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}

@@ -194,7 +194,7 @@ public class PoConsumptionService {
         boolean seesInvoices = Access.can(Permission.SEE_INVOICES);
         BigDecimal invoicedTotal = BigDecimal.ZERO;
         if (seesInvoices) {
-            for (Invoice inv : invoices.findAll()) {
+            for (Invoice inv : com.poms.security.ClientVisibility.unrestricted(() -> invoices.findAll())) {   // only this PO's lines are used
                 YearMonth y = YearMonth.of(inv.getBillingYear(), inv.getBillingMonth());
                 for (InvoiceLine l : inv.getLines()) {
                     if (!po.getPoNumber().equalsIgnoreCase(l.getPoNumber())) continue;

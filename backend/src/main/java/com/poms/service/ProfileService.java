@@ -26,7 +26,8 @@ public class ProfileService {
     public record Limits(int photos, int stickers, long maxBytes) {}
     public record ProfileDto(String username, String fullName, String hrCode, String email, String roleLabel,
                              ImageDto avatar, ImageDto cover, List<ImageDto> photos, List<ImageDto> stickers,
-                             boolean festive, String festiveKey, Limits limits) {}
+                             boolean festive, String festiveKey, Limits limits, String title,
+                             /* given to them on top of their role */ List<com.poms.web.dto.AuthDtos.PermissionInfo> extraPermissions) {}
     public record Picture(byte[] bytes, String contentType) {}
 
     private final AppUserRepository users;
@@ -54,7 +55,8 @@ public class ProfileService {
         }
         String roleLabel = UserService.dto(u).roleLabel();
         return new ProfileDto(u.getUsername(), u.getFullName(), u.getHrCode(), u.getEmail(), roleLabel, avatar, cover,
-                photos, stickers, season.activeNow(), season.shownKey(), new Limits(MAX_PHOTOS, MAX_STICKERS, ProfileImages.MAX_BYTES));
+                photos, stickers, season.activeNow(), season.shownKey(), new Limits(MAX_PHOTOS, MAX_STICKERS, ProfileImages.MAX_BYTES), u.getTitle(),
+                u.getExtraPermissionSet().stream().map(UserService::info).toList());
     }
 
     /** The id of the user's profile picture, for the top bar (null: none). */

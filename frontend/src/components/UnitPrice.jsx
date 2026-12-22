@@ -30,8 +30,10 @@ export function UnitPriceInfo({ emp, cur, onChanged }) {
   return (
     <div className="min-w-0">
       <p className="label">Unit price</p>
-      <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-        {money(cur.monthlyRate, cur.currency)} / mo
+      <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 text-sm font-semibold">
+        {/* the amount never breaks in the middle; "/ mo" and the tag move to the next line when there's no room */}
+        <span className="whitespace-nowrap tabular-nums">{money(cur.monthlyRate, cur.currency)}</span>
+        <span className="whitespace-nowrap text-xs font-normal text-slate-500">/ mo</span>
         <SpecialPriceTag price={cur.monthlyRate} linePrice={cur.linePrice} currency={cur.currency} />
       </p>
       <p className="text-[11px] text-slate-500">{special ? <>PO line price {money(cur.linePrice, cur.currency)}</> : 'PO line price'}</p>

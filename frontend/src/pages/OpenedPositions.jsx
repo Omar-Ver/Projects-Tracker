@@ -1,7 +1,7 @@
 import { PageHeader } from '../components/ui'
 import { ExcelExportButton } from '../components/ExcelExport'
 import { useAuth } from '../context'
-import { VacancyTable } from './Employees'
+import { VacancyTable } from './employees/VacancyTable'
 
 /** Talent › Opened Positions: every position not filled yet (vacant, replacement, on hold, cancelled), filled ones on request. */
 export default function OpenedPositions() {

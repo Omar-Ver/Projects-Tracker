@@ -6,7 +6,7 @@ import {
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge, useDebounced } from '../components/ui'
+import { ConfirmDialog, Empty, Field, Modal, StatusBadge, useDebounced, CardSkeleton, TableSkeleton } from '../components/ui'
 import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
 import { SpocPositionsList, spocPositions } from '../components/SpocPositions'
 
@@ -58,7 +58,7 @@ export default function SpocProfile() {
       && (!needle || [p.poNumber, p.projectName].some((x) => x && x.toLowerCase().includes(needle))))
   }, [mine, tab, dq])
 
-  if (!pos || !profiles) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!pos || !profiles) return <div className="space-y-6"><CardSkeleton lines={2} /><div className="card overflow-hidden"><TableSkeleton rows={5} cols={5} /></div></div>
 
   const displayName = profile?.name || mine[0]?.spocName || spocProjects[0]?.spocName || name
   const email = profile?.email || mine.find((p) => p.spocEmail)?.spocEmail || spocProjects.find((p) => p.spocEmail)?.spocEmail

@@ -8,5 +8,7 @@ import java.util.Optional;
 
 public interface SavedFilterRepository extends JpaRepository<SavedFilter, Long> {
     List<SavedFilter> findByUsernameAndScopeOrderByNameAsc(String username, String scope);
+    /** Shared by anyone, for one screen. */
+    List<SavedFilter> findByScopeAndSharedTrueOrderByNameAsc(String scope);
     Optional<SavedFilter> findByUsernameAndScopeAndNameIgnoreCase(String username, String scope, String name);
 }

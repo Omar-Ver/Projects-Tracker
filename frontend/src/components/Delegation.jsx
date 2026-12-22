@@ -7,7 +7,7 @@ import { ArrowRightLeft, CalendarRange, Handshake, LogOut, Plus, UserCheck } fro
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { addDays, fmtDate, fmtDateTime } from '../format'
-import { ConfirmDialog, Field, Modal, Spinner } from './ui'
+import { ConfirmDialog, Field, Modal, TableSkeleton, SectionSkeleton } from './ui'
 
 const STATUS = {
   ACTIVE: { label: 'Active', cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
@@ -167,7 +167,7 @@ export function DelegationPanel({ surface = 'card', festive = false, muted = 'te
   }
 
   const heading = `font-semibold ${festive ? 'font-serif text-lg text-white' : ''}`
-  if (!mine) return <section className={`${surface} flex justify-center p-6`}><Spinner /></section>
+  if (!mine) return <section className={`${surface} p-6`}><SectionSkeleton lines={3} /></section>
   const live = (d) => ['ACTIVE', 'UPCOMING', 'SUSPENDED'].includes(d.status)
   return (
     <section className={`${surface} p-4 sm:p-5`}>
@@ -217,9 +217,10 @@ export function DelegationPanel({ surface = 'card', festive = false, muted = 'te
 function DelegateForm({ mine, onClose, onSaved }) {
   const toast = useToast()
   const [people, setPeople] = useState(null)
-  const [v, setV] = useState({ delegateId: '', permissions: [], startDate: mine.today, endDate: addDays(mine.today, 6), reason: '' })
+  const [v, setV] = useState({ delegateId: '', permissions: [], startDate: mine.today, endDate: addDays(mine.today, 6), reason: '', password: '' })
   const [errors, setErrors] = useState({})
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)   // the last step: a summary and your password
   useEffect(() => { api.get('/api/me/delegation-candidates').then(setPeople).catch((e) => toast.error('Could not load users', errorText(e))) }, []) // eslint-disable-line
   const set = new Set(v.permissions)
   const flip = (k) => setV((x) => ({ ...x, permissions: set.has(k) ? x.permissions.filter((p) => p !== k) : [...x.permissions, k] }))
@@ -235,18 +236,61 @@ function DelegateForm({ mine, onClose, onSaved }) {
     return out
   }, [mine.delegable])
 
+  // first everything is chosen and checked here; the password is asked only on the confirmation step
+  const review = () => {
+    const errs = {}
+    if (!v.delegateId) errs.delegateId = 'Choose who will act for you.'
+    if (!v.startDate) errs.startDate = 'Pick the first day.'
+    if (!v.endDate) errs.endDate = 'Pick the last day.'
+    else if (v.startDate && v.endDate < v.startDate) errs.endDate = 'The last day is before the first day.'
+    if (!v.permissions.length) errs.permissions = 'Tick at least one thing they can do for you.'
+    setErrors(errs)
+    if (Object.keys(errs).length) return
+    setV((x) => ({ ...x, password: '' }))
+    setConfirming(true)
+  }
   const save = async () => {
+    if (!v.password) { setErrors({ password: 'Enter your password to confirm.' }); return }
     setBusy(true); setErrors({})
     try {
       await api.post('/api/me/delegations', { ...v, delegateId: v.delegateId ? Number(v.delegateId) : null })
       toast.success('Delegated', 'They can now switch to acting for you during those days.')
       onSaved()
-    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not delegate', errorText(e)) } finally { setBusy(false) }
+    } catch (e) {
+      const fe = e.fieldErrors || {}
+      setErrors(fe)
+      setV((x) => ({ ...x, password: '' }))
+      // anything other than the password is fixed on the first step
+      if (Object.keys(fe).some((k) => k !== 'password')) setConfirming(false)
+      toast.error('Could not delegate', errorText(e))
+    } finally { setBusy(false) }
   }
+  const who = (people || []).find((u) => String(u.id) === String(v.delegateId))
+
+  if (confirming) return (
+    <Modal open onClose={onClose} title="Confirm the delegation" width="max-w-lg"
+      footer={<><button className="btn-secondary" onClick={() => { setConfirming(false); setErrors({}) }}>Back</button>
+        <button className="btn-primary" disabled={busy || !v.password} onClick={save}>{busy ? 'Saving…' : 'Confirm and delegate'}</button></>}>
+      <form className="space-y-4" autoComplete="off" onSubmit={(e) => { e.preventDefault(); save() }}>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/40">
+          <dt className="text-slate-500">Acting for you</dt><dd className="font-semibold">{who ? `${who.fullName} (@${who.username})` : '—'}</dd>
+          <dt className="text-slate-500">From</dt><dd>{fmtDate(v.startDate)} to {fmtDate(v.endDate)} (included)</dd>
+          <dt className="text-slate-500">They can</dt><dd>{v.permissions.length} permission{v.permissions.length === 1 ? '' : 's'}: {mine.delegable.filter((p) => set.has(p.key)).map((p) => p.label).slice(0, 6).join(', ')}{v.permissions.length > 6 ? `, and ${v.permissions.length - 6} more` : ''}</dd>
+          {v.reason && <><dt className="text-slate-500">Reason</dt><dd className="break-words">{v.reason}</dd></>}
+        </dl>
+        <Field label="Your password" required error={errors.password} hint="Type it again to confirm it's you lending your permissions.">
+          {/* a plain text box shown as dots: browsers don't offer saved or suggested passwords for it */}
+          <input type="text" name="delegation-confirm" autoFocus autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
+            data-lpignore="true" data-1p-ignore="true" data-form-type="other" style={{ WebkitTextSecurity: 'disc' }}
+            className={`input ${errors.password ? 'input-error' : ''}`} value={v.password} onChange={(e) => setV({ ...v, password: e.target.value })} />
+        </Field>
+      </form>
+    </Modal>
+  )
 
   return (
     <Modal open onClose={onClose} title="Delegate my permissions" width="max-w-3xl"
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Delegate'}</button></>}>
+      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={review}>Continue</button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Who will act for you" required error={errors.delegateId} className="sm:col-span-2">
@@ -318,7 +362,7 @@ export function AdminDelegations({ catalog }) {
     try { await api.post(`/api/users/delegations/${ending.id}/revoke`); toast.success('Delegation ended'); setEnding(null); load() }
     catch (e) { toast.error('Could not end it', errorText(e)) } finally { setBusy(false) }
   }
-  if (!list) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!list) return <div className="card overflow-hidden"><TableSkeleton rows={5} cols={4} /></div>
   const needle = q.trim().toLowerCase()
   const shown = needle ? list.filter((d) => [d.delegator.fullName, d.delegator.username, d.delegate.fullName, d.delegate.username, d.reason].some((s) => s?.toLowerCase().includes(needle))) : list
   return (

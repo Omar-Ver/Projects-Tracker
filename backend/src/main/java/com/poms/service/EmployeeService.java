@@ -15,6 +15,9 @@ import java.util.stream.Collectors;
 @Service
 public class EmployeeService {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.security.ClientVisibility visibility;
+    private static final String ELSEWHERE = "someone at a client you don't have access to";
+
     private final EmployeeRepository employees;
     private final LwdReminderRepository lwdReminders;
     private final com.poms.repository.HireDateReminderRepository hireDateReminders;
@@ -74,12 +77,47 @@ public class EmployeeService {
                 projectWithoutPo.putIfAbsent(v.getFilledBy().getId(), v.effectiveProject().getName());
         LocalDate today = clock.today();
         return employees.findAll().stream()
-                .filter(e -> status == null || status.isBlank() || ("DROPPED".equalsIgnoreCase(status) ? e.isDropped()
-                        : !e.isDropped() && e.displayStatus(today).equalsIgnoreCase(status)))
+                // one status or several, comma-separated (any of them)
+                .filter(e -> status == null || status.isBlank() || Arrays.stream(status.split(",")).map(String::trim).filter(s -> !s.isEmpty())
+                        .anyMatch(s -> "DROPPED".equalsIgnoreCase(s) ? e.isDropped() : !e.isDropped() && e.displayStatus(today).equalsIgnoreCase(s)))
                 .map(e -> DtoMapper.summary(e, current.getOrDefault(e.getId(), last.get(e.getId())), today, projectWithoutPo.get(e.getId())))
                 .filter(s -> needles.isEmpty() || needles.stream().anyMatch(n -> matches(s, n, field)))
                 .sorted(Comparator.comparing(EmployeeSummary::employeeId))
                 .toList();
+    }
+
+    /** One thing that happened to a person in a month. kind: JOINED, WAITING, RESIGNED, LEFT, DROPPED. */
+    public record MonthEvent(String kind, LocalDate date) {}
+    public record MonthEvents(Long id, List<MonthEvent> events) {}
+
+    /**
+     * Who joined (hiring date in the month), was still waiting to join at its end (on the books by then, starting
+     * later), resigned (resignation recorded in the month), left (last working day in the month) or dropped the offer
+     * in it. Someone who dropped the offer is never counted as joining or waiting from that day on.
+     */
+    @Transactional(readOnly = true)
+    public List<MonthEvents> monthEvents(java.time.YearMonth month) {
+        LocalDate start = month.atDay(1), end = month.atEndOfMonth();
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        List<MonthEvents> out = new ArrayList<>();
+        for (Employee e : employees.findAll()) {
+            List<MonthEvent> ev = new ArrayList<>();
+            boolean dropped = e.isDropped();
+            LocalDate droppedOn = dropped ? e.getResignedOn() : null;
+            boolean droppedByEnd = dropped && (droppedOn == null || !droppedOn.isAfter(end));
+            LocalDate added = e.getCreatedAt() == null ? null : e.getCreatedAt().atZone(zone).toLocalDate();
+            LocalDate hire = e.isHireDatePending() ? null : e.getHireDate();
+            if (!dropped && hire != null && !hire.isBefore(start) && !hire.isAfter(end)) ev.add(new MonthEvent("JOINED", hire));
+            if (!droppedByEnd && (added == null || !added.isAfter(end)) && (hire == null ? e.isHireDatePending() : hire.isAfter(end)))
+                ev.add(new MonthEvent("WAITING", hire));
+            if (!dropped && e.getResignationRecordedOn() != null && !e.getResignationRecordedOn().isBefore(start) && !e.getResignationRecordedOn().isAfter(end))
+                ev.add(new MonthEvent("RESIGNED", e.getResignationRecordedOn()));
+            if (!dropped && e.getLastWorkingDay() != null && !e.getLastWorkingDay().isBefore(start) && !e.getLastWorkingDay().isAfter(end))
+                ev.add(new MonthEvent("LEFT", e.getLastWorkingDay()));
+            if (dropped && droppedOn != null && !droppedOn.isBefore(start) && !droppedOn.isAfter(end)) ev.add(new MonthEvent("DROPPED", droppedOn));
+            if (!ev.isEmpty()) out.add(new MonthEvents(e.getId(), ev));
+        }
+        return out;
     }
 
     /** The search box's terms: split on , ; | tab and new lines (not spaces, so "Sarah Mitchell" stays one term). */
@@ -95,7 +133,7 @@ public class EmployeeService {
         if (field != null && !field.isBlank()) return switch (field) {
             case "hrCode" -> contains(s.employeeId(), needle);
             case "name" -> contains(s.fullName(), needle) || contains(s.shortName(), needle);
-            case "email" -> contains(s.email(), needle);
+            case "email" -> contains(s.email(), needle) || contains(s.workEmail(), needle);
             case "phone" -> phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle);
             case "role" -> contains(s.role(), needle);
             case "po" -> contains(s.currentPoNumber(), needle);
@@ -104,7 +142,7 @@ public class EmployeeService {
             default -> false;
         };
         return contains(s.employeeId(), needle) || contains(s.fullName(), needle)
-                || contains(s.email(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
+                || contains(s.email(), needle) || contains(s.workEmail(), needle) || contains(s.role(), needle) || contains(s.currentPoNumber(), needle)
                 || contains(s.projectName(), needle)
                 || contains(s.shortName(), needle) || contains(s.team(), needle)
                 // phone is optional (imported records may have none)
@@ -173,15 +211,15 @@ public class EmployeeService {
         if (!Normalizer.isBlank(employeeId)) {
             employees.findByEmployeeIdIgnoreCase(Normalizer.employeeId(employeeId))
                     .filter(e -> !e.getId().equals(excludeId))
-                    .ifPresent(e -> conflicts.put("employeeId", "Employee ID " + e.getEmployeeId() + " is already assigned to " + who(e) + "."));
+                    .ifPresent(e -> conflicts.put("employeeId", "Employee ID " + e.getEmployeeId() + " is already assigned to " + (visibility.seesEmployee(e.getId()) ? who(e) : ELSEWHERE) + "."));
         }
         if (!Normalizer.isBlank(nEmail)) {
             employees.findByEmailNormalized(nEmail).filter(e -> !e.getId().equals(excludeId))
-                    .ifPresent(e -> { conflicts.put("email", "Email already registered to " + e.getEmployeeId() + " - " + who(e) + "."); if (e.isBlacklisted()) blacklisted.computeIfAbsent(e, k -> new ArrayList<>()).add("email"); });
+                    .ifPresent(e -> { conflicts.put("email", "Email already registered to " + (visibility.seesEmployee(e.getId()) ? e.getEmployeeId() + " - " + who(e) : ELSEWHERE) + "."); if (e.isBlacklisted() && visibility.seesEmployee(e.getId())) blacklisted.computeIfAbsent(e, k -> new ArrayList<>()).add("email"); });
         }
         if (!Normalizer.isBlank(nPhone) && nPhone.replace("+", "").length() >= 7) {
             employees.findByPhoneNormalized(nPhone).filter(e -> !e.getId().equals(excludeId))
-                    .ifPresent(e -> { conflicts.put("phone", "Phone number already registered to " + e.getEmployeeId() + " - " + who(e) + "."); if (e.isBlacklisted()) blacklisted.computeIfAbsent(e, k -> new ArrayList<>()).add("phone"); });
+                    .ifPresent(e -> { conflicts.put("phone", "Phone number already registered to " + (visibility.seesEmployee(e.getId()) ? e.getEmployeeId() + " - " + who(e) : ELSEWHERE) + "."); if (e.isBlacklisted() && visibility.seesEmployee(e.getId())) blacklisted.computeIfAbsent(e, k -> new ArrayList<>()).add("phone"); });
         }
         BlacklistMatch match = blacklisted.entrySet().stream().findFirst().map(x -> {
             Employee b = x.getKey();
@@ -309,7 +347,11 @@ public class EmployeeService {
         if (poStart.isBefore(req.hireDate()))
             throw ApiException.rule("PO start date before hire date.", Map.of("poStartDate",
                     "The PO start date can't be before the hire date (" + req.hireDate() + ")."));
-        if (poStart.isAfter(po.getEndDate()))
+        // starting after the PO ends: the hiring date stands on its own and the position waits for a PO (like hiring
+        // before the PO arrives). Not for someone entered with an exit already, nor with a separate PO start date.
+        boolean afterPoEnd = poStart.isAfter(po.getEndDate()) && !pending && req.poStartDate() == null && !pastLeaver
+                && (req.extra() == null || req.extra().resignedOn() == null);
+        if (poStart.isAfter(po.getEndDate()) && !afterPoEnd)
             throw ApiException.rule("PO start date outside PO period.", Map.of(req.poStartDate() != null ? "poStartDate" : "hireDate",
                     "Starts after PO " + po.getPoNumber() + " ends (" + po.getEndDate() + ")."));
         // the time on the line can't run past the contract (or the resignation date)
@@ -334,6 +376,26 @@ public class EmployeeService {
         e.setHireDatePending(pending);
         employees.saveAndFlush(e);
 
+        if (afterPoEnd) {
+            if (vacancy == null) {
+                vacancy = new VacantPosition(lineItem, rate, e.getRole(), null, clock.today());
+                vacancy.setTeam(e.getTeam());
+                vacancy.setPositionBudget(e.getPositionBudget());
+            }
+            if (vacancy.getProject() == null) vacancy.setProject(vacancy.effectiveProject());
+            vacancy.setMonthlyRate(rate);
+            vacancy.setLineItem(null);
+            vacancies.save(vacancy);
+            vacancy.fill(e, req.hireDate());
+            if (linkLeaver != null) linkReplacement(e, find(linkLeaver), req.replacedLastWorkingDay(), poStart);
+            audit.record("EMPLOYEE_ONBOARDED", "Employee", e.getId(), code, e.getFullName() + " from " + req.hireDate() + ": joins after PO "
+                    + po.getPoNumber() + " ends (" + po.getEndDate() + "), so the position (#" + vacancy.getId() + ") waits for a PO");
+            audit.record("EMPLOYEE_NEEDS_PO", "Employee", e.getId(), code,
+                    "Hiring date " + req.hireDate() + " is after PO " + po.getPoNumber() + " ends: needs a PO line (position #" + vacancy.getId() + ")");
+            recordOnVacancy(vacancy, "VACANCY_FILLED_WITHOUT_PO", "Filled by " + code + " " + e.getFullName() + " from " + req.hireDate()
+                    + ", after PO " + po.getPoNumber() + " ends; assign a PO line to the position to bill them");
+            return detail(e);
+        }
         if (pending) {
             // holds the position (a filled vacancy on the line keeps the slot taken) but isn't on the line: nothing is
             // billed until the hiring date is set, which puts them on it from that day
@@ -459,6 +521,7 @@ public class EmployeeService {
         PoAssignment a = new PoAssignment(e, li, from, rate);
         if (req.projectId() != null && !req.projectId().equals(po.getProject().getId()))
             a.setProject(projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found."))));
+        ClientService.requireSameClient(a.getProject(), po, "projectId");
         a.close(to, ADDED_LATER);
         a.setBillPastPoEnd(to.isAfter(po.getEndDate()));
         assignments.save(a);
@@ -489,11 +552,12 @@ public class EmployeeService {
      * runs on with no end). Billing part of their price on other lines is done with a cost split instead.
      */
     private void refuseOverlap(Employee e, Long skipId, LocalDate from, LocalDate to) {
-        for (PoAssignment b : assignments.findByEmployeeIdOrderByStartDateDesc(e.getId())) {
+        for (PoAssignment b : com.poms.security.ClientVisibility.unrestricted(() -> assignments.findByEmployeeIdOrderByStartDateDesc(e.getId()))) {
             if (b.getId().equals(skipId)) continue;
             LocalDate bEnd = b.getEndDate() == null ? LocalDate.MAX : b.getEndDate();
             if (!from.isAfter(bEnd) && !to.isBefore(b.getStartDate())) {
-                String where = b.getLineItem().getPurchaseOrder().getPoNumber() + " line " + b.getLineItem().getLineNumber();
+                String where = !visibility.seesAssignment(b.getId()) ? "a PO of a client you don't have access to"
+                        : b.getLineItem().getPurchaseOrder().getPoNumber() + " line " + b.getLineItem().getLineNumber();
                 throw ApiException.rule("Overlaps another PO line.", Map.of("startDate", e.getFullName() + " is on " + where + " from " + b.getStartDate()
                         + (b.getEndDate() == null ? " (their current line)" : " to " + b.getEndDate())
                         + ". Someone can only be on one PO line at a time: change the dates so they don't overlap, or use Cost split to bill part of their price on another line."));
@@ -505,7 +569,7 @@ public class EmployeeService {
     private List<String> billedOn(Employee e, PoAssignment a) {
         String poNo = a.getLineItem().getPurchaseOrder().getPoNumber(), line = a.getLineItem().getLineNumber();
         LocalDate end = a.getEndDate() == null ? LocalDate.MAX : a.getEndDate();
-        return invoices.findAll().stream().filter(inv -> inv.getLines().stream().anyMatch(l -> l.getEmployeeCode().equals(e.getEmployeeId())
+        return com.poms.security.ClientVisibility.unrestricted(() -> invoices.findAll()).stream().filter(inv -> inv.getLines().stream().anyMatch(l -> l.getEmployeeCode().equals(e.getEmployeeId())
                 && l.getPoNumber().equals(poNo) && l.getLineNumber().equals(line)
                 && !l.getPeriodTo().isBefore(a.getStartDate()) && !l.getPeriodFrom().isAfter(end))).map(Invoice::getInvoiceNumber).toList();
     }
@@ -601,6 +665,8 @@ public class EmployeeService {
     @Transactional
     public void delete(Long id) {
         Employee e = find(id);
+        if (visibility.hasHiddenHistory(id))
+            throw ApiException.rule("Part of their history is at a client you don't have access to. Ask an administrator to delete them.");
         List<String> billed = invoices.findNumbersByEmployeeCode(e.getEmployeeId());
         if (!billed.isEmpty())
             throw ApiException.rule(e.getEmployeeId() + " is billed on issued invoice(s) " + String.join(", ", billed)
@@ -669,9 +735,27 @@ public class EmployeeService {
         if (!seesBudget) e.setPositionBudget(budget);
         // Keep the first assignment aligned with a corrected hire date.
         if (!oldHire.equals(hire)) {
-            assignments.findByEmployeeIdOrderByStartDateDesc(id).stream()
-                    .filter(a -> a.getStartDate().equals(oldHire)).findFirst()
-                    .ifPresent(a -> a.setStartDate(hire));
+            List<PoAssignment> all = assignments.findByEmployeeIdOrderByStartDateDesc(id);
+            PoAssignment first = all.stream().filter(a -> a.getStartDate().equals(oldHire)).findFirst().orElse(null);
+            PurchaseOrder firstPo = first == null ? null : first.getLineItem().getPurchaseOrder();
+            if (first != null && all.size() == 1 && first.isActive() && hire.isAfter(firstPo.getEndDate()) && hire.isAfter(clock.today())) {
+                // not joined yet and now starting after the PO ends: the PO has nothing to do with it any more, so
+                // their allocation goes and the position they hold waits for a PO (as when hiring before a PO)
+                VacantPosition held = vacancies.findByFilledById(id).stream().filter(v -> v.getStatus() == VacancyStatus.FILLED).findFirst().orElse(null);
+                if (held == null) {
+                    held = new VacantPosition(first.getLineItem(), first.getMonthlyRate(), e.getRole(), null, clock.today());
+                    held.setTeam(e.getTeam());
+                    held.setPositionBudget(e.getPositionBudget());
+                }
+                if (held.getProject() == null) held.setProject(first.effectiveProject());
+                held.setMonthlyRate(first.getMonthlyRate());
+                held.setLineItem(null);
+                vacancies.save(held);
+                held.fill(e, hire);
+                assignments.delete(first);
+                audit.record("EMPLOYEE_NEEDS_PO", "Employee", id, e.getEmployeeId(),
+                        "Hiring date " + hire + " is after PO " + firstPo.getPoNumber() + " ends (" + firstPo.getEndDate() + "): taken off it, needs a PO line (position #" + held.getId() + ")");
+            } else if (first != null) first.setStartDate(hire);
         }
         if (settingHire != null) setHireDate(id, settingHire);
         audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(),
@@ -706,15 +790,23 @@ public class EmployeeService {
             PoLineItem li = held.getLineItem();
             PurchaseOrder po = li.getPurchaseOrder();
             LocalDate from = date.isBefore(po.getStartDate()) ? po.getStartDate() : date;
-            if (from.isAfter(po.getEndDate()))
-                throw ApiException.rule("Starts after the PO ends.", Map.of("hireDate", "PO " + po.getPoNumber() + " ends " + po.getEndDate()
-                        + ": extend it, or put the position on another PO first."));
+            if (from.isAfter(po.getEndDate())) {
+                // the hiring date stands on its own: they join after this PO ends, so they can't be billed on it.
+                // The position leaves that PO and waits for one (same as hiring before the PO arrives); assigning
+                // a PO line to it later puts them on that line from their hiring date.
+                if (held.getProject() == null) held.setProject(held.effectiveProject());
+                held.setLineItem(null);
+                where = "; joins after PO " + po.getPoNumber() + " ends (" + po.getEndDate() + "), so the position now waits for a PO";
+                audit.record("EMPLOYEE_NEEDS_PO", "Employee", e.getId(), e.getEmployeeId(),
+                        "Hiring date " + date + " is after PO " + po.getPoNumber() + " ends: needs a PO line (position #" + held.getId() + ")");
+            } else {
             PoAssignment a = new PoAssignment(e, li, from, held.getMonthlyRate() != null ? held.getMonthlyRate() : li.getMonthlyRate());
             a.setProject(held.getProject());
             assignments.save(a);
             where = "; on " + po.getPoNumber() + " / line " + li.getLineNumber() + " from " + from;
             audit.record("EMPLOYEE_ASSIGNED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + li.getLineNumber(),
                     e.getEmployeeId() + " " + e.getFullName() + " billed from " + from + " (hiring date set, vacancy #" + held.getId() + ")");
+            }
         }
         if (held != null) held.fill(e, date);
         e.setHireDate(date);
@@ -969,7 +1061,8 @@ public class EmployeeService {
         if (reason == null) throw ApiException.rule("Give the reason.", Map.of("reason", "Why did they drop the offer?"));
         List<String> messages = new ArrayList<>();
 
-        // the position comes back: the one they filled, or else the PO line slot they were put on
+        // the position comes back: the one they filled, or else the PO line slot they were put on. They never worked
+        // here, so it isn't a replacement for them: it is what it was before (vacant, or still replacing whoever left it)
         VacantPosition filled = vacancies.findByFilledById(id).stream().filter(v -> v.getStatus() == VacancyStatus.FILLED)
                 .max(Comparator.comparing(VacantPosition::getId)).orElse(null);
         List<PoAssignment> upcoming = assignments.findByEmployeeIdOrderByStartDateDesc(id).stream()
@@ -978,12 +1071,12 @@ public class EmployeeService {
         VacantPosition again = null;
         if (filled != null) {
             LocalDate from = filled.getAvailableFrom() != null && filled.getAvailableFrom().isAfter(today) ? filled.getAvailableFrom() : today;
-            again = new VacantPosition(filled.getLineItem(), filled.getMonthlyRate(), filled.getRole(), e, from);
+            again = new VacantPosition(filled.getLineItem(), filled.getMonthlyRate(), filled.getRole(), filled.getVacatedBy(), from);
             again.setProject(filled.getProject());
             if (filled.getTeam() != null) again.setTeam(filled.getTeam());
             again.setPositionBudget(filled.getPositionBudget());
         } else if (slot != null) {
-            again = new VacantPosition(slot.getLineItem(), slot.getMonthlyRate(), e.getRole(), e, today);
+            again = new VacantPosition(slot.getLineItem(), slot.getMonthlyRate(), e.getRole(), null, today);
             again.setProject(slot.getProject());
             again.setPositionBudget(e.getPositionBudget());
         }
@@ -991,12 +1084,15 @@ public class EmployeeService {
             again.setNotes(("Opened again: " + e.getFullName() + " dropped the offer (" + reason + ")").substring(0, Math.min(500,
                     ("Opened again: " + e.getFullName() + " dropped the offer (" + reason + ")").length())));
             again = vacancies.save(again);
-            messages.add("Position #" + again.getId() + " (" + again.getRole() + ") is open again, replacing " + e.getFullName()
+            messages.add("Position #" + again.getId() + " (" + again.getRole() + ") is open again"
+                    + (again.getVacatedBy() != null ? ", replacing " + again.getVacatedBy().getFullName() : " as a vacant position")
                     + (again.hasPo() ? " on " + again.getLineItem().getPurchaseOrder().getPoNumber() + " / line " + again.getLineItem().getLineNumber() : "") + ".");
         } else messages.add("They weren't on a position or PO line, so no position was opened again.");
 
         // they never started: the allocation goes, so nothing is billed or counted for them
         for (PoAssignment a : upcoming) {
+            Project at = a.getProject() != null ? a.getProject() : a.getLineItem().getPurchaseOrder().getProject();
+            if (at.getClient() != null) e.setPlacementClientId(at.getClient().getId());   // still that client's candidate
             messages.add("Removed from " + a.getLineItem().getPurchaseOrder().getPoNumber() + " / line " + a.getLineItem().getLineNumber() + ".");
             assignments.delete(a);
         }
@@ -1005,16 +1101,42 @@ public class EmployeeService {
         e.setResignedOn(today);
         e.setResignationRecordedOn(today);
         e.setResignationReason(reason);
-        e.setReplacementRequested(again != null);
+        e.setReplacementRequested(null);   // nobody replaces someone who never joined
         messages.add(0, e.getFullName() + " (" + e.getEmployeeId() + ") dropped the offer.");
         audit.record("CANDIDATE_DROPPED", "Employee", id, e.getEmployeeId(), e.getFullName() + " dropped the offer before joining (reason: "
                 + reason + "); " + String.join(" ", messages.subList(1, messages.size())));
         if (again != null && again.hasPo()) {
             PurchaseOrder po = again.getLineItem().getPurchaseOrder();
             audit.record("VACANCY_CREATED", "PurchaseOrder", po.getId(), po.getPoNumber() + " / line " + again.getLineItem().getLineNumber(),
-                    "vacancy #" + again.getId() + " to replace " + e.getEmployeeId() + ", who dropped the offer");
+                    "vacancy #" + again.getId() + " open again: " + e.getEmployeeId() + " dropped the offer");
         }
         return new LifecycleChange(detail(e), DtoMapper.vacancy(again, today), messages);
+    }
+
+    /**
+     * Set or change the company e-mail (blank removes it). Needs "Contact details"; must be a valid address and not
+     * used by another employee.
+     */
+    @Transactional
+    public EmployeeDetail setWorkEmail(Long id, String value) {
+        if (!com.poms.security.Access.can(Permission.EDIT_CONTACTS) && !com.poms.security.Access.can(Permission.ADMIN))
+            throw new org.springframework.security.access.AccessDeniedException("Changing the work e-mail needs the \"Contact details\" permission.");
+        Employee e = find(id);
+        String v = value == null ? "" : value.trim();
+        if (!v.isEmpty() && !v.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
+            throw ApiException.rule("Invalid work e-mail.", Map.of("workEmail", "Enter a valid address, e.g. name@company.com."));
+        if (v.length() > 255) throw ApiException.rule("Invalid work e-mail.", Map.of("workEmail", "At most 255 characters."));
+        String n = v.isEmpty() ? null : Normalizer.email(v);
+        if (n != null) employees.findByWorkEmailNormalized(n).filter(o -> !o.getId().equals(id)).ifPresent(o -> {
+            throw ApiException.rule("Work e-mail already used.", Map.of("workEmail", "Already the work e-mail of " + (visibility.seesEmployee(o.getId()) ? o.getEmployeeId() + " - " + who(o) : ELSEWHERE) + "."));
+        });
+        String before = e.getWorkEmail();
+        if (sameText(lower(before), lower(v.isEmpty() ? null : v))) return detail(e);
+        e.setWorkEmail(v.isEmpty() ? null : v);
+        e.setWorkEmailNormalized(n);
+        audit.record("WORK_EMAIL_SET", "Employee", id, e.getEmployeeId(), e.getFullName() + ": work e-mail "
+                + (before == null ? "set to " + v : v.isEmpty() ? "removed (was " + before + ")" : "changed from " + before + " to " + v));
+        return detail(e);
     }
 
     /** Keep the current Employee ID as the real one (stops the "set their Employee ID" reminder). */
@@ -1159,6 +1281,9 @@ public class EmployeeService {
         Project chosen = req.projectId() != null
                 ? projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.", Map.of("projectId", "Project not found.")))
                 : vacancy != null ? vacancy.getProject() : null;
+        // a project picked must be the new PO's client's; the old position's project of another client stays behind
+        if (req.projectId() != null) ClientService.requireSameClient(chosen, to, "projectId");
+        if (chosen != null && !ClientService.sameClient(chosen, to)) chosen = null;
         if (chosen != null && !chosen.getId().equals(to.getProject().getId())) moved.setProject(chosen);
         assignments.save(moved);
         if (vacancy != null) vacancy.fill(e, req.effectiveDate());
@@ -1208,6 +1333,21 @@ public class EmployeeService {
         return DtoMapper.vacancy(v, clock.today());
     }
 
+    /** Deletes a position that is open or on hold for good. What it was stays in the history of its PO (or project) and of the person it replaced. */
+    @Transactional
+    public void deleteVacancy(Long id) {
+        VacantPosition v = vacancies.findById(id).orElseThrow(() -> ApiException.notFound("Vacancy " + id + " not found."));
+        if (!v.getStatus().isLive()) throw ApiException.rule("Only open or on-hold positions can be deleted.");
+        Employee leaver = v.getVacatedBy();
+        recordOnVacancy(v, "VACANCY_DELETED", v.getRole() + ", vacancy #" + v.getId() + " deleted"
+                + (leaver == null ? "" : " (it was replacing " + tag(leaver) + ")"));
+        if (leaver != null) {
+            leaver.setReplacementRequested(false);
+            audit.record("VACANCY_DELETED", "Employee", leaver.getId(), leaver.getEmployeeId(), "Replacement vacancy #" + v.getId() + " deleted.");
+        }
+        vacancies.delete(v);
+    }
+
     /** Puts an open vacancy on hold: it keeps its place on the line but can't be filled until resumed. */
     @Transactional
     public VacancyDto holdVacancy(Long id, String reason) {
@@ -1254,6 +1394,7 @@ public class EmployeeService {
         if (req.projectId() != null && (v.getProject() == null || !req.projectId().equals(v.getProject().getId()))) {
             Project p = projects.findById(req.projectId())
                     .orElseThrow(() -> ApiException.rule("Unknown project.", Map.of("projectId", "Project not found.")));
+            if (v.hasPo()) ClientService.requireSameClient(p, v.getLineItem().getPurchaseOrder(), "projectId");
             changes.add("project " + (v.getProject() == null ? "none" : v.getProject().getName()) + " → " + p.getName());
             v.setProject(p);
         }
@@ -1486,6 +1627,7 @@ public class EmployeeService {
             people.addFirst(v.getVacatedBy());
         for (VacantPosition v = byLeaver.get(e.getId()); v != null && seen.add(v.getFilledBy().getId()) && people.size() < 30; v = byLeaver.get(v.getFilledBy().getId()))
             people.addLast(v.getFilledBy());
+        people.removeIf(x -> !visibility.seesEmployee(x.getId()));   // now at a client the user can't see
         LocalDate today = clock.today();
         List<ReplacementStep> out = new ArrayList<>();
         for (int i = 0; i < people.size(); i++) {
@@ -1659,6 +1801,7 @@ public class EmployeeService {
                 : li == (a == null ? null : a.getLineItem()) && a.getProject() != null ? a.getProject() : li.getPurchaseOrder().getProject();
         LocalDate from = req.availableFrom() != null ? req.availableFrom()
                 : leaver.getLastWorkingDay() != null ? leaver.getLastWorkingDay().plusDays(1) : clock.today();
+        ClientService.requireSameClient(project, li.getPurchaseOrder(), "projectId");
         VacantPosition v = new VacantPosition(li, rate, leaver.getRole(), leaver, from);
         v.setProject(project);
         v.setPositionBudget(leaver.getPositionBudget());
@@ -1823,7 +1966,6 @@ public class EmployeeService {
             need(refused, Permission.EDIT_HR, "recruiter", "the recruiter", !sameText(e.getRecruiter(), x.recruiter()));
             need(refused, Permission.EDIT_HR, "noticePeriod", "the notice period", !sameText(e.getNoticePeriod(), x.noticePeriod()));
             need(refused, Permission.EDIT_HR, "contractEndDate", "the contract end date", !Objects.equals(e.getContractEndDate(), x.contractEndDate()));
-            need(refused, Permission.EDIT_SKILLS, "notes", "the notes", !sameText(e.getNotes(), x.notes()));
             if (seesBudget) need(refused, Permission.EDIT_BUDGET, "positionBudget", "the position budget", !sameAmount(e.getPositionBudget(), x.positionBudget()));
             need(refused, Permission.EMPLOYEES_RESIGN, "resignedOn", "the resignation date", !Objects.equals(e.getResignedOn(), x.resignedOn()));
             need(refused, Permission.EMPLOYEES_RESIGN, "resignationReason", "the resignation reason", !sameText(e.getResignationReason(), x.resignationReason()));
@@ -1859,7 +2001,8 @@ public class EmployeeService {
         e.setPositionBudget(x.positionBudget());
         e.setResignationReason(blankToNull(x.resignationReason()));
         e.setResignedOn(x.resignedOn());
-        e.setNotes(blankToNull(x.notes()));
+        // notes are a history of their own now (EmployeeNoteService): editing the profile leaves the latest note as it is
+        if (e.getId() == null) e.setNotes(blankToNull(x.notes()));
         e.setContractEndDate(x.contractEndDate());
     }
 

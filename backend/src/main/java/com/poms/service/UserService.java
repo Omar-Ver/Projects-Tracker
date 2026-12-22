@@ -149,13 +149,15 @@ public class UserService implements UserDetailsService {
         String password = req.password() == null || req.password().isBlank() ? generatePassword() : req.password();
         checkStrength(password, username, "password");
         AppUser u = new AppUser(username, req.fullName().trim(), encoder.encode(password), role);
-        u.setPermissionSet(perms);
+        u.setPermissionSet(perms, extras(req.extraPermissions(), res.appRole()));
         u.setAppRole(res.appRole());
+        u.setTitle(cleanTitle(req.title()));
         u.setHrCode(blankToNull(req.hrCode()));
         u.setEmail(blankToNull(req.email()));
         users.save(u);
         attempts.clear(username); // wrong tries made before the account existed don't count against it
-        audit.record("USER_CREATED", "User", u.getId(), username, dto(u).roleLabel() + "; permissions: " + names(perms));
+        audit.record("USER_CREATED", "User", u.getId(), username, dto(u).roleLabel() + "; permissions: " + names(perms)
+                + (u.getExtraPermissionSet().isEmpty() ? "" : "; extra: " + labels(u.getExtraPermissionSet())));
         return new UserWithPassword(dto(u), password);
     }
 
@@ -181,10 +183,19 @@ public class UserService implements UserDetailsService {
         if (!Objects.equals(oldRole == null ? null : oldRole.getId(), res.appRole() == null ? null : res.appRole().getId()) || !oldLabel.equals(newLabel))
             changes.add("role " + oldLabel + " → " + newLabel);
         Set<Permission> before = u.getPermissionSet();
-        Set<Permission> added = EnumSet.noneOf(Permission.class); added.addAll(perms); added.removeAll(before);
-        Set<Permission> removed = EnumSet.noneOf(Permission.class); removed.addAll(before); removed.removeAll(perms);
+        // not sent (older callers): they keep their extras
+        Set<Permission> extras = req.extraPermissions() == null && res.appRole() != null ? u.getExtraPermissionSet() : extras(req.extraPermissions(), res.appRole());
+        u.setPermissionSet(perms, extras);
+        Set<Permission> added = EnumSet.noneOf(Permission.class); added.addAll(u.getPermissionSet()); added.removeAll(before);
+        Set<Permission> removed = EnumSet.noneOf(Permission.class); removed.addAll(before); removed.removeAll(u.getPermissionSet());
         if (!added.isEmpty()) changes.add("granted " + labels(added));
         if (!removed.isEmpty()) changes.add("revoked " + labels(removed));
+        if (!added.isEmpty() && u.getExtraPermissionSet().stream().anyMatch(added::contains))
+            changes.add("on top of their role: " + labels(u.getExtraPermissionSet()));
+        if (req.title() != null && !Objects.equals(u.getTitle(), cleanTitle(req.title()))) {
+            changes.add("title → " + Objects.requireNonNullElse(cleanTitle(req.title()), "(none)"));
+            u.setTitle(cleanTitle(req.title()));
+        }
         if (u.isEnabled() != req.enabled()) changes.add(req.enabled() ? "enabled" : "disabled");
         if (!u.getFullName().equals(req.fullName().trim())) changes.add("name → " + req.fullName().trim());
         if (req.hrCode() != null && !Objects.equals(u.getHrCode(), blankToNull(req.hrCode()))) {
@@ -198,11 +209,45 @@ public class UserService implements UserDetailsService {
 
         u.setFullName(req.fullName().trim());
         u.setRole(role);
-        u.setPermissionSet(perms);
         u.setEnabled(req.enabled());
         audit.record(added.isEmpty() && removed.isEmpty() ? "USER_UPDATED" : "PERMISSIONS_CHANGED", "User", u.getId(),
                 u.getUsername(), changes.isEmpty() ? "no changes" : String.join("; ", changes));
         return dto(u);
+    }
+
+    /** Every user with their title, for whoever sets titles (nothing about access or sign-in). */
+    @Transactional(readOnly = true)
+    public List<UserTitleDto> titles() {
+        return users.findAllByOrderByUsernameAsc().stream().map(UserService::titleDto)
+                .sorted(Comparator.comparing(UserTitleDto::fullName, String.CASE_INSENSITIVE_ORDER)).toList();
+    }
+
+    @Transactional
+    public UserTitleDto setTitle(Long id, String title) { return setTitle(find(id), title); }
+
+    @Transactional
+    public UserTitleDto setOwnTitle(String username, String title) {
+        return setTitle(users.findByUsername(username).orElseThrow(() -> ApiException.notFound("User not found.")), title);
+    }
+
+    private UserTitleDto setTitle(AppUser u, String title) {
+        String before = u.getTitle(), now = cleanTitle(title);
+        if (!Objects.equals(before, now)) {
+            u.setTitle(now);
+            audit.record("USER_TITLE_CHANGED", "User", u.getId(), u.getUsername(), "title " + (before == null ? "(none)" : before) + " → " + (now == null ? "(none)" : now));
+        }
+        return titleDto(u);
+    }
+
+    private static UserTitleDto titleDto(AppUser u) { return new UserTitleDto(u.getId(), u.getFullName(), dto(u).roleLabel(), u.getTitle(), u.isEnabled()); }
+    private static String cleanTitle(String s) { return s == null || s.isBlank() ? null : s.trim().replaceAll("\\s+", " "); }
+
+    /** Extras go on top of a role. Administration never does: it comes with the Administrator role only, which already has everything. */
+    private static Set<Permission> extras(List<String> requested, AppRole role) {
+        Set<Permission> out = permissions(requested == null ? List.of() : requested, UserRole.CUSTOM);
+        if (out.contains(Permission.ADMIN) && (role == null || !role.isAdministrator()))
+            throw ApiException.rule("Administration can't be given as an extra permission.", Map.of("extraPermissions", "Give them the Administrator role instead."));
+        return role == null || role.isAdministrator() ? EnumSet.noneOf(Permission.class) : out;
     }
 
     @Transactional
@@ -342,7 +387,7 @@ public class UserService implements UserDetailsService {
                 r != null ? r.getName() : u.getRole().label(),
                 u.getPermissionSet().stream().map(Enum::name).toList(), u.isEnabled(),
                 u.isMustChangePassword(), u.getLastLoginAt(), u.getCreatedAt(), r == null ? null : r.getId(),
-                u.getHrCode(), u.getEmail());
+                u.getHrCode(), u.getEmail(), u.getTitle(), u.getExtraPermissionSet().stream().map(Enum::name).toList());
     }
 
     // ------------------------------------------------------------------ roles
@@ -350,8 +395,13 @@ public class UserService implements UserDetailsService {
     @Transactional(readOnly = true)
     public List<RoleDto> listRoles() {
         Map<Long, Long> counts = new HashMap<>();
-        for (AppUser u : users.findAll()) if (u.getAppRole() != null) counts.merge(u.getAppRole().getId(), 1L, Long::sum);
-        return roles.findAllByOrderByIdAsc().stream().map(r -> roleDto(r, counts.getOrDefault(r.getId(), 0L))).toList();
+        Map<Long, List<String>> withExtras = new HashMap<>();
+        for (AppUser u : users.findAllByOrderByUsernameAsc()) {
+            if (u.getAppRole() == null) continue;
+            counts.merge(u.getAppRole().getId(), 1L, Long::sum);
+            if (!u.getExtraPermissionSet().isEmpty()) withExtras.computeIfAbsent(u.getAppRole().getId(), k -> new ArrayList<>()).add(u.getFullName());
+        }
+        return roles.findAllByOrderByIdAsc().stream().map(r -> roleDto(r, counts.getOrDefault(r.getId(), 0L), withExtras.getOrDefault(r.getId(), List.of()))).toList();
     }
 
     @Transactional
@@ -362,7 +412,7 @@ public class UserService implements UserDetailsService {
         Set<Permission> perms = permissions(req.permissions() == null ? List.of() : req.permissions(), UserRole.CUSTOM);
         AppRole r = roles.save(new AppRole(name, blankToNull(req.description()), perms));
         audit.record("ROLE_CREATED", "Role", r.getId(), name, names(perms));
-        return roleDto(r, 0);
+        return roleDto(r, 0, List.of());
     }
 
     /** Rename / re-describe a role and change its permissions; everyone with the role gets the new permissions at once. */
@@ -393,10 +443,10 @@ public class UserService implements UserDetailsService {
         r.setName(name);
         r.setDescription(blankToNull(req.description()));
         r.setPermissionSet(perms);
-        for (AppUser u : members) u.setPermissionSet(perms);
+        for (AppUser u : members) u.setPermissionSet(perms, u.getExtraPermissionSet());   // what one person was given on top stays
         audit.record("ROLE_UPDATED", "Role", r.getId(), name, (changes.isEmpty() ? "no permission changes" : String.join("; ", changes))
                 + (members.isEmpty() ? "" : "; applied to " + members.size() + " user(s)"));
-        return roleDto(r, members.size());
+        return roleDto(r, members.size(), members.stream().filter(u -> !u.getExtraPermissionSet().isEmpty()).map(AppUser::getFullName).toList());
     }
 
     @Transactional
@@ -428,9 +478,9 @@ public class UserService implements UserDetailsService {
         return roles.findById(id).orElseThrow(() -> ApiException.rule("Role not found.", Map.of("roleId", "That role no longer exists.")));
     }
 
-    private static RoleDto roleDto(AppRole r, long members) {
+    private static RoleDto roleDto(AppRole r, long members, List<String> withExtras) {
         return new RoleDto(r.getId(), r.getName(), r.getDescription(), r.getPermissionSet().stream().map(Enum::name).toList(),
-                r.isBuiltIn(), r.isAdministrator(), members, r.getCreatedAt());
+                r.isBuiltIn(), r.isAdministrator(), members, r.getCreatedAt(), withExtras);
     }
 
     private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }

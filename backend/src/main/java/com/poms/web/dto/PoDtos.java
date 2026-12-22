@@ -13,12 +13,13 @@ public final class PoDtos {
 
     public record ProjectRequest(
             @NotBlank(message = "Project name is required") @Size(max = 150) String name,
-            @Size(max = 150) String clientName,
+            @Size(max = 150) String clientName,   // older callers: a client with this name is used, or created
+            Long clientId,
             @Size(max = 1000) String description,
             @Size(max = 150) String spocName,
             @Email(message = "Invalid SPOC email") @Size(max = 200) String spocEmail) {}
 
-    public record ProjectDto(Long id, String name, String clientName, String description, int poCount, int sharedPoCount,
+    public record ProjectDto(Long id, String name, String clientName, Long clientId, String description, int poCount, int sharedPoCount,
                              String spocName, String spocEmail) {}
 
     public record LineItemRequest(
@@ -149,7 +150,9 @@ public final class PoDtos {
                                    List<LineItemDto> lineItems,
                                    /* other projects with people or vacancies on this PO */
                                    List<Long> sharedProjectIds, List<String> sharedProjectNames,
-                                   String spocName, String spocEmail) {}
+                                   String spocName, String spocEmail,
+                                   /* the client of its project: only that client's projects may use it */
+                                   Long clientId, String clientName) {}
 
     /** A selectable allocation for onboarding: a free line item slot or an open vacancy. */
     public record AllocationOption(String type, Long lineItemId, Long vacancyId, String poNumber, String projectName,

@@ -77,6 +77,8 @@ public class ExcelImportService {
     }
 
     private final ProjectRepository projects;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ClientService clientService;   // the sheet's client: found by name, or created
     private final PurchaseOrderRepository orders;
     private final PoLineItemRepository lineItems;
     private final EmployeeRepository employees;
@@ -401,7 +403,9 @@ public class ExcelImportService {
                     .map(r -> r.po).distinct().sorted().collect(Collectors.joining(", "));
             String desc = "Imported from " + fileName + (ownsPo ? "" : sharedPos.isEmpty() ? " - no PO in the sheet yet" : "")
                     + (sharedPos.isEmpty() ? "" : (ownsPo ? "; also" : " -") + " people on PO " + sharedPos);
-            projectByName.put(name, projects.save(new Project(trim(name, 150), trim(clientName, 255), trim(desc, 1000))));
+            Project created = projects.save(new Project(trim(name, 150), null, trim(desc, 1000)));
+            created.setClient(clientService.resolve(null, trim(clientName, 150)));
+            projectByName.put(name, created);
         }
         Map<String, PoLineItem> lineByKey = new HashMap<>();
         for (ImportPo p : poList) {
@@ -435,7 +439,7 @@ public class ExcelImportService {
             e.setHireDate(r.hired);
             e.setMonthlySalary(r.salary);
             e.setPositionBudget(r.budget);
-            e.setTeam(trim(r.team, 100));
+            if (com.poms.security.Access.can(com.poms.domain.Permission.TEAMS)) e.setTeam(trim(r.team, 100));   // the team is its own permission
             e.setRecruiter(trim(r.recruiter, 100));
             e.setNoticePeriod(trim(r.notice, 30));
             e.setResignationReason(trim(r.reason, 500));

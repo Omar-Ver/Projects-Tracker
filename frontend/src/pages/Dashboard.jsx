@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { lazy } from '../lib/lazy'
+import Deferred from '../lib/Deferred'
 import { Link } from 'react-router-dom'
 import {
   Search, Wallet, TrendingUp, PiggyBank, Users, UserMinus, Briefcase, FolderKanban, ChevronDown, ChevronRight,
@@ -8,12 +10,20 @@ import {
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money, fmtDate, defaultCurrency, compactNumber, plainAmount } from '../format'
-import { ConfirmDialog, Empty, IconButton, KpiCard, MultiSelect, PageHeader, ProgressBar, Spinner, useDebounced } from '../components/ui'
+import { ConfirmDialog, Empty, IconButton, KpiCard, MultiSelect, PageHeader, ProgressBar, useDebounced, TableSkeleton } from '../components/ui'
 import SavedFilters from '../components/SavedFilters'
-import ActionCenter, { useActions } from '../components/ActionCenter'
-import { NewPoModal, PoCard, ProjectModal } from '../components/po'
+import { useActions } from '../components/useActions'
+import { People } from '../components/po-parts/bits'
+import { PoCard } from '../components/po'
 
-const EMPTY_FILTERS = { q: '', clients: [], poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [], spocs: [] }
+// the project and PO forms: downloaded the first time they are opened
+const ActionCenter = lazy(() => import('../components/ActionCenter'))
+const ProjectModal = lazy(() => import('../components/po-parts/PoForms'), 'ProjectModal')
+const NewPoModal = lazy(() => import('../components/po-parts/PoForms'), 'NewPoModal')
+import PeriodReview, { PeriodPicker, periodLabel, periodRange } from '../components/PeriodReview'
+
+// period: '' | Q1..Q4 (of periodYear) | custom (periodFrom–periodTo): kept with the filters, so a saved filter keeps it too
+const EMPTY_FILTERS = { q: '', clients: [], poNumbers: [], projects: [], lineItem: '', employeeId: '', statuses: [], spocs: [], period: '', periodYear: '', periodFrom: '', periodTo: '' }
 const STATUS_OPTIONS = [
   { value: 'HIRED', label: 'Hired' }, { value: 'RESIGNING', label: 'Resigning' },
   { value: 'RESIGNED', label: 'Resigned' }, { value: 'VACANT', label: 'Open vacancy' },
@@ -132,6 +142,7 @@ export default function Dashboard() {
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }))
   const setList = (k) => (v) => setFilters((f) => ({ ...f, [k]: v }))
   const active = Object.values(filters).some((v) => (Array.isArray(v) ? v.length : v))
+  const range = periodRange(debounced, date?.systemDate)
   const rev = data?.revenue
   const revMonthLabel = rev ? new Date(rev.year, rev.month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : ''
   const isCurrentMonth = date && month === date.systemDate.slice(0, 7)
@@ -186,8 +197,11 @@ export default function Dashboard() {
           <MultiSelect label="Projects" allLabel="All projects" value={filters.projects} onChange={setList('projects')} options={dropdowns.projects} />
           <MultiSelect label="Client SPOC" allLabel="All SPOCs" value={filters.spocs} onChange={setList('spocs')} options={dropdowns.spocs} />
           <MultiSelect label="Status" allLabel="Any status" value={filters.statuses} onChange={setList('statuses')} options={dropdowns.statuses} />
-          <input className="input" placeholder="Line item (e.g. 10, Java)" value={filters.lineItem} onChange={set('lineItem')} />
+          <input className="input" placeholder="Line item (e.g. 10)" value={filters.lineItem} onChange={set('lineItem')} />
           <input className="input" placeholder="Employee ID" value={filters.employeeId} onChange={set('employeeId')} />
+        </div>
+        <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <PeriodPicker filters={filters} onChange={setFilters} today={date?.systemDate} />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
           <SavedFilters scope="dashboard" current={filters} active={active} onApply={(f) => setFilters(normalize(f))} />
@@ -206,6 +220,9 @@ export default function Dashboard() {
 
       {error && <div className="card mb-6 border-rose-300 p-4 text-sm text-rose-600 dark:border-rose-500/40">{error}</div>}
 
+      {/* the period: what happened in the quarter / days picked above */}
+      {range && <PeriodReview from={range[0]} to={range[1]} label={periodLabel(debounced, date?.systemDate)} projects={debounced.projects} version={version} />}
+
       {/* PO lines that can't carry the coming months at current rates */}
       {actions && (actions.linesShort > 0 || actions.linesLow > 0) && (
         <div className={`mb-6 flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm ${actions.linesShort > 0
@@ -220,10 +237,10 @@ export default function Dashboard() {
           <button className="btn-secondary shrink-0 px-3 py-1.5 text-xs" onClick={() => setActionsOpen(true)}>Review lines</button>
         </div>
       )}
-      {actionsOpen && <ActionCenter open onClose={() => setActionsOpen(false)} />}
+      {actionsOpen && <Deferred open><ActionCenter open onClose={() => setActionsOpen(false)} /></Deferred>}
 
-      {/* KPI cards */}
-      <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+      {/* KPI cards (the Dashboard's summary: a permission of its own) */}
+      {can.see.dashSummary && <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`}>
         {/* Month revenue: opens on the current month, recalculated for the filters above */}
         <div className="card flex flex-col gap-4 border-indigo-200 bg-gradient-to-r from-indigo-950 to-indigo-800 p-5 text-white sm:flex-row sm:items-center dark:border-transparent dark:from-[#4752c4] dark:to-[#5865f2]">
           <div className="min-w-0 flex-1">
@@ -261,18 +278,18 @@ export default function Dashboard() {
           {netRev?.period?.length > 0 && <PeriodMarginCard p={netRev.period} amount={amount} />}
           <KpiCard icon={Users} tone="emerald" label="Active employees" value={m?.activeEmployees ?? '—'} hint="Hired and working" />
           <KpiCard icon={UserMinus} tone="amber" label="Resigning" value={m?.resigningEmployees ?? '—'} hint="Last working day set" />
-          <KpiCard icon={Briefcase} tone="sky" label="Open vacancies" value={m?.openVacancies ?? '—'} hint="Awaiting backfill" />
+          <KpiCard icon={Briefcase} tone="sky" label="Open vacancies" value={m?.openVacancies ?? '—'} hint={data?.totals?.openWithoutPo ? `Awaiting backfill · ${data.totals.openWithoutPo} without a PO yet` : 'Awaiting backfill'} />
         </div>
-      </div>
+      </div>}
 
-      {currencies.length > 1 && (
+      {can.see.dashSummary && currencies.length > 1 && (
         <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
           These POs use different currencies ({currencies.join(', ')}). Totals add the amounts as they are, without exchange-rate conversion. Filter by project or PO for exact figures.
         </p>
       )}
 
-      {/* Projects */}
-      <section className="mt-8">
+      {/* Projects (a permission of its own) */}
+      {can.see.dashProjects && <section className="mt-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">By project</h2>
         <div className="card overflow-hidden">
           {/* Phones: one card per project instead of a five-column table */}
@@ -354,7 +371,7 @@ export default function Dashboard() {
             </tbody>
           </table>
           {data && data.projects.length === 0 && <Empty icon={Search} title="No matching POs">Try a different search or clear the filters.</Empty>}
-          {!data && loading && <div className="flex justify-center p-10"><Spinner /></div>}
+          {!data && loading && <TableSkeleton rows={6} cols={6} />}
         </div>
         {can.projects && options.projects.some((p) => p.poCount === 0) && (
           <p className="mt-2 text-xs text-slate-500">
@@ -366,24 +383,27 @@ export default function Dashboard() {
             ))}
           </p>
         )}
-      </section>
+      </section>}
 
-      {/* POs */}
-      <section className="mt-8">
+      {/* POs (a permission of its own) */}
+      {can.see.dashPos && <section className="mt-8">
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Purchase orders & line items</h2>
         <div className="space-y-4">
           {data?.purchaseOrders.map((po) => (
             <PoCard key={po.poId} po={po} expandAll={active} fullPo={options.pos.find((x) => x.id === po.poId)} projects={options.projects} onChanged={refresh} />
           ))}
         </div>
-      </section>
+      </section>}
+      {data && !can.see.dashSummary && !can.see.dashProjects && !can.see.dashPos && (
+        <p className="card p-6 text-sm text-slate-500">Your role doesn't include any part of the Dashboard yet (Summary, By project, Purchase orders). Ask an administrator to tick the ones you need.</p>
+      )}
 
-      <ProjectModal open={showProject} onClose={() => setShowProject(false)} onSaved={refresh} />
-      <ProjectModal open={!!editProject} project={editProject} onClose={() => setEditProject(null)} onSaved={refresh} />
+      <Deferred open={showProject}><ProjectModal open={showProject} onClose={() => setShowProject(false)} onSaved={refresh} /></Deferred>
+      <Deferred open={!!editProject}><ProjectModal open={!!editProject} project={editProject} onClose={() => setEditProject(null)} onSaved={refresh} /></Deferred>
       <ConfirmDialog open={!!deleteProject} onClose={() => setDeleteProject(null)} onConfirm={removeProject} busy={busy} title="Delete project?" confirmLabel="Delete project">
         <p>Delete <b>{deleteProject?.name}</b>? This only works when the project has no purchase orders.</p>
       </ConfirmDialog>
-      <NewPoModal open={showPo} onClose={() => setShowPo(false)} projects={options.projects} onCreated={refresh} />
+      <Deferred open={showPo}><NewPoModal open={showPo} onClose={() => setShowPo(false)} projects={options.projects} onCreated={refresh} /></Deferred>
     </div>
   )
 }
@@ -418,16 +438,6 @@ function ProjectMobileRow({ title, subtitle, m, amt, actions, total }) {
       </div>
       <div className="mt-2"><People m={m} /></div>
     </li>
-  )
-}
-
-function People({ m }) {
-  return (
-    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
-      <span><b className="text-sm tabular-nums text-slate-900 dark:text-white">{m.activeEmployees}</b> active</span>
-      {m.resigningEmployees > 0 && <span className="text-amber-700 dark:text-amber-400"><b className="text-sm tabular-nums">{m.resigningEmployees}</b> resigning</span>}
-      {m.openVacancies > 0 && <span className="text-sky-700 dark:text-sky-400"><b className="text-sm tabular-nums">{m.openVacancies}</b> vacant</span>}
-    </div>
   )
 }
 

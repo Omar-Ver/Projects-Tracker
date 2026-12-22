@@ -34,7 +34,7 @@ public class EmployeeFieldUpdates implements PostUpdateEventListener {
     public record FieldUpdate(String field, Instant at, String by, /* under a delegation: whose behalf */ String onBehalfOf) {}
 
     /** Technical columns, or copies of other fields: never shown as "updated". */
-    private static final Set<String> IGNORED = Set.of("emailNormalized", "phoneNormalized", "systemEmployeeId",
+    private static final Set<String> IGNORED = Set.of("emailNormalized", "workEmailNormalized", "phoneNormalized", "systemEmployeeId",
             "createdAt", "updatedAt", "replacementRequested");
 
     private final EntityManagerFactory emf;
@@ -74,7 +74,7 @@ public class EmployeeFieldUpdates implements PostUpdateEventListener {
         return jdbc.query("SELECT field, updated_at, updated_by, on_behalf_of FROM employee_field_updates WHERE employee_id = ? ORDER BY updated_at DESC",
                         (rs, i) -> new FieldUpdate(rs.getString(1), rs.getTimestamp(2).toInstant(), rs.getString(3), rs.getString(4)), employeeId)
                 .stream()
-                .filter(u -> contacts || !(u.field().equals("email") || u.field().equals("phone")))
+                .filter(u -> contacts || !(u.field().equals("email") || u.field().equals("workEmail") || u.field().equals("phone")))
                 .filter(u -> salary || !u.field().equals("monthlySalary"))
                 .filter(u -> budget || !u.field().equals("positionBudget"))
                 .toList();

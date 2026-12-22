@@ -99,7 +99,7 @@ public class RehireService {
         periods.save(new EmploymentPeriod(e, req.hireDate(), AuditService.currentUser()));
         // 2. their old PO allocations end where they did, so nothing from the gap is ever billed, and a later
         //    date simulation never re-opens them ("LEFT" instead of "RESIGNED", which the daily job re-opens)
-        for (PoAssignment a : assignments.findByEmployeeIdOrderByStartDateDesc(e.getId())) {
+        for (PoAssignment a : com.poms.security.ClientVisibility.unrestricted(() -> assignments.findByEmployeeIdOrderByStartDateDesc(e.getId()))) {
             LocalDate end = a.getEndDate() != null ? a.getEndDate() : oldLwd;
             if (a.isActive() || a.getEndDate() == null || "RESIGNED".equals(a.getEndReason()))
                 a.close(end != null ? end : req.hireDate().minusDays(1), "LEFT");
@@ -118,7 +118,8 @@ public class RehireService {
             changes.add("title " + e.getRole() + " → " + req.role().trim());
             e.setRole(req.role().trim());
         }
-        if (!Normalizer.isBlank(req.team()) && !req.team().trim().equals(e.getTeam())) {
+        // the team is its own permission (an approved request carried out by the approver keeps what was asked)
+        if (!Normalizer.isBlank(req.team()) && !req.team().trim().equals(e.getTeam()) && (trusted || com.poms.security.Access.can(com.poms.domain.Permission.TEAMS))) {
             changes.add("team → " + req.team().trim());
             e.setTeam(req.team().trim());
         }

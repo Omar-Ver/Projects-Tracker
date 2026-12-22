@@ -10,7 +10,10 @@ public class Project {
     private Long id;
     @Column(nullable = false, unique = true, length = 150)
     private String name;
-    private String clientName;
+    private String clientName;   // kept in step with client.name; the free text it was before clients existed
+    @ManyToOne
+    @JoinColumn(name = "client_id")
+    private Client client;
     @Column(length = 1000)
     private String description;
     @Column(nullable = false)
@@ -34,8 +37,11 @@ public class Project {
     public Long getId() { return id; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
-    public String getClientName() { return clientName; }
+    /** The client's name: from the client record, else the old free-text name. */
+    public String getClientName() { return client != null ? client.getName() : clientName; }
     public void setClientName(String clientName) { this.clientName = clientName; }
+    public Client getClient() { return client; }
+    public void setClient(Client client) { this.client = client; this.clientName = client == null ? null : client.getName(); }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public Instant getCreatedAt() { return createdAt; }

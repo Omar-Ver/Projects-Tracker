@@ -31,6 +31,13 @@ public class AppUser {
     @JoinColumn(name = "role_id")
     private AppRole appRole;
 
+    /** Given to this person on top of their role; always included in {@link #permissions} too. */
+    @Column(nullable = false, length = 4000)
+    private String extraPermissions = "";
+    /** What they are called, e.g. "Senior Recruiter": separate from the role, and gives no access. */
+    @Column(length = 100)
+    private String title;
+
     /** Set by an administrator; shown on the user's own profile. */
     @Column(length = 30)
     private String hrCode;
@@ -51,7 +58,24 @@ public class AppUser {
         setPermissionSet(role.defaults());
     }
 
-    public java.util.Set<Permission> getPermissionSet() {
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+
+    public java.util.Set<Permission> getExtraPermissionSet() { return parse(extraPermissions); }
+
+    /** What the role gives plus the extras; an extra the role gives by now is no longer one. */
+    public void setPermissionSet(java.util.Set<Permission> ofRole, java.util.Set<Permission> extras) {
+        java.util.Set<Permission> own = java.util.EnumSet.noneOf(Permission.class);
+        own.addAll(extras); own.removeAll(ofRole);
+        this.extraPermissions = join(own);
+        java.util.Set<Permission> all = java.util.EnumSet.noneOf(Permission.class);
+        all.addAll(ofRole); all.addAll(own);
+        this.permissions = join(all);
+    }
+
+    public java.util.Set<Permission> getPermissionSet() { return parse(permissions); }
+
+    private static java.util.Set<Permission> parse(String permissions) {
         java.util.Set<Permission> out = java.util.EnumSet.noneOf(Permission.class);
         for (String p : permissions.split(",")) {
             try { if (!p.isBlank()) out.add(Permission.valueOf(p.trim())); } catch (IllegalArgumentException ignored) { /* retired permission */ }
@@ -59,8 +83,11 @@ public class AppUser {
         return out;
     }
 
-    public void setPermissionSet(java.util.Set<Permission> set) {
-        this.permissions = set.stream().sorted().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
+    /** Exactly these, with no extras. */
+    public void setPermissionSet(java.util.Set<Permission> set) { this.permissions = join(set); this.extraPermissions = ""; }
+
+    private static String join(java.util.Set<Permission> set) {
+        return set.stream().sorted().map(Enum::name).collect(java.util.stream.Collectors.joining(","));
     }
 
     public boolean has(Permission p) { return getPermissionSet().contains(p); }

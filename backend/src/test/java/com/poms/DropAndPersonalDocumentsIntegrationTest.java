@@ -92,11 +92,12 @@ class DropAndPersonalDocumentsIntegrationTest {
         long again = r.get("vacancyCreated").get("id").asLong();
         assertThat(again).isNotEqualTo(vacancy);
 
-        // the new position is open on the same line, replacing the candidate who dropped
+        // the new position is open on the same line as a plain vacancy: they never joined, so nobody "replaces" them
         JsonNode open = null;
         for (JsonNode v : call(admin, get("/api/vacancies"), null, 200)) if (v.get("id").asLong() == again) open = v;
         assertThat(open.get("status").asText()).isEqualTo("OPEN");
-        assertThat(open.get("vacatedByName").asText()).isEqualTo("Late Starter");
+        assertThat(open.get("vacatedByName").isNull()).isTrue();
+        assertThat(open.get("vacatedById").isNull()).isTrue();
         assertThat(open.get("lineItemId").asLong()).isEqualTo(line);
         assertThat(open.get("role").asText()).isEqualTo("Java Dev");
         // their allocation, which never started, is gone
@@ -104,6 +105,9 @@ class DropAndPersonalDocumentsIntegrationTest {
         assertThat(detail.get("poHistory")).isEmpty();
         assertThat(detail.get("currentAssignment").isNull()).isTrue();
 
+        // they never join, so nothing on their profile counts as missing
+        for (JsonNode e : call(admin, get("/api/employees?status=DROPPED"), null, 200))
+            if (e.get("id").asLong() == pk) assertThat(e.get("missing")).isEmpty();
         // listed under Dropped, not Resigned; can't drop twice
         assertThat(call(admin, get("/api/employees?status=DROPPED"), null, 200).toString()).contains("Late Starter");
         assertThat(call(admin, get("/api/employees?status=RESIGNED"), null, 200).toString()).doesNotContain("Late Starter");

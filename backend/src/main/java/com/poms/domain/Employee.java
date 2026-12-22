@@ -21,6 +21,10 @@ public class Employee {
     @Column(unique = true)
     private String emailNormalized;
     private String phone;
+    /** The company e-mail address, once given (added later from the profile). */
+    private String workEmail;
+    @Column(unique = true)
+    private String workEmailNormalized;
     @Column(unique = true)
     private String phoneNormalized;
     @Column(length = 100)
@@ -39,6 +43,8 @@ public class Employee {
     /** How they left: CONTRACT_END (contract not renewed / ended) or null (resigned). Still RESIGNING / RESIGNED either way. */
     @Column(name = "exit_type", length = 20)
     private String exitType;
+    /** Only for someone whose one allocation was deleted (dropped the offer): the client it was for. */
+    private Long placementClientId;
     /** Blacklisted: can't be added again or re-hired without an approved request. */
     @Column(nullable = false)
     private boolean blacklisted;
@@ -115,6 +121,10 @@ public class Employee {
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
     public String getEmailNormalized() { return emailNormalized; }
+    public String getWorkEmail() { return workEmail; }
+    public void setWorkEmail(String v) { this.workEmail = v; }
+    public String getWorkEmailNormalized() { return workEmailNormalized; }
+    public void setWorkEmailNormalized(String v) { this.workEmailNormalized = v; }
     public void setEmailNormalized(String v) { this.emailNormalized = v; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
@@ -144,6 +154,7 @@ public class Employee {
     public boolean isWaitingToJoin(LocalDate today) { return status == EmployeeStatus.HIRED && (hireDatePending || (hireDate != null && hireDate.isAfter(today))); }
     /** Status shown to users: HIRED people whose hire date is ahead are WAITING_TO_JOIN. */
     public String displayStatus(LocalDate today) { return isWaitingToJoin(today) ? "WAITING_TO_JOIN" : status.name(); }
+    public void setPlacementClientId(Long v) { this.placementClientId = v; }
     public String getExitType() { return exitType; }
     public void setExitType(String v) { this.exitType = v; }
     public boolean isContractEnd() { return CONTRACT_END.equals(exitType) && status != EmployeeStatus.HIRED; }

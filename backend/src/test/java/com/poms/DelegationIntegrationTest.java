@@ -105,6 +105,11 @@ class DelegationIntegrationTest {
         Map<String, Object> req = new HashMap<>(Map.of("delegateId", b.getId(), "permissions", List.of("EDIT_HR"),
                 "startDate", t.toString(), "endDate", t.plusDays(3).toString(), "reason", "Annual leave"));
         call(byC, null, post("/api/me/delegations"), req, 403);
+        // their own password is asked for again: missing or wrong, nothing is lent
+        call(byA, null, post("/api/me/delegations"), req, 422);
+        req.put("password", "not-my-password");
+        call(byA, null, post("/api/me/delegations"), req, 422);
+        req.put("password", "qa-pass-123");
         call(byA, null, post("/api/me/delegations"), Map.of("delegateId", b.getId(), "permissions", List.of("EDIT_SALARY"),
                 "startDate", t.toString(), "endDate", t.plusDays(3).toString()), 422);
         call(byA, null, post("/api/me/delegations"), Map.of("delegateId", b.getId(), "permissions", List.of("ADMIN"),

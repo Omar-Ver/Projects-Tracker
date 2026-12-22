@@ -15,6 +15,8 @@ import java.util.stream.Collectors;
 @Service
 public class PurchaseOrderService {
 
+    @org.springframework.beans.factory.annotation.Autowired private com.poms.security.ClientVisibility visibility;
+
     private final ProjectRepository projects;
     private final PurchaseOrderRepository orders;
     private final PoLineItemRepository lineItems;
@@ -29,6 +31,9 @@ public class PurchaseOrderService {
     private final com.poms.repository.CostSplitRepository costSplits;
     private final com.poms.repository.PoLineChargeRepository lineCharges;
     private final org.springframework.beans.factory.ObjectProvider<InvoiceService> invoiceService;   // line budget check (lazy: no cycle)
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private ClientService clientService;   // a project is saved under a client
 
     public PurchaseOrderService(ProjectRepository projects, PurchaseOrderRepository orders, PoLineItemRepository lineItems,
                                 PoAssignmentRepository assignments, VacantPositionRepository vacancies,
@@ -99,7 +104,7 @@ public class PurchaseOrderService {
         sharedProjects().values().forEach(m -> m.keySet().forEach(pid -> sharedCounts.merge(pid, 1L, Long::sum)));
         return projects.findAll().stream()
                 .sorted(Comparator.comparing(Project::getName))
-                .map(p -> new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(),
+                .map(p -> new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getClient() == null ? null : p.getClient().getId(), p.getDescription(),
                         poCounts.getOrDefault(p.getId(), 0L).intValue(), sharedCounts.getOrDefault(p.getId(), 0L).intValue(), p.getSpocName(), p.getSpocEmail()))
                 .toList();
     }
@@ -108,12 +113,13 @@ public class PurchaseOrderService {
     public ProjectDto createProject(ProjectRequest req) {
         if (projects.existsByNameIgnoreCase(req.name().trim()))
             throw ApiException.conflict("Project already exists.", Map.of("name", "A project with this name already exists."));
-        Project p = projects.save(new Project(req.name().trim(), req.clientName(), req.description()));
+        Project p = projects.save(new Project(req.name().trim(), null, req.description()));
+        p.setClient(clientService.resolve(req.clientId(), req.clientName()));
         String[] projectSpoc = com.poms.security.Access.can(Permission.PROJECT_SPOC)
                 ? spoc(req.spocName(), req.spocEmail()) : new String[]{null, null};   // the project SPOC is its own permission
         p.setSpocName(projectSpoc[0]); p.setSpocEmail(projectSpoc[1]);
-        audit.record("PROJECT_CREATED", "Project", p.getId(), p.getName(), req.clientName() + (p.getSpocName() == null ? "" : "; SPOC " + p.getSpocName()));
-        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), 0, 0, p.getSpocName(), p.getSpocEmail());
+        audit.record("PROJECT_CREATED", "Project", p.getId(), p.getName(), Objects.toString(p.getClientName(), "no client") + (p.getSpocName() == null ? "" : "; SPOC " + p.getSpocName()));
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getClient() == null ? null : p.getClient().getId(), p.getDescription(), 0, 0, p.getSpocName(), p.getSpocEmail());
     }
 
     @Transactional
@@ -124,11 +130,12 @@ public class PurchaseOrderService {
             throw ApiException.conflict("Project already exists.", Map.of("name", "Another project is already called " + name + "."));
         List<String> changes = new ArrayList<>();
         if (!p.getName().equals(name)) changes.add("renamed from " + p.getName());
-        if (!Objects.equals(p.getClientName(), blankToNull(req.clientName())))
-            changes.add("client " + Objects.toString(p.getClientName(), "—") + " → " + Objects.toString(blankToNull(req.clientName()), "—"));
+        com.poms.domain.Client client = clientService.resolve(req.clientId(), req.clientName());
+        if (!Objects.equals(p.getClientName(), client == null ? null : client.getName()))
+            changes.add("client " + Objects.toString(p.getClientName(), "—") + " → " + (client == null ? "—" : client.getName()));
         if (!Objects.equals(p.getDescription(), blankToNull(req.description()))) changes.add("description updated");
         p.setName(name);
-        p.setClientName(blankToNull(req.clientName()));
+        p.setClient(client);
         String[] projectSpoc = com.poms.security.Access.can(Permission.PROJECT_SPOC)
                 ? spoc(req.spocName(), req.spocEmail()) : new String[]{p.getSpocName(), p.getSpocEmail()};   // unchanged without the permission
         if (!Objects.equals(p.getSpocName(), projectSpoc[0]))
@@ -137,7 +144,7 @@ public class PurchaseOrderService {
         p.setDescription(blankToNull(req.description()));
         p.setSpocName(projectSpoc[0]); p.setSpocEmail(projectSpoc[1]);
         audit.record("PROJECT_UPDATED", "Project", id, name, changes.isEmpty() ? "no changes" : String.join("; ", changes));
-        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getDescription(), (int) orders.countByProjectId(id), 0, p.getSpocName(), p.getSpocEmail());
+        return new ProjectDto(p.getId(), p.getName(), p.getClientName(), p.getClient() == null ? null : p.getClient().getId(), p.getDescription(), (int) orders.countByProjectId(id), 0, p.getSpocName(), p.getSpocEmail());
     }
 
     /** A project can only be deleted while it has no purchase orders. */
@@ -223,6 +230,7 @@ public class PurchaseOrderService {
         po.setSpocName(spoc);
         po.setSpocEmail(spocEmail);
         po.setPoNumber(number);
+        if (!ClientService.sameClient(po.getProject(), project)) refuseClientMove(po, project);
         po.setProject(project);
         linkProjectSpoc(project, spoc, spocEmail);
         po.setStartDate(req.startDate());
@@ -345,7 +353,7 @@ public class PurchaseOrderService {
         List<CostSplit> splits = costSplits.findTouchingPo(id);
         List<PoLineCharge> charges = lineCharges.findByLineItemPurchaseOrderIdOrderByStartDateDescIdDesc(id);
         List<EmployeeReward> poRewards = rewards.findByLineItemPurchaseOrderId(id);
-        List<Invoice> touched = invoices.findTouchingPo(po.getPoNumber());
+        List<Invoice> touched = com.poms.security.ClientVisibility.unrestricted(() -> invoices.findTouchingPo(po.getPoNumber()));
         List<String> deleted = new ArrayList<>(), changed = new ArrayList<>();
         for (Invoice inv : touched) {
             boolean onlyThis = inv.getLines().stream().allMatch(l -> l.getPoNumber() == null || l.getPoNumber().equalsIgnoreCase(po.getPoNumber()));
@@ -358,7 +366,7 @@ public class PurchaseOrderService {
         for (PoAssignment a : onPo) {
             Employee e = a.getEmployee();
             boolean current = a.isActive() && e.getStatus() != EmployeeStatus.RESIGNED;
-            boolean elsewhere = assignments.findByEmployeeIdOrderByStartDateDesc(e.getId()).stream()
+            boolean elsewhere = com.poms.security.ClientVisibility.unrestricted(() -> assignments.findByEmployeeIdOrderByStartDateDesc(e.getId())).stream()
                     .anyMatch(o -> o.isActive() && !o.getLineItem().getPurchaseOrder().getId().equals(id));
             boolean needs = current && !elsewhere;
             if (needs) flag.merge(e, a, (x, y) -> x.getStartDate().isBefore(y.getStartDate()) ? x : y);
@@ -603,12 +611,13 @@ public class PurchaseOrderService {
         if (myEnd == null && e.getContractEndDate() != null && e.getContractEndDate().isBefore(last)) last = e.getContractEndDate();
         if (start.isAfter(last))
             throw ApiException.rule("Start date after the allocation ends.", Map.of("startDate", "This allocation ends on " + last + ", so it must start on or before that."));
-        List<PoAssignment> mine = assignments.findByEmployeeIdOrderByStartDateDesc(e.getId());
+        List<PoAssignment> mine = com.poms.security.ClientVisibility.unrestricted(() -> assignments.findByEmployeeIdOrderByStartDateDesc(e.getId()));
         for (PoAssignment b : mine) {
             if (b.getId().equals(a.getId())) continue;
             boolean overlaps = (b.getEndDate() == null || !b.getEndDate().isBefore(start)) && (myEnd == null || !b.getStartDate().isAfter(myEnd));
             if (overlaps) {
-                String where = b.getLineItem().getPurchaseOrder().getPoNumber() + " line " + b.getLineItem().getLineNumber();
+                String where = !visibility.seesAssignment(b.getId()) ? "a PO of a client you don't have access to"
+                        : b.getLineItem().getPurchaseOrder().getPoNumber() + " line " + b.getLineItem().getLineNumber();
                 throw ApiException.rule("Overlaps another allocation.", Map.of("startDate", e.getFullName() + " is on " + where + " from " + b.getStartDate()
                         + (b.getEndDate() == null ? "" : " to " + b.getEndDate()) + ". Pick a date after " + (b.getEndDate() == null ? b.getStartDate() : b.getEndDate()) + "."));
             }
@@ -776,6 +785,14 @@ public class PurchaseOrderService {
     /** [name, email] for a PO's SPOC: a name matching a SPOC profile takes the profile's spelling, and its email when none is given. */
     private String[] spoc(String name, String email) {
         String n = trimToNull(name), e = trimToNull(email);
+        // the same e-mail address (whatever its upper/lower case) is the same SPOC: they keep the name and profile
+        // they already have, instead of a second SPOC appearing under a slightly different name
+        if (e != null) {
+            java.util.Optional<String[]> known = spocProfiles.findFirstByEmailIgnoreCaseOrderByIdAsc(e).map(p -> new String[]{p.getName(), p.getEmail()})
+                    .or(() -> orders.findFirstBySpocEmailIgnoreCaseAndSpocNameIsNotNullOrderByIdAsc(e).map(o -> new String[]{o.getSpocName(), o.getSpocEmail()}))
+                    .or(() -> projects.findFirstBySpocEmailIgnoreCaseAndSpocNameIsNotNullOrderByIdAsc(e).map(p -> new String[]{p.getSpocName(), p.getSpocEmail()}));
+            if (known.isPresent()) return known.get();
+        }
         if (n == null) return new String[]{null, e};
         return spocProfiles.findByNameIgnoreCase(n)
                 .map(p -> new String[]{p.getName(), e != null ? e : p.getEmail()})
@@ -790,6 +807,7 @@ public class PurchaseOrderService {
         Project p = projects.findById(req.projectId()).orElseThrow(() -> ApiException.rule("Project not found.",
                 Map.of("projectId", "Selected project does not exist.")));
         PoLineItem li = req.lineItemId() == null ? null : usableLine(req.lineItemId(), "lineItemId");
+        if (li != null) ClientService.requireSameClient(p, li.getPurchaseOrder(), "poId");
         if (li != null) checkDuplicateVacancy(li, req.allowDuplicate());
         BigDecimal rate = req.monthlyRate() != null ? req.monthlyRate() : li == null ? null : li.getMonthlyRate();
         VacantPosition v = new VacantPosition(li, rate, req.role().trim(), null, req.availableFrom());
@@ -818,6 +836,7 @@ public class PurchaseOrderService {
         if (!v.getStatus().isLive() && hiredWithoutPo == null && !waitingForDate) throw ApiException.rule("Only an open position can be put on a PO.");
         if (v.hasPo()) throw ApiException.rule("This position is already on PO " + v.getLineItem().getPurchaseOrder().getPoNumber() + ".");
         PoLineItem li = usableLine(req.lineItemId(), "lineItemId");
+        ClientService.requireSameClient(v.getProject(), li.getPurchaseOrder(), "lineItemId");
         if (v.getProject() == null) v.setProject(li.getPurchaseOrder().getProject());
         v.setLineItem(li);
         if (req.monthlyRate() != null) v.setMonthlyRate(req.monthlyRate());
@@ -1049,7 +1068,24 @@ public class PurchaseOrderService {
         }).toList();
         return new PurchaseOrderDto(po.getId(), po.getPoNumber(), po.getProject().getId(), po.getProject().getName(),
                 po.getStartDate(), po.getEndDate(), po.getCurrency(), po.displayStatus(clock.today()), po.getTotalValue(), lines,
-                new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()), po.getSpocName(), po.getSpocEmail());
+                new ArrayList<>(sh.keySet()), new ArrayList<>(sh.values()), po.getSpocName(), po.getSpocEmail(),
+                po.getProject().getClient() == null ? null : po.getProject().getClient().getId(), po.getProject().getClientName());
+    }
+
+    /**
+     * A PO can move to another client's project only while nobody and no position on it is tied to a project of its
+     * current client (else that client would end up with people on another client's PO).
+     */
+    private void refuseClientMove(PurchaseOrder po, Project target) {
+        long tied = assignments.findAllWithDetails().stream().filter(a -> a.isActive() && a.getLineItem().getPurchaseOrder().getId().equals(po.getId())
+                && a.getProject() != null && !ClientService.sameClient(a.getProject(), target)).count()
+                + vacancies.findAllWithDetails().stream().filter(v -> v.getStatus().isLive() && v.hasPo() && v.getLineItem().getPurchaseOrder().getId().equals(po.getId())
+                && v.getProject() != null && !ClientService.sameClient(v.getProject(), target)).count();
+        if (tied > 0) {
+            String msg = tied + " person/position on " + po.getPoNumber() + " belong to projects of " + Objects.toString(po.getProject().getClientName(), "its current client")
+                    + ". A PO can only move to another client's project once nobody of its current client is on it.";
+            throw ApiException.rule(msg, Map.of("projectId", msg));
+        }
     }
 
     /** The role a hire into this vacancy takes over: the vacancy's own, else that of the person who left it. */

@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface EmployeeRepository extends JpaRepository<Employee, Long> {
     Optional<Employee> findByEmployeeIdIgnoreCase(String employeeId);
     Optional<Employee> findByEmailNormalized(String emailNormalized);
+    Optional<Employee> findByWorkEmailNormalized(String workEmailNormalized);
     Optional<Employee> findByPhoneNormalized(String phoneNormalized);
 
     /** Employees whose LWD has passed but are not yet marked RESIGNED. */

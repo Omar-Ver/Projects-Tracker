@@ -171,6 +171,11 @@ public class PeopleSheetService {
                     try { v = read(f, cell); }
                     catch (IllegalArgumentException bad) { warnings.add(new ImportWarning(rowNo, who(e) + ": " + f.label() + " " + bad.getMessage() + " - left as is.")); continue; }
                     if (v == null) continue;   // an empty cell never clears a value
+                    // the team is its own permission: without it the column is read but not applied
+                    if ("team".equals(f.key()) && !com.poms.security.Access.can(com.poms.domain.Permission.TEAMS)) {
+                        if (!same(f.get().apply(e), v)) warnings.add(new ImportWarning(rowNo, who(e) + ": Team left as is (setting teams needs the \"Teams\" permission)."));
+                        continue;
+                    }
                     Object old = f.get().apply(e);
                     if (same(old, v)) continue;
                     if (onlyEmpty && old != null && !(old instanceof String s && s.isBlank())) { kept++; continue; }

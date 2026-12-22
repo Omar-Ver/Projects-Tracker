@@ -63,7 +63,8 @@ public class InvoiceService {
     /** POs with an issued invoice for the month (upper case), with those invoice numbers. */
     private Map<String, Set<String>> invoicedPos(int year, int month) {
         Map<String, Set<String>> out = new TreeMap<>();
-        for (Invoice inv : invoices.findAll()) {
+        // every invoice, also one shared with a client the user can't see: a PO must never be billed twice
+        for (Invoice inv : com.poms.security.ClientVisibility.unrestricted(() -> invoices.findAll())) {
             if (inv.getBillingYear() != year || inv.getBillingMonth() != month) continue;
             for (InvoiceLine l : inv.getLines()) out.computeIfAbsent(key(l.getPoNumber()), k -> new TreeSet<>()).add(inv.getInvoiceNumber());
         }
@@ -346,7 +347,7 @@ public class InvoiceService {
             if ("SERVICE".equals(l.kind())) people.computeIfAbsent(l.poNumber(), k -> new HashSet<>()).add(l.employeeId());
         }
         Map<String, BigDecimal> invoiced = new HashMap<>();
-        for (Invoice inv : invoices.findAll()) {
+        for (Invoice inv : com.poms.security.ClientVisibility.unrestricted(() -> invoices.findAll())) {
             if (inv.getBillingYear() != year || inv.getBillingMonth() != month) continue;
             for (InvoiceLine l : inv.getLines()) invoiced.merge(l.getPoNumber().toUpperCase(Locale.ROOT), l.getAmount(), BigDecimal::add);
         }

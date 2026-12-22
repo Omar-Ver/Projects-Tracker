@@ -4,7 +4,7 @@ import { Gift, Plus, Search } from 'lucide-react'
 import { api } from '../api'
 import { useAuth, useSystem } from '../context'
 import { fmtDate, money, plainAmount } from '../format'
-import { Empty, PageHeader, Spinner, useDebounced } from '../components/ui'
+import { Empty, PageHeader, useDebounced, TableSkeleton } from '../components/ui'
 import { monthLabel } from '../components/Rewards'
 import { RewardModal } from '../components/RewardModal'
 
@@ -105,7 +105,7 @@ export default function Rewards() {
           </tbody>
         </table>
         </div>
-        {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
+        {!rows && <TableSkeleton rows={6} cols={6} />}
         {rows && shown.length === 0 && (
           <Empty icon={Gift} title={rows.length ? 'No matching rewards' : 'No rewards yet'}>
             {rows.length ? 'Change the search or filters.' : 'Add one from an employee’s profile: Rewards → Add reward.'}

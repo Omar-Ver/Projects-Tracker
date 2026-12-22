@@ -2,12 +2,14 @@
 // Used by Projects, Purchase orders, the vacancies list and the action center.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, FileWarning, Link2, Plus, UserPlus } from 'lucide-react'
+import { AlertTriangle, FileWarning, Link2, Plus, Trash2, UserPlus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, plainAmount } from '../format'
-import { Field, Modal } from './ui'
+import { Field, IconButton, Modal } from './ui'
+import { DeleteVacancyDialog } from './VacancyEdit'
 import { TeamInput } from './Teams'
+import { useClients } from './Clients'
 
 /** Amber "PO missing" tag for positions waiting for their PO. */
 export function PoMissingBadge({ className = '' }) {
@@ -35,20 +37,28 @@ export function usePickData(open) {
 
 const onProject = (po, id) => po.projectId === Number(id) || (po.sharedProjectIds || []).includes(Number(id))
 
-/** PO -> line picker. Shows the project's POs first; lines without a free slot are disabled. */
+/**
+ * PO -> line picker. Only POs of the project's client are offered (the project's own first); lines without a free slot
+ * are disabled. With no project picked yet, every active PO is listed under its client.
+ */
 export function PoLinePicker({ pos, projectId, poId, lineId, onPo, onLine, allowNone, errors }) {
-  const own = projectId ? pos.filter((p) => onProject(p, projectId)) : pos
-  const other = projectId ? pos.filter((p) => !onProject(p, projectId)) : []
+  const { clientOf } = useClients()
+  const projClient = projectId ? clientOf(projectId) : null
+  const mine = projectId ? pos.filter((p) => (p.clientId ?? null) === projClient) : pos
+  const own = projectId ? mine.filter((p) => onProject(p, projectId)) : []
+  const other = projectId ? mine.filter((p) => !onProject(p, projectId)) : []
+  const byClient = projectId ? [] : [...new Set(pos.map((p) => p.clientName || 'No client'))].sort().map((c) => [c, pos.filter((p) => (p.clientName || 'No client') === c)])
   const po = pos.find((p) => String(p.id) === String(poId))
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="PO number" error={errors?.poId} hint={allowNone && !poId ? 'No PO yet? Leave it: the position is marked "PO missing" until you assign one.' : undefined}>
         <select className="input" value={poId} onChange={(e) => onPo(e.target.value)}>
           <option value="">{allowNone ? 'No PO yet (add it later)' : 'Choose a PO…'}</option>
-          {own.length > 0 && <optgroup label={projectId ? 'This project' : 'Active POs'}>
+          {byClient.map(([c, list]) => <optgroup key={c} label={c}>{list.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}</option>)}</optgroup>)}
+          {own.length > 0 && <optgroup label="This project">
             {own.map((p) => <option key={p.id} value={p.id}>{p.poNumber}{p.projectId !== Number(projectId) && projectId ? ` (shared · ${p.projectName})` : ''}</option>)}
           </optgroup>}
-          {other.length > 0 && <optgroup label="Other projects">
+          {other.length > 0 && <optgroup label={`Other projects of ${other[0].clientName || 'no client'}`}>
             {other.map((p) => <option key={p.id} value={p.id}>{p.poNumber} · {p.projectName}</option>)}
           </optgroup>}
         </select>
@@ -71,11 +81,17 @@ export function PoLinePicker({ pos, projectId, poId, lineId, onPo, onLine, allow
  * Open a position. projectId / poId / lineItemId pre-fill the form (from a project or a PO line).
  * The PO is optional: a position can be opened as soon as the client asks for it.
  */
-export function PositionModal({ open, onClose, onSaved, projectId: presetProject, poId: presetPo, lineItemId: presetLine }) {
+/** client: opened inside a client's page - only its projects are offered (also when opened from one of its PO lines). */
+export function PositionModal({ open, onClose, onSaved, projectId: presetProject, poId: presetPo, lineItemId: presetLine, client }) {
   const toast = useToast()
   const { can } = useAuth()
   const { refresh } = useSystem()
-  const { projects, pos } = usePickData(open)
+  const { projects: allProjects, pos: allPos } = usePickData(open)
+  // the client in scope: the page's, else the pre-filled PO's (undefined = any)
+  const scope = client ? client.id : presetPo ? allPos.find((p) => String(p.id) === String(presetPo))?.clientId ?? undefined : undefined
+  const projects = scope === undefined ? allProjects : allProjects.filter((p) => (p.clientId ?? null) === (scope ?? null))
+  // also before a project is picked, and when the client has no project or PO yet
+  const pos = useMemo(() => (scope === undefined ? allPos : allPos.filter((p) => (p.clientId ?? null) === (scope ?? null))), [allPos, scope])
   const blank = { projectId: '', role: '', poId: '', lineItemId: '', monthlyRate: '', availableFrom: '', positionBudget: '', notes: '', team: '' }
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState({})
@@ -136,7 +152,7 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
           </p>
         )}
         <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Project" required error={errors.projectId}>
+          <Field label="Project" required error={errors.projectId} hint={client && allProjects.length > 0 && projects.length === 0 ? `${client.name} has no projects yet: add one with New project first.` : undefined}>
             <select className="input" value={f.projectId} onChange={(e) => setF((s) => ({ ...s, projectId: e.target.value, poId: '', lineItemId: '' }))}>
               <option value="">Choose a project…</option>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -236,9 +252,11 @@ export function AssignPoModal({ vacancy, onClose, onSaved }) {
  */
 export function OpenPositionsList({ rows, onAssign, compact }) {
   const { can } = useAuth()
+  const [deleting, setDeleting] = useState(null)
   if (!rows.length) return <p className="text-sm text-slate-500">No open positions.</p>
   const sorted = [...rows].sort((a, b) => Number(b.poMissing) - Number(a.poMissing))
   return (
+    <>
     <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
       {sorted.map((v) => (
         <li key={v.id} className={`flex flex-wrap items-center gap-3 px-3 py-2.5 text-sm ${v.poMissing ? 'bg-amber-50/50 dark:bg-amber-500/5' : ''}`}>
@@ -257,8 +275,11 @@ export function OpenPositionsList({ rows, onAssign, compact }) {
           {v.poMissing
             ? can.po.assign && <button className="btn-primary px-2.5 py-1.5 text-xs" onClick={() => onAssign(v)}><Link2 className="h-3.5 w-3.5" />Assign PO</button>
             : can.emp.fill && <Link to={`/add?vacancy=${v.id}`} className="btn-secondary px-2.5 py-1.5 text-xs"><UserPlus className="h-3.5 w-3.5" />Hire</Link>}
+          {can.deletePositions && <IconButton icon={Trash2} label={`Delete position #${v.id}`} danger onClick={() => setDeleting(v)} />}
         </li>
       ))}
     </ul>
+    <DeleteVacancyDialog vacancy={deleting} onClose={() => setDeleting(null)} />
+    </>
   )
 }

@@ -1,28 +1,37 @@
-import { SENIORITY_LEVELS, SeniorityBadge, SeniorityInput } from '../components/Seniority'
-import { useEffect, useState } from 'react'
+import { SeniorityBadge } from '../components/Seniority'
+import { updateBody } from '../components/employeeUpdate'
+import { Suspense, useEffect, useState } from 'react'
+import { lazy } from '../lib/lazy'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import {
-  ArrowLeft, Mail, Phone, CalendarDays, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2,
-  Users, StickyNote, Clock, IdCard, Plus, CalendarX2, X, UserX, Ban,
-  Undo2, CalendarClock,
-} from 'lucide-react'
+import { ArrowLeft, Building2, Mail, Phone, Wallet, Briefcase, History, Pencil, ArrowRightLeft, LogOut, UserCheck, HelpCircle, Lock, Trash2, Users, Clock, IdCard, Plus, CalendarX2, UserX, Ban, Undo2 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { ReplacementEmailDialog } from '../components/ReplacementEmail'
-import { contractEndFromHire, fmtDate, money } from '../format'
-import { ConfirmDialog, Empty, Field, Modal, Spinner, StatusBadge, Tabs, employeeStatus } from '../components/ui'
-import { TeamInput } from '../components/Teams'
+import { fmtDate, money } from '../format'
+import { ConfirmDialog, Empty, Field, Modal, StatusBadge, Tabs, employeeStatus, CardSkeleton } from '../components/ui'
 import HistoryTimeline from '../components/History'
-import ReallocateModal from '../components/ReallocateModal'
 import { RewardsSection } from '../components/Rewards'
 import { CostSplitSection } from '../components/CostSplits'
-import PastWorkModal, { EditHistoryEntryModal } from '../components/PastWork'
 import { ReplacementSection } from '../components/Replacements'
-import { HrCode, ProfileUpdates, UpdatedTag, byField } from '../components/FieldUpdates'
+import { HrCode, ProfileUpdates, byField } from '../components/FieldUpdates'
 import { SpecialPriceTag, UnitPriceInfo } from '../components/UnitPrice'
 import { EarlierEmployment, RehireButton } from '../components/Rehire'
-import { AttachmentsSection } from '../components/Attachments'
+import { NotesSection } from '../components/Notes'
 import { BlacklistBanner, BlacklistModal } from '../components/Blacklist'
+import { Info, QuickAdd, SeniorityPicker, KeyDates, HireDatePendingBanner } from './employee-profile/fields'
+import { SalaryChanges } from './employee-profile/SalaryChanges'
+import { ProfileSkeleton } from './employee-profile/ProfileSkeleton'
+
+// pop-ups and the Personal tab: downloaded the first time they are opened, so the profile itself opens lighter
+// Files: only some roles see it, so only they download it
+const AttachmentsSection = lazy(() => import('../components/Attachments'), 'AttachmentsSection')
+const DropModal = lazy(() => import('./employee-profile/LifecycleModals'), 'DropModal')
+const ResignModal = lazy(() => import('./employee-profile/LifecycleModals'), 'ResignModal')
+const EditModal = lazy(() => import('./employee-profile/EditModal'), 'EditModal')
+const PersonalTab = lazy(() => import('./employee-profile/PersonalTab'), 'PersonalTab')
+const ReplacementEmailDialog = lazy(() => import('../components/ReplacementEmail'), 'ReplacementEmailDialog')
+const ReallocateModal = lazy(() => import('../components/ReallocateModal'))
+const PastWorkModal = lazy(() => import('../components/PastWork'))
+const EditHistoryEntryModal = lazy(() => import('../components/PastWork'), 'EditHistoryEntryModal')
 
 export default function EmployeeProfile() {
   const { id } = useParams()
@@ -70,10 +79,11 @@ export default function EmployeeProfile() {
     api.get(`/api/employees/${id}/field-updates`).then(setUpdateList).catch(() => setUpdateList([]))
     api.get(`/api/employees/${id}/rehire-requests`).then(setRequests).catch(() => setRequests([]))
   }, [id, version])
-  const upd = byField(updateList)
+  // the small "updated by" tags are a permission of their own (the server sends the list only to those who may see it)
+  const upd = can.see.updateTags ? byField(updateList) : {}
 
   if (error) return <div className="card p-6 text-sm text-rose-600">{error}</div>
-  if (!emp) return <div className="flex justify-center p-16"><Spinner /></div>
+  if (!emp) return <ProfileSkeleton />
 
   const resigned = emp.status === 'RESIGNED'
   // turned the offer down before joining: kept read-only like a resigned person
@@ -183,7 +193,7 @@ export default function EmployeeProfile() {
             {can.blacklist && !emp.blacklisted &&
               <button className="btn-ghost text-rose-600 dark:text-rose-400" onClick={() => setBlacklistOpen(true)}
                 title="They can't be added again or re-hired without approval"><Ban className="h-4 w-4" />Blacklist</button>}
-            {can.emp.move && !resigned &&
+            {can.emp.move && !resigned && can.see.activePo &&
               <button className="btn-secondary" onClick={() => setTransferOpen(true)}><ArrowRightLeft className="h-4 w-4" />{cur ? 'Re-allocate PO' : 'Assign to PO'}</button>}
             {can.emp.resign && joinsLater &&
               <button className="btn-secondary text-rose-600 dark:text-rose-400" onClick={() => setDropOpen(true)}
@@ -251,8 +261,8 @@ export default function EmployeeProfile() {
       {profileTab === 'overview' ? (
       <div className="grid gap-7 lg:grid-cols-3">
         <div className="space-y-7 lg:col-span-2">
-          {/* Current PO */}
-          <section className="card p-5">
+          {/* Current PO (a permission of its own) */}
+          {can.see.activePo && <section className="card p-5">
             <h2 className="mb-4 flex items-center gap-2 font-semibold"><Briefcase className="h-4 w-4 text-indigo-500" />Current active PO</h2>
             {pendingMove && (
               <p className="mb-4 flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
@@ -261,28 +271,43 @@ export default function EmployeeProfile() {
               </p>
             )}
             {cur ? (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                <Info label="PO number" value={cur.poNumber} strong />
-                <Info label="Line item" value={`${cur.lineNumber} · ${cur.lineDescription}`} />
-                <Info label="Project" value={cur.projectName} />
-                <UnitPriceInfo emp={emp} cur={cur} onChanged={refresh} />
-                <Info label={cur.startDate > (today || '') ? 'Starts on' : 'Assigned since'} value={fmtDate(cur.startDate)} />
+              <div className="space-y-4">
+                {/* the short facts side by side (as many columns as fit), the line's description on its own row below */}
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-4">
+                  <div className="min-w-0">
+                    <p className="label">PO number</p>
+                    <p className="text-sm font-semibold tabular-nums">{cur.poNumber}</p>
+                    <p className="text-xs text-slate-500">Line {cur.lineNumber}</p>
+                  </div>
+                  <Info label="Project" value={cur.projectName} />
+                  {can.see.unitPrice && <UnitPriceInfo emp={emp} cur={cur} onChanged={refresh} />}
+                  <Info label={cur.startDate > (today || '') ? 'Starts on' : 'Assigned since'} value={fmtDate(cur.startDate)} />
+                </div>
+                {cur.lineDescription && (
+                  <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-white/[.04]">
+                    <p className="label">Line item {cur.lineNumber}</p>
+                    {/* long codes like "SOFTWAREDEVELOPE,INTEGRATIONSENIOR" break after their commas, not mid-word */}
+                    <p className="text-sm font-medium [overflow-wrap:anywhere]">{cur.lineDescription.split(/,\s*/).map((part, i, all) => (
+                      <span key={i}>{part}{i < all.length - 1 && <>,<wbr /> </>}</span>
+                    ))}</p>
+                  </div>
+                )}
               </div>
             ) : (
               <Empty icon={Briefcase} title="No active PO allocation">{dropped ? 'They dropped the offer before joining, so they were taken off the PO line.' : resigned ? 'Allocation closed on the last working day.' : 'Use “Assign to PO” to allocate.'}</Empty>
             )}
-          </section>
+          </section>}
 
-          <AttachmentsSection emp={emp} canEdit={can.files}
-            onResumeApply={quick ? async (changes) => { const d = await api.put(`/api/employees/${emp.id}`, updateBody(emp, changes)); setEmp(d); refresh() } : undefined} />
+          {can.see.files && <Suspense fallback={<CardSkeleton lines={2} />}><AttachmentsSection emp={emp} canEdit={can.files}
+            onResumeApply={quick ? async (changes) => { const d = await api.put(`/api/employees/${emp.id}`, updateBody(emp, changes)); setEmp(d); refresh() } : undefined} /></Suspense>}
           {/* ID, passport...: only people given "Personal documents" see this card */}
 
           <CostSplitSection emp={emp} />
 
           {can.see.rewards && <RewardsSection emp={emp} />}
 
-          {/* History */}
-          <section className="card overflow-hidden">
+          {/* PO history log (a permission of its own) */}
+          {can.see.poHistory && <section className="card overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 p-5 pb-3">
               <h2 className="flex flex-1 items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />PO history log</h2>
               {can.pastWork && <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setPastOpen(true)} title="Record PO work that wasn't entered at the time"><Plus className="h-3.5 w-3.5" />Add past PO</button>}
@@ -290,13 +315,13 @@ export default function EmployeeProfile() {
             {emp.poHistory.length ? (
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
-                  <thead><tr><th className="th">PO</th><th className="th">Line item</th><th className="th">Project</th><th className="th">From</th><th className="th">To</th><th className="th text-right">Rate</th><th className="th">Reason</th></tr></thead>
+                  <thead><tr><th className="th">PO</th><th className="th">Line item</th><th className="th">Project</th><th className="th">From</th><th className="th">To</th>{can.see.unitPrice && <th className="th text-right">Rate</th>}<th className="th">Reason</th></tr></thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {emp.poHistory.map((a) => (
                       <tr key={a.id}>
                         <td className="td font-semibold">{a.poNumber}</td><td className="td">{a.lineNumber} · {a.lineDescription}</td>
                         <td className="td">{a.projectName}</td><td className="td">{fmtDate(a.startDate)}</td><td className="td">{fmtDate(a.endDate)}{a.pastPoEnd && <span className="ml-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-500/10 dark:text-amber-300" title="Entered for dates after the PO ended: billed while the line has budget">After PO end</span>}</td>
-                        <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}<SpecialPriceTag price={a.monthlyRate} linePrice={a.linePrice} currency={a.currency} className="ml-1" /></td>
+                        {can.see.unitPrice && <td className="td text-right tabular-nums">{money(a.monthlyRate, a.currency)}<SpecialPriceTag price={a.monthlyRate} linePrice={a.linePrice} currency={a.currency} className="ml-1" /></td>}
                         <td className="td">
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-slate-800">{a.endReason === 'ADDED_LATER' ? 'Added later' : a.endReason === 'LEFT' ? 'Left' : a.endReason || '—'}</span>
                           {can.pastWork && <button className="ml-2 text-xs font-medium text-indigo-600 hover:underline dark:text-cyan-300" onClick={() => setFixing(a)} title="Fix this entry: PO, line, dates or rate">Edit</button>}
@@ -308,15 +333,15 @@ export default function EmployeeProfile() {
                 </table>
               </div>
             ) : <p className="px-5 pb-5 text-sm text-slate-500">No previous PO assignments.</p>}
-          </section>
+          </section>}
 
           <EarlierEmployment empId={emp.id} />
           <ReplacementSection emp={emp} canEdit={can.emp.fill} onChanged={refresh} />
 
-          <section className="card p-5">
+          {can.see.changeHistory && <section className="card p-5">
             <h2 className="mb-4 flex items-center gap-2 font-semibold"><History className="h-4 w-4 text-indigo-500" />Change history</h2>
             <HistoryTimeline type="Employee" id={emp.id} compact />
-          </section>
+          </section>}
 
           {emp.vacanciesCreated.length > 0 && (
             <section className="card p-5">
@@ -338,54 +363,50 @@ export default function EmployeeProfile() {
         </div>
 
         <div className="space-y-7">
-          <ProfileUpdates list={updateList} />
+          {can.see.profileUpdates && <ProfileUpdates list={updateList} />}
           {/* Contact */}
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Mail className="h-4 w-4 text-indigo-500" />Contact</h2>
             {can.see.contacts ? <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
               <Info icon={Mail} label="Email (unique)" value={emp.email || '—'} updated={upd.email}
                 add={!emp.email && quickFor('contacts') && <QuickAdd emp={emp} field="email" label="email" type="email" onSaved={quickSaved} />} />
+              <Info icon={Building2} label="Work e-mail" value={emp.workEmail || '—'} updated={upd.workEmail}
+                add={!emp.workEmail && quickFor('contacts') && <QuickAdd emp={emp} field="workEmail" label="work e-mail" type="email" placeholder="name@company.com"
+                  request={(v) => api.put(`/api/employees/${emp.id}/work-email`, { workEmail: v })} onSaved={quickSaved} />} />
               <Info icon={Phone} label="Phone (unique)" value={emp.phone || '—'} updated={upd.phone}
                 add={!emp.phone && quickFor('contacts') && <QuickAdd emp={emp} field="phone" label="phone" type="tel" onSaved={quickSaved} />} />
-            </div> : <Info icon={Lock} label="Email & phone" value="Hidden by your role" />}
+            </div> : <Info icon={Lock} label="Email, work e-mail & phone" value="Hidden by your role" />}
           </section>
 
           {/* Title, seniority and team together */}
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><IdCard className="h-4 w-4 text-indigo-500" />Role & team</h2>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="col-span-2"><Info label="Title / role" value={emp.role} strong updated={upd.role} /></div>
-              {(emp.seniority || quickFor('hr')) ? <Info label="Seniority" value={<SeniorityBadge value={emp.seniority} size="md" />} updated={upd.seniority}
-                add={quickFor('hr') && <SeniorityPicker emp={emp} onSaved={quickSaved} />} /> : <Info label="Seniority" value="—" />}
-              {(emp.team || (quick && can.teams)) ? <Info icon={Users} label="Team" value={emp.team} updated={upd.team}
-                add={!emp.team && <QuickAdd emp={emp} field="team" label="team" onSaved={quickSaved} />} /> : <Info icon={Users} label="Team" value="—" />}
-              {(emp.experienceYears != null || quickFor('skills')) && <div className="col-span-2"><Info label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears}
+            {/* each detail in its own box, side by side where there's room */}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-3">
+              <div className="col-span-full"><Info boxed label="Title / role" value={emp.role} strong updated={upd.role} /></div>
+              {(emp.seniority || quickFor('hr')) ? <Info boxed label="Seniority" value={<SeniorityBadge value={emp.seniority} size="md" />} updated={upd.seniority}
+                add={quickFor('hr') && <SeniorityPicker emp={emp} onSaved={quickSaved} />} /> : <Info boxed label="Seniority" value="—" />}
+              {(emp.team || (quick && can.teams)) ? <Info boxed icon={Users} label="Team" value={emp.team} updated={upd.team}
+                add={!emp.team && <QuickAdd emp={emp} field="team" label="team" onSaved={quickSaved} />} /> : <Info boxed icon={Users} label="Team" value="—" />}
+              {(emp.experienceYears != null || quickFor('skills')) && <div className="col-span-full"><Info boxed label="Experience" value={`${emp.experienceYears} years`} updated={upd.experienceYears}
                 add={emp.experienceYears == null && <QuickAdd emp={emp} field="experienceYears" label="years of experience" type="number" placeholder="Years" onSaved={quickSaved} />} /></div>}
+              {emp.skills && (
+                <div className="col-span-full"><Info boxed label="Skills" updated={upd.skills}
+                  value={<div className="flex flex-wrap gap-1.5">{emp.skills.split(',').map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{s.trim()}</span>)}</div>} /></div>
+              )}
+              {!emp.skills && quickFor('skills') && <div className="col-span-full"><Info boxed label="Skills" add={<QuickAdd emp={emp} field="skills" label="skills" placeholder="Comma-separated, e.g. Java, SQL" onSaved={quickSaved} />} /></div>}
             </div>
-            {emp.skills && (
-              <div>
-                <p className="label flex items-center gap-1">Skills<UpdatedTag u={upd.skills} className="ml-auto" /></p>
-                <div className="flex flex-wrap gap-1.5">{emp.skills.split(',').map((s) => <span key={s} className="rounded-md bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{s.trim()}</span>)}</div>
-              </div>
-            )}
-            {!emp.skills && quickFor('skills') && <Info label="Skills" add={<QuickAdd emp={emp} field="skills" label="skills" placeholder="Comma-separated, e.g. Java, SQL" onSaved={quickSaved} />} />}
           </section>
 
           {/* Every date in order: hired, contract end / resignation, last working day */}
           <KeyDates emp={emp} upd={upd} today={today} quick={quickFor('hr')} quickSaved={quickSaved} />
 
-          <section className="card space-y-4 p-5">
-            <h2 className="flex items-center gap-2 font-semibold"><StickyNote className="h-4 w-4 text-indigo-500" />Notes<UpdatedTag u={upd.notes} className="ml-auto" /></h2>
-            {emp.notes && (
-                <p className="whitespace-pre-line text-sm text-slate-600 dark:text-slate-400">{emp.notes}</p>
-            )}
-            {!emp.notes && quickFor('skills') && <QuickAdd emp={emp} field="notes" label="a note" onSaved={quickSaved} />}
-            {!emp.notes && !quickFor('skills') && <p className="text-sm text-slate-500">No notes.</p>}
-          </section>
+          {/* the latest note; earlier ones in a pop-up. Adding needs "Add notes"; the author may change a note for 48 hours */}
+          <NotesSection emp={emp} onChanged={refresh} />
 
           <section className="card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-semibold"><Wallet className="h-4 w-4 text-indigo-500" />Financials</h2>
-            <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />
+            {can.see.unitPrice && <Info label="Unit price (PO)" value={cur ? `${money(rate, cur.currency)} / mo` : '—'} strong />}
             {/* each sensitive field follows its own permission; margins come from the server */}
             {can.see.budget && <Info label="Position budget" value={emp.positionBudget != null ? money(emp.positionBudget, cur?.currency) : '—'} updated={upd.positionBudget}
               add={emp.positionBudget == null && quickFor('budget') && <QuickAdd emp={emp} field="positionBudget" label="position budget" type="number" placeholder={cur?.currency ? `Amount in ${cur.currency}` : 'Amount'} onSaved={quickSaved} />} />}
@@ -430,7 +451,7 @@ export default function EmployeeProfile() {
         </div>
       </div>
       ) : (
-        <PersonalTab emp={emp} />
+        <Suspense fallback={<CardSkeleton lines={6} />}><PersonalTab emp={emp} /></Suspense>
       )}
 
       {/* Replacement confirmation */}
@@ -476,554 +497,16 @@ export default function EmployeeProfile() {
         <p className="text-xs">For someone who is leaving, set a <b>last working day</b> instead. Employees who appear on an issued invoice can’t be deleted.</p>
       </ConfirmDialog>
       {/* keyed on the date: opened right after saving it, it refills once the profile has reloaded */}
+      <Suspense fallback={null}>
       {askTa && <ReplacementEmailDialog key={`${emp.id}-${emp.lastWorkingDay}-${emp.currentAssignment?.id}`} emp={emp} onClose={() => setAskTa(false)} />}
       {resignOpen && <ResignModal emp={emp} canSetDate={can.emp.resign} onClose={() => setResignOpen(false)} onDone={onResigned} />}
       {blacklistOpen && <BlacklistModal emp={emp} onClose={() => setBlacklistOpen(false)} onDone={() => { setBlacklistOpen(false); refresh() }} />}
       {dropOpen && <DropModal emp={emp} onClose={() => setDropOpen(false)} onDone={(r) => { setDropOpen(false); r.messages.forEach((m, i) => (i === 0 ? toast.success('Marked as dropped', m) : toast.info('Workflow', m))); refresh() }} />}
       {pastOpen && <PastWorkModal employee={emp} onClose={() => setPastOpen(false)} onSaved={() => { setPastOpen(false); refresh() }} />}
       {fixing && <EditHistoryEntryModal employee={emp} entry={fixing} onClose={() => setFixing(null)} onSaved={() => { setFixing(null); refresh() }} />}
-      <EditModal open={editOpen} onClose={() => { setEditOpen(false); setFocusId(false) }} emp={emp} onSaved={refresh} focusId={focusId} />
-      <ReallocateModal open={transferOpen} onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />
-    </div>
-  )
-}
-
-const DROP_REASONS = ['Accepted another offer', 'Counter-offer from current employer', 'Salary expectations', 'Personal reasons', 'Relocation', 'No longer responding']
-
-/** A candidate waiting to join who turned the offer down: Dropped, with the reason; their position opens again. */
-function DropModal({ emp, onClose, onDone }) {
-  const toast = useToast()
-  const cur = emp.currentAssignment
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const save = async () => {
-    setBusy(true)
-    try { onDone(await api.post(`/api/employees/${emp.id}/drop`, { reason: reason.trim() })) }
-    catch (e) { toast.error('Could not mark as dropped', Object.values(e.fieldErrors || {})[0] || e.message) }
-    finally { setBusy(false) }
-  }
-  return (
-    <Modal open onClose={onClose} title={`${emp.fullName} dropped the offer`}
-      footer={<>
-        <button className="btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="btn-danger" disabled={busy || !reason.trim()} onClick={save} title={!reason.trim() ? 'Give the reason' : undefined}>
-          <UserX className="h-4 w-4" />Mark as dropped</button>
-      </>}>
-      <div className="space-y-4 text-sm">
-        <ul className="list-disc space-y-1 pl-5 text-slate-600 dark:text-slate-400">
-          <li>Their status becomes <b>Dropped</b>; the profile is kept read-only, like a resigned person's.</li>
-          <li>Their start on {cur ? <b>{cur.poNumber} / line {cur.lineNumber}</b> : 'the PO line'} ({fmtDate(emp.hireDate)}) is removed, so nothing is billed for them.</li>
-          <li>Their position opens again on <b>Opened Positions</b>, now replacing {emp.fullName}.</li>
-        </ul>
-        <Field label="Reason" hint="Required">
-          <textarea className="input" rows={2} maxLength={500} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why didn't they join?" />
-        </Field>
-        <div className="flex flex-wrap gap-1.5">
-          {DROP_REASONS.map((r) => (
-            <button key={r} type="button" onClick={() => setReason(r)}
-              className={`rounded-full px-2.5 py-1 text-xs ring-1 ${reason === r ? 'bg-indigo-600 text-white ring-indigo-600' : 'text-slate-600 ring-slate-200 hover:bg-slate-100 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800'}`}>{r}</button>
-          ))}
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-/** The Resign button: marks someone as resigned, with or without their last working day. */
-function ResignModal({ emp, canSetDate, onClose, onDone }) {
-  const toast = useToast()
-  const cur = emp.currentAssignment
-  const [reason, setReason] = useState(emp.resignationReason || '')
-  const [day, setDay] = useState('')
-  const [replace, setReplace] = useState(null)   // must be answered: open a vacancy to replace them?
-  const [dup, setDup] = useState(null)           // the line already has an open vacancy: confirm another
-  const [busy, setBusy] = useState(false)
-  const save = async (allowDuplicateVacancy = false) => {
-    setBusy(true)
-    try {
-      const res = await api.put(`/api/employees/${emp.id}/resign`, { reason: reason.trim() || null, requireReplacement: replace, allowDuplicateVacancy })
-      let messages = res.messages || []
-      if (day) {   // the date is known: set it now (the replacement decision above is kept)
-        try {
-          const set = await api.put(`/api/employees/${emp.id}/last-working-day`, { lastWorkingDay: day, requireReplacement: null })
-          messages = [...messages.slice(0, 1), ...(set.messages || [])]
-        } catch (e) {
-          toast.error('Marked as resigned, but the last working day was not saved', Object.values(e.fieldErrors || {})[0] || e.message)
-        }
-      }
-      onDone(messages, !!day, replace === true)
-    } catch (e) {
-      if (e.fieldErrors?.duplicateVacancy) { setDup(e.fieldErrors.duplicateVacancy); return }
-      toast.error('Could not mark as resigned', Object.values(e.fieldErrors || {})[0] || e.message)
-    } finally { setBusy(false) }
-  }
-  const choice = (value, label, hint) => (
-    <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 ${replace === value ? 'border-indigo-400 bg-indigo-50 dark:border-indigo-500/60 dark:bg-indigo-500/10' : 'border-slate-200 dark:border-slate-700'}`}>
-      <input type="radio" name="replace" className="mt-0.5" checked={replace === value} onChange={() => setReplace(value)} />
-      <span><b>{label}</b><span className="block text-xs text-slate-500 dark:text-slate-400">{hint}</span></span>
-    </label>
-  )
-  return (
-    <>
-      <Modal open={!dup} onClose={onClose} title={`Mark ${emp.fullName} as resigned`}
-        footer={<>
-          <button className="btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="btn-primary" disabled={busy || replace === null} onClick={() => save()}
-            title={replace === null ? 'Answer whether a replacement is needed' : undefined}><LogOut className="h-4 w-4" />Resign</button>
-        </>}>
-        <div className="space-y-4 text-sm">
-          <p className="text-slate-600 dark:text-slate-400">
-            They move to <b>Resigning</b> and stay on their PO line, billed as usual, until their last working day.
-          </p>
-          <Field label="Reason (optional)">
-            <textarea className="input" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-          {canSetDate && (
-            <Field label="Last working day (if known)">
-              <input type="date" className="input" min={emp.hireDate} value={day} onChange={(e) => setDay(e.target.value)} />
-            </Field>
-          )}
-          <div>
-            <p className="label">Create a vacant position to replace them?</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {choice(true, 'Yes, open a vacancy', cur
-                ? `On ${cur.poNumber}, line ${cur.lineNumber} at ${money(cur.monthlyRate, cur.currency)}/mo, available from the day after the last working day${day ? ` (${fmtDate(day)})` : ' once it is set'}.`
-                : 'They have no active PO line, so no vacancy can be opened.')}
-              {choice(false, 'No replacement', 'The PO slot is released after the last working day.')}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">If the resignation is undone, a vacancy opened here is removed.</p>
-          </div>
-          {!day && (
-            <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-              <CalendarX2 className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>No last working day yet: the profile will show it as missing, and people who get the
-                “Resigned without a last working day” notification will be reminded until it is set.</span>
-            </p>
-          )}
-        </div>
-      </Modal>
-      <ConfirmDialog open={!!dup} onClose={() => setDup(null)} onConfirm={() => { setDup(null); save(true) }} busy={busy} danger={false}
-        title="This line already has an open vacancy" confirmLabel="Open another vacancy">
-        <p>{dup}</p>
-        <p className="text-xs">If the existing vacancy is already meant to replace {emp.fullName}, cancel this and choose <b>No replacement</b>.</p>
-      </ConfirmDialog>
-    </>
-  )
-}
-
-/** Days from today as words: "today", "in 12 days", "3 months ago". */
-function fromToday(d, today) {
-  if (!d || !today) return null
-  const days = Math.round((new Date(d) - new Date(today)) / 86400000)
-  if (days === 0) return 'today'
-  const n = Math.abs(days)
-  const amount = n < 45 ? `${n} day${n === 1 ? '' : 's'}` : n < 548 ? `${Math.round(n / 30.4)} months` : `${(n / 365).toFixed(1).replace(/\.0$/, '')} years`
-  return days > 0 ? `in ${amount}` : `${amount} ago`
-}
-
-/**
- * Every date of the person on one timeline, earliest first: hired, contract end, resignation handed in, last working day.
- * Dates still ahead are drawn hollow. Notice period and recruiter sit under it.
- */
-function KeyDates({ emp, upd, today, quick, quickSaved }) {
-  const items = [
-    { key: 'hire', label: emp.exitType === 'DROPPED' ? 'Was to join' : 'Hired', date: emp.hireDate, u: upd.hireDate, tone: 'bg-emerald-500 ring-emerald-100 dark:ring-emerald-500/20' },
-    { key: 'contract', label: 'Contract end', date: emp.contractEndDate, u: upd.contractEndDate, tone: 'bg-indigo-500 ring-indigo-100 dark:ring-indigo-500/20',
-      add: !emp.contractEndDate && quick && <QuickAdd emp={emp} field="contractEndDate" label="contract end" type="date" onSaved={quickSaved} />,
-      missing: !emp.contractEndDate && 'Not set' },
-    (emp.resignedOn || emp.resignationReason) && { key: 'resigned', label: emp.exitType === 'DROPPED' ? 'Dropped the offer' : 'Resignation handed in', date: emp.resignedOn, detail: emp.resignationReason,
-      u: [upd.resignedOn, upd.resignationReason].filter(Boolean).sort((a, b) => b.at.localeCompare(a.at))[0], tone: 'bg-amber-500 ring-amber-100 dark:ring-amber-500/20',
-      missing: !emp.resignedOn && 'Date not recorded' },
-    emp.lastWorkingDay && { key: 'lwd', label: 'Last working day', date: emp.lastWorkingDay, u: upd.lastWorkingDay, tone: 'bg-rose-500 ring-rose-100 dark:ring-rose-500/20' },
-  ].filter(Boolean)
-  // dated first, in order; then the ones without a date
-  const order = { hire: 0, contract: 1, resigned: 2, lwd: 3 }
-  items.sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) || order[a.key] - order[b.key] : a.date ? -1 : b.date ? 1 : order[a.key] - order[b.key]))
-  const notice = /^\d+$/.test(emp.noticePeriod || '') ? `${emp.noticePeriod} days` : emp.noticePeriod
-  return (
-    <section className="card p-5">
-      <h2 className="mb-4 flex items-center gap-2 font-semibold"><CalendarDays className="h-4 w-4 text-indigo-500" />Key dates</h2>
-      <ol className="relative ml-1.5 space-y-4 border-l-2 border-slate-100 pl-5 dark:border-slate-800">
-        {items.map((it) => {
-          const ahead = it.date && today && it.date > today
-          return (
-            <li key={it.key} className="relative">
-              <span className={`absolute -left-[27px] top-1 h-3 w-3 rounded-full ring-4 ${ahead || !it.date ? 'border-2 border-current bg-white text-slate-300 ring-transparent dark:bg-slate-900 dark:text-slate-600' : it.tone}`} aria-hidden />
-              <p className="label flex items-center gap-2">{it.label}{it.u && <UpdatedTag u={it.u} className="ml-auto" />}</p>
-              {it.add || (
-                <p className="text-sm">
-                  {it.date ? <><span className="font-semibold">{fmtDate(it.date)}</span> <span className="text-xs text-slate-500">· {fromToday(it.date, today)}</span></> : <span className="text-slate-500">{it.missing}</span>}
-                </p>
-              )}
-              {it.detail && <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">Reason: {it.detail}</p>}
-            </li>
-          )
-        })}
-      </ol>
-      {(emp.noticePeriod || emp.recruiter || quick) && (
-        <div className="mt-5 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4 dark:border-slate-800">
-          {(emp.noticePeriod || quick) && <Info label="Notice period" value={notice} updated={upd.noticePeriod}
-            add={!emp.noticePeriod && <QuickAdd emp={emp} field="noticePeriod" label="notice period" placeholder="e.g. 30 (days) or 1 month" onSaved={quickSaved} />} />}
-          {(emp.recruiter || quick) && <Info label="Recruiter" value={emp.recruiter} updated={upd.recruiter}
-            add={!emp.recruiter && <QuickAdd emp={emp} field="recruiter" label="recruiter" onSaved={quickSaved} />} />}
-        </div>
-      )}
-    </section>
-  )
-}
-
-function Info({ label, value, icon: Icon, strong, updated, add }) {
-  return (
-    <div className="min-w-0">
-      <p className="label flex items-center gap-2">{label}{updated && <UpdatedTag u={updated} className="ml-auto" />}</p>
-      {add || <p className={`flex items-center gap-1.5 truncate text-sm ${strong ? 'font-semibold' : ''}`}>{Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-slate-400" />}{value}</p>}
-    </div>
-  )
-}
-
-function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
-  const toast = useToast()
-  const { can } = useAuth()   // fields the role can't see aren't shown; the server keeps their stored values
-  const { date } = useSystem()
-  const [f, setF] = useState(null)
-  const [endFollows, setEndFollows] = useState(true)   // contract end follows the hire date until typed in by hand
-  const [endChanged, setEndChanged] = useState(false)
-  const [errors, setErrors] = useState({})
-  // shown as the resignation date: the date typed in here, else the last working day set from the Resignation panel
-  const leavingOn = emp.resignedOn ?? emp.lastWorkingDay ?? ''
-  useEffect(() => {
-    if (open) {
-      setF({ employeeId: emp.employeeId, fullName: emp.fullName, email: emp.email ?? '', phone: emp.phone ?? '', role: emp.role, hireDate: emp.hireDate,
-        monthlySalary: emp.monthlySalary ?? '', skills: emp.skills ?? '', experienceYears: emp.experienceYears ?? '',
-        shortName: emp.shortName ?? '', team: emp.team ?? '', recruiter: emp.recruiter ?? '', seniority: emp.seniority ?? '', noticePeriod: emp.noticePeriod ?? '',
-        positionBudget: emp.positionBudget ?? '', resignationReason: emp.resignationReason ?? '', resignedOn: leavingOn, notes: emp.notes ?? '', contractEndDate: emp.contractEndDate ?? '' })
-      setErrors({})
-      setEndFollows(true); setEndChanged(false)
-    }
-  }, [open, emp])
-  if (!f) return null
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
-  // changing the hire date moves the contract end with it (one-year terms), unless it was set by hand here
-  const setHire = (e) => {
-    const hireDate = e.target.value
-    if (endFollows && hireDate) {
-      const end = contractEndFromHire(hireDate, date?.systemDate)
-      setF({ ...f, hireDate, contractEndDate: end }); setEndChanged(end !== (emp.contractEndDate ?? ''))
-    } else setF({ ...f, hireDate })
-  }
-  const setEnd = (e) => { setEndFollows(false); setEndChanged(false); setF({ ...f, contractEndDate: e.target.value }) }
-  const num = (v) => (v === '' ? null : Number(v))
-  // the date was there and the field was emptied: they are not leaving after all (back to Hired)
-  const withdrawn = !!leavingOn && !f.resignedOn
-  const save = async () => {
-    try {
-      const resignedOn = f.resignedOn === leavingOn ? (emp.resignedOn ?? null) : (f.resignedOn || null)
-      await api.put(`/api/employees/${emp.id}`, {
-        employeeId: f.employeeId, fullName: f.fullName, email: f.email || null, phone: f.phone || null, role: f.role,
-        hireDate: f.hireDate || null, monthlySalary: num(f.monthlySalary), skills: f.skills, experienceYears: num(f.experienceYears),
-        extra: {
-          shortName: f.shortName, team: f.team, recruiter: f.recruiter, seniority: f.seniority, noticePeriod: f.noticePeriod,
-          positionBudget: num(f.positionBudget), resignationReason: f.resignationReason, resignedOn, notes: f.notes, contractEndDate: f.contractEndDate || null,
-        },
-      })
-      if (withdrawn) {
-        const res = await api.put(`/api/employees/${emp.id}/withdraw-resignation`)
-        toast.success(`${f.employeeId} is back to Hired`, res.messages?.join(' ') || 'Resignation removed.')
-      } else toast.success('Profile updated', f.employeeId)
-      onSaved(); onClose()
-    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save', errorText(e)) }
-  }
-  const err = (k) => (errors[k] ? 'input-error' : '')
-  return (
-    <Modal open={open} onClose={onClose} title={`Edit ${emp.employeeId}`} width="max-w-3xl"
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save}>Save changes</button></>}>
-      {Object.values(can.edit).some((v) => !v) && (
-        <p className="mb-3 text-xs text-slate-500">Greyed-out fields need another permission (Administration → the user's role).</p>
-      )}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <fieldset disabled={!can.edit.nameId} className="contents"><Field label="Employee ID / HR code" required error={errors.employeeId} hint="Locked once billed on an invoice"><input className={`input ${err('employeeId')}`} value={f.employeeId} onChange={set('employeeId')} autoFocus={focusId} onFocus={(e) => focusId && e.target.select()} /></Field></fieldset>
-        <fieldset disabled={!can.edit.nameId} className="contents"><Field label="Full name" required error={errors.fullName} className="sm:col-span-2"><input className="input" value={f.fullName} onChange={set('fullName')} /></Field></fieldset>
-        <fieldset disabled={!can.edit.nameId} className="contents"><Field label="Short name"><input className="input" value={f.shortName} onChange={set('shortName')} /></Field></fieldset>
-        {can.see.contacts && <>
-          <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field></fieldset>
-          <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field></fieldset>
-        </>}
-        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Title / role" required error={errors.role}><input className="input" value={f.role} onChange={set('role')} /></Field></fieldset>
-        <Field label="Team"><TeamInput value={f.team} disabled={!can.teams} title={can.teams ? undefined : "Setting the team needs the \"Teams\" permission"} onChange={(v) => set('team')({ target: { value: v } })} /></Field>
-        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Hire date" required={!emp.hireDatePending} error={errors.hireDate} hint={emp.hireDatePending && !f.hireDate ? 'Not known yet: enter it once it is, and they go on the PO line from that day' : undefined}>
-          <input type="date" className="input" value={f.hireDate ?? ''} onChange={setHire} /></Field></fieldset>
-        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Contract end date" hint={endChanged ? 'Updated from the new hire date (one-year terms). Change it if needed.' : endFollows ? 'Follows the hire date when you change it' : 'Set by hand'}>
-          <input type="date" className={`input ${endChanged ? 'border-cyan-400 ring-2 ring-cyan-400/20' : ''}`} value={f.contractEndDate} onChange={setEnd} />
-        </Field></fieldset>
-        {can.see.salary && <fieldset disabled={!can.edit.salary} className="contents"><Field label="Current salary" error={errors.monthlySalary}><input type="number" className="input" value={f.monthlySalary} onChange={set('monthlySalary')} /></Field></fieldset>}
-        {can.see.budget && <fieldset disabled={!can.edit.budget} className="contents"><Field label="Position budget" hint="Paid after our margin" error={errors['extra.positionBudget']}><input type="number" className="input" value={f.positionBudget} onChange={set('positionBudget')} /></Field></fieldset>}
-        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Notice period"><input className="input" value={f.noticePeriod} onChange={set('noticePeriod')} placeholder="e.g. 30" /></Field></fieldset>
-        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Seniority"><SeniorityInput value={f.seniority} onChange={(v) => set('seniority')({ target: { value: v } })} /></Field></fieldset>
-        <fieldset disabled={!can.edit.hr} className="contents"><Field label="Recruiter"><input className="input" value={f.recruiter} onChange={set('recruiter')} /></Field></fieldset>
-        <fieldset disabled={!can.edit.skills} className="contents"><Field label="Experience (years)"><input type="number" className="input" value={f.experienceYears} onChange={set('experienceYears')} /></Field></fieldset>
-        <fieldset disabled={!can.edit.resign} className="contents"><Field label="Resignation date" hint={withdrawn
-          ? 'Removed: saving puts them back to Hired as a working employee (back on their PO line)'
-          : 'The last working day: Resigned once it has passed (Resigning until then); the contract ends on it. Clear it to undo the resignation.'}>
-          <input type="date" className="input" min={f.hireDate || undefined} value={f.resignedOn}
-            onChange={(e) => { const d = e.target.value; if (d) { setEndFollows(false); setEndChanged(false) } setF({ ...f, resignedOn: d, contractEndDate: d || f.contractEndDate }) }} />
-        </Field></fieldset>
-        <fieldset disabled={!can.edit.resign} className="contents"><Field label="Resignation reason" className="sm:col-span-2"><input className="input" value={f.resignationReason} onChange={set('resignationReason')} /></Field></fieldset>
-        <fieldset disabled={!can.edit.skills} className="contents"><Field label="Skills" className="sm:col-span-3"><input className="input" value={f.skills} onChange={set('skills')} /></Field></fieldset>
-        <fieldset disabled={!can.edit.skills} className="contents"><Field label="Notes" className="sm:col-span-3"><textarea rows={3} className="input" value={f.notes} onChange={set('notes')} /></Field></fieldset>
-      </div>
-    </Modal>
-  )
-}
-
-/** Scheduled and applied salary increases (annual increase imports). */
-/** Salary changes on the profile: applied and scheduled ones, and (with edit rights) scheduling a change from a month. */
-function SalaryChanges({ emp, currency, canSchedule }) {
-  const { version, refresh } = useSystem()
-  const toast = useToast()
-  const [rows, setRows] = useState([])
-  const [open, setOpen] = useState(false)
-  const [cancelling, setCancelling] = useState(null)
-  const load = () => api.get(`/api/employees/${emp.id}/salary-changes`).then(setRows).catch(() => setRows([]))
-  useEffect(() => { load() }, [emp.id, version]) // eslint-disable-line react-hooks/exhaustive-deps
-  const shown = rows.filter((r) => r.status !== 'CANCELLED')
-  if (!shown.length && !canSchedule) return null
-  const pct = (r) => `${Number(r.increasePct) > 0 ? '+' : ''}${+Number(r.increasePct).toFixed(1)}%`
-  const cancel = async () => {
-    try { await api.post(`/api/employees/${emp.id}/salary-changes/${cancelling.id}/cancel`); toast.success('Salary change cancelled', `From ${fmtDate(cancelling.effectiveDate)}`); setCancelling(null); load() }
-    catch (e) { toast.error('Could not cancel', errorText(e)) }
-  }
-  return (
-    <div>
-      <div className="flex items-center gap-2">
-        <p className="label mb-0 flex-1">Salary changes</p>
-        {canSchedule && <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setOpen(true)} title="Change the salary from a month you choose (applied automatically on that day)"><CalendarClock className="h-3.5 w-3.5" />Schedule a change</button>}
-      </div>
-      {shown.length === 0 ? <p className="text-xs text-slate-500">None yet. Schedule one to change the salary from a later month.</p> : (
-        <ul className="mt-1 space-y-1 text-sm">
-          {shown.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-baseline gap-x-2">
-              <span className={`rounded px-1.5 text-[11px] font-semibold ${r.status === 'APPLIED' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' : 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300'}`}>
-                {r.status === 'APPLIED' ? 'Applied' : 'Scheduled'}
-              </span>
-              <span className="tabular-nums">{r.targetSalary != null ? money(r.targetSalary, currency) : pct(r)} from {fmtDate(r.effectiveDate)}</span>
-              <span className="text-xs tabular-nums text-slate-500">
-                {r.status === 'APPLIED' ? `${money(r.oldSalary, currency)} → ${money(r.newSalary, currency)}` : r.targetSalary != null ? `(${pct(r)})` : r.projectedSalary != null ? `→ ${money(r.projectedSalary, currency)}` : ''}
-              </span>
-              {r.note && <span className="text-xs text-slate-500">· {r.note}</span>}
-              {canSchedule && r.status === 'SCHEDULED' && <button className="text-xs text-rose-600 hover:underline" onClick={() => setCancelling(r)}>Cancel</button>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {open && <ScheduleSalaryDialog emp={emp} currency={currency} onClose={() => setOpen(false)} onDone={() => { setOpen(false); load(); refresh() }} />}
-      <ConfirmDialog open={!!cancelling} onClose={() => setCancelling(null)} onConfirm={cancel} title="Cancel this salary change?" confirmLabel="Cancel the change">
-        <p>The change from <b>{cancelling && fmtDate(cancelling.effectiveDate)}</b> won't be applied. The salary stays as it is.</p>
-      </ConfirmDialog>
-    </div>
-  )
-}
-
-function ScheduleSalaryDialog({ emp, currency, onClose, onDone }) {
-  const toast = useToast()
-  const { date } = useSystem()
-  const thisMonth = (date?.systemDate || new Date().toISOString()).slice(0, 7)
-  const next = (() => { const [y, m] = thisMonth.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}` })()
-  const [month, setMonth] = useState(next)
-  const [mode, setMode] = useState('amount')
-  const [value, setValue] = useState('')
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [errors, setErrors] = useState({})
-  const current = Number(emp.monthlySalary || 0)
-  const n = Number(value)
-  const after = !value ? null : mode === 'amount' ? n : current * (1 + n / 100)
-  const diff = after == null || !current ? null : after - current
-  const save = async () => {
-    setBusy(true); setErrors({})
-    try {
-      await api.post(`/api/employees/${emp.id}/salary-changes`, { effectiveDate: `${month}-01`, newSalary: mode === 'amount' ? n : null, increasePct: mode === 'pct' ? n : null, note: note.trim() || null })
-      toast.success(month === thisMonth ? 'Salary changed' : 'Salary change scheduled', `${emp.fullName}: ${money(after, currency)} from ${fmtDate(`${month}-01`)}`)
-      onDone()
-    } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not schedule', Object.values(e.fieldErrors || {})[0] || e.message) } finally { setBusy(false) }
-  }
-  return (
-    <Modal open onClose={onClose} title={`Schedule a salary change · ${emp.fullName}`} width="max-w-lg"
-      footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn-primary" onClick={save} disabled={busy || !value || !month || !(n > (mode === 'amount' ? 0 : -100))}>{busy ? <Spinner className="h-4 w-4" /> : <CalendarClock className="h-4 w-4" />}{month === thisMonth ? 'Change now' : 'Schedule'}</button></>}>
-      <div className="space-y-3">
-        <p className="text-sm text-slate-500">Current salary: <b className="text-slate-800 dark:text-slate-100">{emp.monthlySalary != null ? money(emp.monthlySalary, currency) : 'not set'}</b>. The new salary starts on the first day of the month you choose; the daily job applies it then, so the salary stays as it is until that day.</p>
-        <Field label="Starting from (month)" error={errors.effectiveDate}>
-          <input type="month" className="input" min={thisMonth} value={month} onChange={(e) => setMonth(e.target.value)} />
-        </Field>
-        <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700" role="group">
-          {[['amount', 'New salary'], ['pct', 'Percentage']].map(([k, l]) => (
-            <button key={k} className={`rounded-md px-3 py-1.5 ${mode === k ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300'}`} onClick={() => { setMode(k); setValue('') }} aria-pressed={mode === k}>{l}</button>
-          ))}
-        </div>
-        <Field label={mode === 'amount' ? `New monthly salary${currency ? ` (${currency})` : ''}` : 'Change (%)'} error={errors.newSalary || errors.increasePct}>
-          <input type="number" className="input" step={mode === 'amount' ? '100' : '0.5'} value={value} onChange={(e) => setValue(e.target.value)} placeholder={mode === 'amount' ? 'e.g. 35000' : 'e.g. 10 (or -5 for a cut)'} autoFocus />
-        </Field>
-        {after != null && current > 0 && (
-          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm tabular-nums dark:bg-slate-800/60">
-            {money(current, currency)} → <b>{money(after, currency)}</b>
-            <span className={`ml-2 text-xs ${diff >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{diff >= 0 ? '+' : ''}{money(diff, currency)} ({diff >= 0 ? '+' : ''}{((diff / current) * 100).toFixed(1)}%)</span>
-            <span className="block text-xs text-slate-500">from {fmtDate(`${month}-01`)}</span>
-          </p>
-        )}
-        <Field label="Note (optional)"><input className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Promotion to Senior, approved by …" /></Field>
-      </div>
-    </Modal>
-  )
-}
-
-/** A position filled before the hiring date was known: set it here (they go on the PO line from that day). */
-function HireDatePendingBanner({ emp, canSet, onSet }) {
-  const toast = useToast()
-  const [day, setDay] = useState('')
-  const [busy, setBusy] = useState(false)
-  const save = async () => {
-    setBusy(true)
-    try {
-      const res = await api.put(`/api/employees/${emp.id}/hire-date`, { hireDate: day })
-      const a = res.currentAssignment
-      toast.success('Hiring date set', `${fmtDate(day)}${a ? ` · on PO ${a.poNumber} line ${a.lineNumber} from ${fmtDate(a.startDate)}` : ''}`)
-      onSet()
-    } catch (e) { toast.error('Could not set it', Object.values(e.fieldErrors || {})[0] || errorText(e)) } finally { setBusy(false) }
-  }
-  return (
-    <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-      <Clock className="h-5 w-5 shrink-0" />
-      <p className="min-w-0 flex-1">The <b>hiring date isn't set</b> yet. {emp.fullName.split(' ')[0]} holds the position, but goes on the PO line (and is billed) only from that date.{emp.systemEmployeeId ? ' Their Employee ID is temporary too.' : ''}</p>
-      {canSet && <div className="flex items-end gap-2">
-        <input type="date" className="input py-1.5" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Hiring date" />
-        <button className="btn-primary whitespace-nowrap" disabled={!day || busy} onClick={save}>Set hiring date</button>
-      </div>}
-    </div>
-  )
-}
-
-/** The update the Edit window sends, built from the profile as it is with only the given fields changed. */
-function updateBody(emp, changes) {
-  const v = (k) => (k in changes ? changes[k] : emp[k])
-  return {
-    employeeId: emp.employeeId, fullName: emp.fullName, email: v('email') || null, phone: v('phone') || null, role: v('role'),
-    hireDate: emp.hireDate, monthlySalary: v('monthlySalary') ?? null, skills: v('skills') ?? '', experienceYears: v('experienceYears') ?? null,
-    extra: {
-      shortName: emp.shortName ?? '', team: v('team') ?? '', recruiter: v('recruiter') ?? '', seniority: v('seniority') ?? '', noticePeriod: v('noticePeriod') ?? '',
-      positionBudget: v('positionBudget') ?? null, resignationReason: emp.resignationReason ?? '', resignedOn: emp.resignedOn || null,
-      notes: v('notes') ?? '', contractEndDate: v('contractEndDate') || null,
-    },
-  }
-}
-
-const NUMERIC = ['monthlySalary', 'positionBudget', 'experienceYears']
-
-/**
- * A "+" next to an empty profile field: opens a small box right there to fill just that field, saved like the Edit
- * window (same checks, recorded in the profile's history). Enter saves, Esc cancels.
- */
-function QuickAdd({ emp, field, label, type = 'text', placeholder, onSaved }) {
-  const toast = useToast()
-  const [open, setOpen] = useState(false)
-  const [value, setValue] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(null)
-  const close = () => { setOpen(false); setValue(''); setError(null) }
-  const save = async () => {
-    const raw = value.trim()
-    if (!raw) { setError('Enter a value, or press Esc'); return }
-    const val = NUMERIC.includes(field) ? Number(raw) : raw
-    if (NUMERIC.includes(field) && (Number.isNaN(val) || val < 0)) { setError('Enter a positive number'); return }
-    setSaving(true)
-    try {
-      const d = await api.put(`/api/employees/${emp.id}`, updateBody(emp, { [field]: val }))
-      toast.success(`${label.charAt(0).toUpperCase()}${label.slice(1)} added`, emp.employeeId)
-      close(); onSaved(d)
-    } catch (e) {
-      setError((e.fieldErrors && (e.fieldErrors[field] || Object.values(e.fieldErrors)[0])) || errorText(e))
-    } finally { setSaving(false) }
-  }
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} title={`Add ${label}`} aria-label={`Add ${label}`}
-        className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-600 dark:text-slate-400 dark:hover:border-indigo-400 dark:hover:bg-indigo-500/10 dark:hover:text-indigo-300">
-        <Plus className="h-3.5 w-3.5" />Add
-      </button>
-    )
-  }
-  return (
-    <div className="mt-1">
-      <div className="flex items-center gap-1.5">
-        <input autoFocus type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined}
-          className={`input h-8 min-w-0 flex-1 px-2 py-1 text-sm ${error ? 'input-error' : ''}`} value={value} placeholder={placeholder} disabled={saving}
-          onChange={(e) => { setValue(e.target.value); setError(null) }} aria-label={label}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') { e.preventDefault(); close() } }} />
-        <button type="button" className="btn-primary h-8 shrink-0 px-2.5 py-0 text-xs" onClick={save} disabled={saving}>{saving ? '…' : 'Save'}</button>
-        <button type="button" className="btn-secondary h-8 shrink-0 px-2 py-0 text-xs" onClick={close} disabled={saving} aria-label="Cancel"><X className="h-3.5 w-3.5" /></button>
-      </div>
-      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
-    </div>
-  )
-}
-
-/**
- * Seniority right on the profile: a dropdown (Junior, Mid, Senior, Custom…). A level saves as soon as it is picked;
- * "Custom…" opens a box to type your own level, saved with the Save button or Enter.
- */
-function SeniorityPicker({ emp, onSaved }) {
-  const toast = useToast()
-  const current = emp.seniority || ''
-  const known = SENIORITY_LEVELS.includes(current)
-  const [custom, setCustom] = useState(!!current && !known)
-  const [text, setText] = useState(known ? '' : current)
-  const [saving, setSaving] = useState(false)
-  const save = async (value) => {
-    const v = (value || '').trim()
-    if (v === current) return
-    setSaving(true)
-    try {
-      const d = await api.put(`/api/employees/${emp.id}`, updateBody(emp, { seniority: v }))
-      toast.success(v ? `Seniority set to ${v}` : 'Seniority cleared', emp.employeeId)
-      onSaved(d)
-    } catch (e) { toast.error('Could not save the seniority', errorText(e)) } finally { setSaving(false) }
-  }
-  const pick = (e) => {
-    const v = e.target.value
-    if (v === '__custom__') { setCustom(true); setText(known ? '' : current); return }
-    setCustom(false); save(v)
-  }
-  return (
-    <div className="mt-0.5 flex items-center gap-1.5">
-      <select className={`input h-8 px-2 py-1 text-sm ${custom ? 'w-32 shrink-0' : 'w-full max-w-[12rem]'}`} disabled={saving} aria-label="Seniority"
-        value={custom ? '__custom__' : known ? current : ''} onChange={pick}>
-        <option value="">Not set</option>
-        {SENIORITY_LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-        <option value="__custom__">Custom…</option>
-      </select>
-      {custom && <>
-        <input autoFocus className="input h-8 min-w-0 flex-1 px-2 py-1 text-sm" maxLength={50} placeholder="Type the level, e.g. Lead" value={text} disabled={saving}
-          aria-label="Custom seniority" onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (text.trim()) save(text) } }} />
-        <button type="button" className="btn-primary h-8 shrink-0 px-2.5 py-0 text-xs" disabled={saving || !text.trim() || text.trim() === current} onClick={() => save(text)}>Save</button>
-      </>}
-    </div>
-  )
-}
-
-/** The Personal tab: what only people with "Personal documents" may see. */
-function PersonalTab({ emp }) {
-  return (
-    <div className="grid gap-7 lg:grid-cols-3">
-      <div className="space-y-7 lg:col-span-2">
-        <AttachmentsSection emp={emp} canEdit personal />
-      </div>
-      <div className="space-y-7">
-        <section className="card p-5 text-sm text-slate-600 dark:text-slate-300">
-          <h2 className="mb-2 flex items-center gap-2 font-semibold text-slate-900 dark:text-white"><Lock className="h-4 w-4 text-rose-500" />Private to this tab</h2>
-          <p>Only people given <b>Personal documents</b> in Users &amp; Roles (and administrators) see this tab. Everyone else sees the Overview only.</p>
-          <p className="mt-2">Adding or removing a document is recorded in the history by type and file name; the notes on it are not.</p>
-        </section>
-      </div>
+      {editOpen && <EditModal open onClose={() => { setEditOpen(false); setFocusId(false) }} emp={emp} onSaved={refresh} focusId={focusId} />}
+      {transferOpen && <ReallocateModal open onClose={() => setTransferOpen(false)} emp={emp} current={cur} onSaved={refresh} />}
+      </Suspense>
     </div>
   )
 }

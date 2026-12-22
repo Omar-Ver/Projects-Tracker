@@ -3,13 +3,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   UserPlus, KeyRound, Trash2, Copy, Check, Search, Plus, Pencil, ShieldCheck, Lock, Users as UsersIcon,
-  LayoutGrid, EyeOff, Wrench, Power, Bell,
+  LayoutGrid, EyeOff, Wrench, Power, Bell, ChevronDown,
 } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useToast } from '../context'
 import { fmtDateTime } from '../format'
-import { ConfirmDialog, Field, IconButton, Modal, PageHeader, Spinner, Tabs, Toggle, copyText } from '../components/ui'
+import { ActionMenu, ConfirmDialog, Field, IconButton, Modal, PageHeader, Tabs, Toggle, copyText, CardSkeleton, TableSkeleton } from '../components/ui'
 import { AdminDelegations } from '../components/Delegation'
+import { EXTRA_TEXT, ExtraBadge, ExtraEditor } from '../components/ExtraPermissions'
 
 const KINDS = [
   { key: 'SECTION', title: 'Sections they can open', hint: 'Pages in the sidebar.', icon: LayoutGrid },
@@ -30,10 +31,10 @@ export default function Administration() {
   return (
     <div>
       <PageHeader title="Users & Roles" subtitle="Who can sign in, and what each role can open, see and change. Changes apply on the user's next click." />
-      <div className="mb-5">
+      <div className="mb-4 sm:mb-5">
         <Tabs active={tab} onChange={setTab} tabs={[{ key: 'users', label: 'Users' }, { key: 'roles', label: 'Roles & permissions' }, { key: 'delegations', label: 'Delegations' }]} />
       </div>
-      {!catalog ? <div className="flex justify-center p-16"><Spinner /></div>
+      {!catalog ? <CardSkeleton lines={8} />
         : tab === 'users' ? <UsersPanel catalog={catalog} onRolesChanged={loadCatalog} goRoles={() => setTab('roles')} />
           : tab === 'delegations' ? <AdminDelegations catalog={catalog} />
             : <RolesPanel catalog={catalog} onChanged={loadCatalog} />}
@@ -73,24 +74,74 @@ function summary(perms, catalog) {
   return [a.sees, a.hidden && `no ${a.hidden.replace(/, /g, ' or ')}`, a.changes === 'Read-only' ? 'read-only' : `changes: ${a.changes}`].filter(Boolean).join(' · ')
 }
 
-/** The same, laid out as labelled lines that wrap inside a table cell or card. */
-function AccessSummary({ perms, catalog }) {
+/** The same, laid out as labelled lines that wrap inside a table cell or card. extra: what this person has on top of their role. */
+function AccessSummary({ perms, catalog, extra = [] }) {
+  // the role's own part reads as usual; the extras get their own line, in their own colour
   const a = accessParts(perms, catalog)
+  const ofRole = extra.length && a ? accessParts(perms.filter((p) => !extra.includes(p)), catalog) : a
   if (!a) return <span className="font-medium text-slate-700 dark:text-slate-200">Everything (administrator)</span>
   const row = (label, text, cls = '') => (
     <p className="flex gap-2"><span className="w-[4.5rem] shrink-0 font-semibold uppercase tracking-wide text-[10px] leading-4 text-slate-400">{label}</span><span className={`min-w-0 break-words ${cls}`}>{text}</span></p>
   )
   return (
     <div className="space-y-1 whitespace-normal">
-      {row('Sees', a.sees)}
+      {row('Sees', ofRole.sees)}
       {a.hidden && row('Hidden', a.hidden, 'text-amber-700 dark:text-amber-400')}
-      {row('Changes', a.changes)}
-      {a.notified && row('Notified', a.notified, a.notified === 'None' ? 'text-slate-400' : '')}
+      {row('Changes', ofRole.changes)}
+      {ofRole.notified && row('Notified', ofRole.notified, ofRole.notified === 'None' ? 'text-slate-400' : '')}
+      {extra.length > 0 && row('Extra', catalog.permissions.filter((p) => extra.includes(p.key)).map((p) => p.label).join(', '), `font-semibold ${EXTRA_TEXT}`)}
     </div>
   )
 }
 
 // ====================================================================== users
+
+/** Account state as a word and its colour. */
+const accountStatus = (u) => (!u.enabled ? { label: 'Deactivated', cls: 'text-rose-600 dark:text-rose-400', pill: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' }
+  : u.mustChangePassword ? { label: 'Temporary password', cls: 'text-amber-700 dark:text-amber-400', pill: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300' }
+    : { label: 'Active', cls: 'text-emerald-700 dark:text-emerald-400', pill: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' })
+
+/** Phones: one compact row per user (name, status, role); sign-in details and access fold away; actions in a menu. */
+function UserCard({ u, self, catalog, busy, onEdit, onConfirm, onEnable }) {
+  const st = accountStatus(u)
+  const more = [
+    u.enabled
+      ? !self && { label: 'Deactivate', icon: Power, onClick: () => onConfirm('disable') }
+      : !busy && { label: 'Reactivate', icon: Power, onClick: onEnable },
+    { label: 'Reset password', icon: KeyRound, onClick: () => onConfirm('reset') },
+    !self && { label: 'Delete user', icon: Trash2, danger: true, onClick: () => onConfirm('delete') },
+  ].filter(Boolean)
+  return (
+    <li className={`px-4 py-3 ${!u.enabled ? 'opacity-60' : ''}`}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold leading-5">
+            <span className="break-words">{u.fullName}</span>
+            {self && <span className="text-xs font-normal text-slate-400">(you)</span>}
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.pill}`}>{st.label}</span>
+          </p>
+          {u.title && <p className="mt-0.5 text-[13px] font-medium">{u.title}</p>}
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[13px] text-slate-600 dark:text-slate-300"><span>{u.roleLabel}</span><ExtraBadge count={u.extraPermissions?.length} /></p>
+          <p className="truncate font-mono text-xs text-slate-500">{u.username}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button className="btn-secondary h-10 w-10 px-0" onClick={onEdit} title="Edit user" aria-label={`Edit ${u.fullName}`}><Pencil className="h-4 w-4" /></button>
+          <ActionMenu items={more} label={`More actions for ${u.fullName}`} className="h-10 w-10 justify-center" />
+        </div>
+      </div>
+      <details className="group mt-1">
+        <summary className="inline-flex min-h-[2rem] cursor-pointer list-none items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-cyan-300 [&::-webkit-details-marker]:hidden">
+          Access & details<ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
+        </summary>
+        <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400">
+          {(u.hrCode || u.email) && <p className="break-words">{[u.hrCode, u.email].filter(Boolean).join(' · ')}</p>}
+          <p>Last sign-in: {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'never'}</p>
+          <AccessSummary perms={u.permissions} extra={u.extraPermissions} catalog={catalog} />
+        </div>
+      </details>
+    </li>
+  )
+}
 
 function UsersPanel({ catalog, onRolesChanged, goRoles }) {
   const { user: me, refresh: refreshMe } = useAuth()
@@ -109,8 +160,9 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
   const list = useMemo(() => (rows || []).filter((u) => {
     if (show === 'active' && !u.enabled) return false
     if (show === 'inactive' && u.enabled) return false
+    if (show === 'extra' && !u.extraPermissions?.length) return false
     const n = q.trim().toLowerCase()
-    return !n || [u.fullName, u.username, u.roleLabel, u.hrCode, u.email].some((s) => s?.toLowerCase().includes(n))
+    return !n || [u.fullName, u.title, u.username, u.roleLabel, u.hrCode, u.email].some((s) => s?.toLowerCase().includes(n))
   }), [rows, q, show])
 
   const setEnabled = async (u, enabled) => {
@@ -141,24 +193,30 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
 
   return (
     <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 p-4 dark:border-slate-800">
-        <div className="min-w-[16rem] flex-1">
+      <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="min-w-0 flex-1 sm:min-w-[16rem]">
           <h2 className="font-semibold">Users{rows && <span className="ml-2 text-sm font-normal text-slate-500">{active} active · {rows.length - active} deactivated</span>}</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Permissions come from each user's role (<button className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={goRoles}>manage roles</button>).</p>
+          <p className="text-[13px] text-slate-500 dark:text-slate-400 sm:text-sm">Permissions come from each user's role (<button className="font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={goRoles}>manage roles</button>).</p>
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="relative min-w-0 flex-1 sm:flex-none">
+        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <div className="relative col-span-2 min-w-0 sm:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className="input w-full pl-9 sm:w-56" placeholder="Search users…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search users" />
           </div>
-          <select className="input w-auto" value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
-            <option value="all">All users</option><option value="active">Active</option><option value="inactive">Deactivated</option>
+          <select className="input w-full sm:w-auto" value={show} onChange={(e) => setShow(e.target.value)} aria-label="Show">
+            <option value="all">All users</option><option value="active">Active</option><option value="inactive">Deactivated</option><option value="extra">With extra permissions</option>
           </select>
           <button className="btn-primary" onClick={() => setEditing({})}><UserPlus className="h-4 w-4" />Add user</button>
         </div>
       </div>
+      <ul className="divide-y divide-slate-100 dark:divide-slate-800 md:hidden">
+        {list.map((u) => (
+          <UserCard key={u.id} u={u} self={u.username === me.username} catalog={catalog} busy={busy}
+            onEdit={() => setEditing(u)} onEnable={() => setEnabled(u, true)} onConfirm={(kind) => setConfirm({ kind, user: u })} />
+        ))}
+      </ul>
       <div className="overflow-x-auto">
-        <table className="table-stack min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+        <table className="table-stack hidden min-w-full divide-y divide-slate-200 dark:divide-slate-800 md:table">
           <thead><tr><th className="th">User</th><th className="th">Role</th><th className="th">Access</th><th className="th">Status</th><th className="th" /></tr></thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {list.map((u) => {
@@ -167,17 +225,14 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
                 <tr key={u.id} className={`align-top hover:bg-slate-50 dark:hover:bg-slate-800/40 ${!u.enabled ? 'opacity-60' : ''}`}>
                   <td className="td">
                     <p className="font-semibold">{u.fullName}{self && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}</p>
+                    {u.title && <p className="text-[13px] text-slate-700 dark:text-slate-200">{u.title}</p>}
                     <p className="font-mono text-xs text-slate-500">{u.username}</p>
                     {(u.hrCode || u.email) && <p className="text-[11px] text-slate-500">{[u.hrCode, u.email].filter(Boolean).join(' · ')}</p>}
                     <p className="text-[11px] text-slate-400">Last sign-in: {u.lastLoginAt ? fmtDateTime(u.lastLoginAt) : 'never'}</p>
                   </td>
-                  <td className="td text-sm font-medium">{u.roleLabel}</td>
-                  <td className="td min-w-[18rem] max-w-md !whitespace-normal text-xs text-slate-600 dark:text-slate-400"><AccessSummary perms={u.permissions} catalog={catalog} /></td>
-                  <td className="td">
-                    {!u.enabled ? <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">Deactivated</span>
-                      : u.mustChangePassword ? <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Temporary password</span>
-                        : <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Active</span>}
-                  </td>
+                  <td className="td text-sm font-medium"><p>{u.roleLabel}</p><ExtraBadge count={u.extraPermissions?.length} className="mt-1" /></td>
+                  <td className="td min-w-[18rem] max-w-md !whitespace-normal text-xs text-slate-600 dark:text-slate-400"><AccessSummary perms={u.permissions} extra={u.extraPermissions} catalog={catalog} /></td>
+                  <td className="td"><span className={`text-xs font-semibold ${accountStatus(u).cls}`}>{accountStatus(u).label}</span></td>
                   <td className="td">
                     <div className="flex justify-end gap-1">
                       <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setEditing(u)} title="Edit user" aria-label={`Edit ${u.fullName}`}><Pencil className="h-3.5 w-3.5" /><span className="hidden 2xl:inline">Edit</span></button>
@@ -193,7 +248,7 @@ function UsersPanel({ catalog, onRolesChanged, goRoles }) {
             })}
           </tbody>
         </table>
-        {!rows && <div className="flex justify-center p-10"><Spinner /></div>}
+        {!rows && <TableSkeleton rows={6} />}
         {rows && !list.length && <p className="p-8 text-center text-sm text-slate-500">No users match.</p>}
       </div>
 
@@ -228,17 +283,21 @@ function UserModal({ user, catalog, onClose, onSaved }) {
     if (!open) return
     const fallback = catalog.appRoles.find((r) => r.name === 'Viewer (read-only)') || catalog.appRoles[0]
     setF(editing
-      ? { fullName: user.fullName, roleId: user.roleId ?? '', permissions: user.permissions, enabled: user.enabled, hrCode: user.hrCode || '', email: user.email || '' }
-      : { username: '', fullName: '', roleId: fallback?.id ?? '', permissions: [], password: '', hrCode: '', email: '' })
+      ? { fullName: user.fullName, roleId: user.roleId ?? '', permissions: user.permissions, enabled: user.enabled, hrCode: user.hrCode || '', email: user.email || '', title: user.title || '', extra: user.extraPermissions || [] }
+      : { username: '', fullName: '', roleId: fallback?.id ?? '', permissions: [], password: '', hrCode: '', email: '', title: '', extra: [] })
     setErrors({})
   }, [open]) // eslint-disable-line
   if (!open || !f.permissions) return null
   const custom = f.roleId === ''
   const role = catalog.appRoles.find((r) => r.id === Number(f.roleId))
+  // extras: only what the chosen role doesn't give already (the Administrator role gives everything)
+  const mayExtra = !custom && role && !role.administrator
+  const extra = mayExtra ? f.extra.filter((k) => !role.permissions.includes(k)) : []
+  const extraCatalog = mayExtra && { ...catalog, permissions: catalog.permissions.filter((p) => p.key !== 'ADMIN' && !role.permissions.includes(p.key)) }
   const save = async () => {
     setBusy(true)
     try {
-      const roleFields = custom ? { roleId: null, role: 'CUSTOM', permissions: f.permissions } : { roleId: Number(f.roleId) }
+      const roleFields = { title: f.title, extraPermissions: extra, ...(custom ? { roleId: null, role: 'CUSTOM', permissions: f.permissions } : { roleId: Number(f.roleId) }) }
       const r = editing
         ? await api.put(`/api/users/${user.id}`, { fullName: f.fullName, enabled: f.enabled, hrCode: f.hrCode, email: f.email, ...roleFields })
         : await api.post('/api/users', { username: f.username, fullName: f.fullName, password: f.password || null, hrCode: f.hrCode, email: f.email, ...roleFields })
@@ -257,6 +316,9 @@ function UserModal({ user, catalog, onClose, onSaved }) {
             </Field>
           )}
           <Field label="Full name" required error={errors.fullName}><input className="input" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
+          <Field label="Title" error={errors.title} hint="What they are called; separate from the role">
+            <input className="input" maxLength={100} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. Senior Recruiter" />
+          </Field>
           <Field label="HR code" error={errors.hrCode} hint="Shown on their profile">
             <input className={`input ${errors.hrCode ? 'input-error' : ''}`} maxLength={30} value={f.hrCode} onChange={(e) => setF({ ...f, hrCode: e.target.value })} />
           </Field>
@@ -278,6 +340,12 @@ function UserModal({ user, catalog, onClose, onSaved }) {
         {custom
           ? <PermissionPicker catalog={catalog} value={f.permissions} onChange={(p) => setF({ ...f, permissions: p })} error={errors.permissions} />
           : role && <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"><b>{role.name}:</b> {summary(role.permissions, catalog)}</p>}
+        {mayExtra && (
+          <ExtraEditor items={catalog.permissions.filter((p) => extra.includes(p.key))} error={errors.extraPermissions}
+            onRemove={(k) => setF({ ...f, extra: f.extra.filter((x) => x !== k) })}>
+            <PermissionPicker catalog={extraCatalog} all={catalog} base={role.permissions} value={extra} onChange={(x) => setF({ ...f, extra: x })} />
+          </ExtraEditor>
+        )}
         {editing && <Toggle checked={!!f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Account active" description="Deactivated users are signed out immediately and can't sign in." />}
       </div>
     </Modal>
@@ -302,13 +370,13 @@ function RolesPanel({ catalog, onChanged }) {
   }
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-500 dark:text-slate-400">A role decides which sections a user can open, which sensitive fields they see and what they may change. Editing a role updates everyone who has it.</p>
-        <button className="btn-primary" onClick={() => setEditing({})}><Plus className="h-4 w-4" />New role</button>
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <p className="text-[13px] text-slate-500 dark:text-slate-400 sm:max-w-2xl sm:text-sm">A role decides which sections a user can open, which sensitive fields they see and what they may change. Editing a role updates everyone who has it.</p>
+        <button className="btn-primary self-start" onClick={() => setEditing({})}><Plus className="h-4 w-4" />New role</button>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
         {catalog.appRoles.map((r) => (
-          <section key={r.id} className="card flex flex-col p-4">
+          <section key={r.id} className="card flex flex-col p-3.5 sm:p-4">
             <div className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />
               <div className="min-w-0 flex-1">
@@ -317,10 +385,17 @@ function RolesPanel({ catalog, onChanged }) {
               </div>
               {r.builtIn && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-500 dark:bg-slate-800">Built-in</span>}
             </div>
-            <div className="mt-3 flex-1 text-xs text-slate-600 dark:text-slate-400"><AccessSummary perms={r.permissions} catalog={catalog} /></div>
-            <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-              <span className="flex flex-1 items-center gap-1 text-xs text-slate-500"><UsersIcon className="h-3.5 w-3.5" />{r.users} user{r.users === 1 ? '' : 's'}</span>
-              <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setEditing(r)}><Pencil className="h-3.5 w-3.5" />Edit</button>
+            <div className="mt-3 hidden flex-1 text-xs text-slate-600 dark:text-slate-400 md:block"><AccessSummary perms={r.permissions} catalog={catalog} /></div>
+            <details className="group mt-2 md:hidden">
+              <summary className="inline-flex min-h-[2rem] cursor-pointer list-none items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-cyan-300 [&::-webkit-details-marker]:hidden">
+                What it allows<ChevronDown className="h-3.5 w-3.5 transition group-open:rotate-180" />
+              </summary>
+              <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-400"><AccessSummary perms={r.permissions} catalog={catalog} /></div>
+            </details>
+            <div className="mt-2 flex items-center gap-2 border-t border-slate-100 pt-2 dark:border-slate-800 md:mt-3 md:pt-3">
+              <span className="flex flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500"><span className="inline-flex items-center gap-1"><UsersIcon className="h-3.5 w-3.5" />{r.users} user{r.users === 1 ? '' : 's'}</span>
+                {r.usersWithExtras?.length > 0 && <span className={`font-semibold ${EXTRA_TEXT}`} title={r.usersWithExtras.join(', ')}>{r.usersWithExtras.length} with extra permissions</span>}</span>
+              <button className="btn-ghost min-h-[2.5rem] px-3 py-1.5 text-xs md:min-h-0 md:px-2.5" onClick={() => setEditing(r)}><Pencil className="h-3.5 w-3.5" />Edit</button>
               {!r.administrator && <IconButton icon={Trash2} label={r.users ? 'Give its users another role first' : 'Delete role'} danger disabled={r.users > 0} onClick={() => setDeleting(r)} />}
             </div>
           </section>
@@ -369,7 +444,7 @@ function RoleModal({ role, catalog, onClose, onSaved }) {
         {role.administrator
           ? <p className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"><Lock className="mt-0.5 h-4 w-4 shrink-0" />The Administrator role always has every permission, so there's always someone who can manage the system.</p>
           : <PermissionPicker catalog={catalog} value={f.permissions} onChange={(p) => setF({ ...f, permissions: p })} error={errors.permissions} />}
-        {editing && role.users > 0 && !role.administrator && <p className="text-xs text-slate-500">Saving applies these permissions to the {role.users} user{role.users === 1 ? '' : 's'} with this role right away.</p>}
+        {editing && role.users > 0 && !role.administrator && <p className="text-xs text-slate-500">Saving applies these permissions to the {role.users} user{role.users === 1 ? '' : 's'} with this role right away. Extra permissions given to one of them stay.</p>}
       </div>
     </Modal>
   )
@@ -377,28 +452,31 @@ function RoleModal({ role, catalog, onClose, onSaved }) {
 
 /** Permission checkboxes grouped as sections / fields / changes, with select-all per group. */
 /** One permission to tick, with what it needs to be of any use. */
-function PermissionBox({ p, set, flip, catalog }) {
-  const label = (k) => catalog.permissions.find((x) => x.key === k)?.label || k
+function PermissionBox({ p, set, flip, catalog, mark = '' }) {
+  const named = (ks) => ks.map((k) => { const x = catalog.permissions.find((y) => y.key === k); return `${x?.label || k} ${x?.kind === 'SECTION' ? 'section' : 'field'}` }).join(' and ')
   const missing = (p.needs || []).filter((k) => !set.has(k))
   return (
-    <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
-      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={set.has(p.key)} onChange={() => flip(p.key)} />
-      <span><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span>
+    <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-sm ${mark && set.has(p.key) ? mark : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50'}`}>
+      <input type="checkbox" className={`mt-0.5 h-5 w-5 shrink-0 sm:h-4 sm:w-4 ${mark ? 'accent-fuchsia-600' : 'accent-indigo-600'}`} checked={set.has(p.key)} onChange={() => flip(p.key)} />
+      <span className="min-w-0"><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span>
         {p.needs?.length > 0 && (set.has(p.key) && missing.length
-          ? <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">No effect yet: also tick the {missing.map(label).join(' and ')} field</span>
-          : <span className="mt-1 block text-xs text-slate-400">Needs the {p.needs.map(label).join(' and ')} field</span>)}
+          ? <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">No effect yet: also tick the {named(missing)}</span>
+          : <span className="mt-1 block text-xs text-slate-400">Needs the {named(p.needs)}</span>)}
       </span>
     </label>
   )
 }
 
-function PermissionPicker({ catalog, value, onChange, error }) {
-  const set = new Set(value)
+/** base (extras only): what the role gives already, so "needs …" notes are right; all: the whole catalog, for its names. */
+function PermissionPicker({ catalog, value, onChange, error, base, all: names = catalog }) {
+  const set = new Set([...(base || []), ...value])
+  const mark = base ? 'border-fuchsia-400 bg-fuchsia-50 dark:border-fuchsia-400/50 dark:bg-fuchsia-500/10' : ''
   const flip = (k) => onChange(set.has(k) ? value.filter((p) => p !== k) : [...value, k])
   return (
     <div className="space-y-4">
       {KINDS.map(({ key, title, hint, icon: Icon }) => {
         const items = catalog.permissions.filter((p) => p.kind === key)
+        if (!items.length) return null
         const all = items.every((p) => set.has(p.key))
         const toggleAll = () => onChange(all ? value.filter((k) => !items.some((p) => p.key === k)) : [...new Set([...value, ...items.map((p) => p.key)])])
         return (
@@ -407,7 +485,7 @@ function PermissionPicker({ catalog, value, onChange, error }) {
               <Icon className="h-4 w-4 text-indigo-500" />
               <p className="text-sm font-semibold">{title}</p>
               <span className="hidden text-xs text-slate-500 sm:inline">{hint}</span>
-              <button type="button" className="ml-auto text-xs font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={toggleAll}>{all ? 'Clear all' : 'Select all'}</button>
+              {!base && <button type="button" className="ml-auto min-h-[2rem] text-xs font-semibold text-indigo-600 hover:underline dark:text-cyan-300" onClick={toggleAll}>{all ? 'Clear all' : 'Select all'}</button>}
             </div>
             {key === 'CHANGE' ? [...new Set(items.map((p) => p.area))].map((area) => {
               const sub = items.filter((p) => p.area === area)
@@ -417,22 +495,22 @@ function PermissionPicker({ catalog, value, onChange, error }) {
                   <div className="mb-1.5 flex items-center gap-2 border-b border-slate-100 pb-1 dark:border-slate-800">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{area}</p>
                     <span className="text-xs text-slate-400">{sub.filter((p) => set.has(p.key)).length}/{sub.length}</span>
-                    <button type="button" className="ml-auto text-xs font-semibold text-indigo-600 hover:underline dark:text-cyan-300"
+                    <button type="button" className="ml-auto min-h-[2rem] text-xs font-semibold text-indigo-600 hover:underline dark:text-cyan-300"
                       onClick={() => onChange(subAll ? value.filter((k) => !sub.some((p) => p.key === k)) : [...new Set([...value, ...sub.map((p) => p.key)])])}>
                       {subAll ? 'Clear' : 'Select all'}
                     </button>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">{sub.map((p) => <PermissionBox key={p.key} p={p} set={set} flip={flip} catalog={catalog} />)}</div>
+                  <div className="grid gap-2 sm:grid-cols-2">{sub.map((p) => <PermissionBox key={p.key} p={p} set={set} flip={flip} catalog={names} mark={mark} />)}</div>
                 </div>
               )
             }) : (
             <div className="grid gap-2 sm:grid-cols-2">
               {items.map((p) => (
-                <label key={p.key} className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50">
-                  <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={set.has(p.key)} onChange={() => flip(p.key)} />
-                  <span><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span>
+                <label key={p.key} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-sm ${mark && set.has(p.key) ? mark : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/50'}`}>
+                  <input type="checkbox" className={`mt-0.5 h-5 w-5 shrink-0 sm:h-4 sm:w-4 ${mark ? 'accent-fuchsia-600' : 'accent-indigo-600'}`} checked={set.has(p.key)} onChange={() => flip(p.key)} />
+                  <span className="min-w-0"><span className="block font-semibold">{p.label}</span><span className="block text-xs text-slate-500">{p.description}</span>
                     {p.visibleWith?.length > 0 && (() => {
-                      const needs = p.visibleWith.map((s) => catalog.permissions.find((x) => x.key === s)?.label || s).join(' or ')
+                      const needs = p.visibleWith.map((s) => names.permissions.find((x) => x.key === s)?.label || s).join(' or ')
                       return set.has(p.key) && !notificationReaches(p, set)
                         ? <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-400">Not sent: also tick the {needs} section</span>
                         : <span className="mt-1 block text-xs text-slate-400">Needs the {needs} section</span>

@@ -146,12 +146,14 @@ public final class EmployeeDtos {
                                   BigDecimal linePrice,
                                   /* CONTRACT_END when their contract was not renewed (status stays RESIGNING / RESIGNED); null otherwise */
                                   String exitType,
-                                  /* profile details still empty (only those the viewer may see): EMPLOYEE_ID (temporary), EMAIL, PHONE,
-                                     SALARY, POSITION_BUDGET, CONTRACT_END, TEAM (optional details are not counted) */
+                                  /* profile details still empty (only those the viewer may see): EMPLOYEE_ID (temporary), HIRE_DATE, EMAIL, PHONE,
+                                     SALARY, POSITION_BUDGET, CONTRACT_END, TEAM (optional details, the work e-mail included, are not counted; always empty for someone who dropped) */
                                   List<String> missing,
                                   String seniority,
                                   /* blacklisted: can't be added again or re-hired without approval */
-                                  boolean blacklisted) {}
+                                  boolean blacklisted,
+                                  /* company e-mail (only for those who see contact details) */
+                                  String workEmail) {}
 
     public record AssignmentDto(Long id, Long lineItemId, String poNumber, String projectName, String lineNumber,
                                 String lineDescription, LocalDate startDate, LocalDate endDate,
@@ -237,7 +239,9 @@ public final class EmployeeDtos {
                                  /* blacklisted, with why, by whom and when (the reason only for those dealing with the blacklist) */
                                  boolean blacklisted, String blacklistReason, String blacklistedBy, LocalDate blacklistedOn,
                                  /* the hiring date isn't known yet (hireDate is then empty) */
-                                 boolean hireDatePending) {}
+                                 boolean hireDatePending,
+                                 /* company e-mail (only for those who see contact details) */
+                                 String workEmail) {}
 
     public record LifecycleChange(EmployeeDetail employee, VacancyDto vacancyCreated, List<String> messages) {}
 

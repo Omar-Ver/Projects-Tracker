@@ -3,7 +3,7 @@ import { History as HistoryIcon, User, Cpu } from 'lucide-react'
 import { api } from '../api'
 import { useSystem } from '../context'
 import { fmtDateTime } from '../format'
-import { Spinner } from './ui'
+import { SectionSkeleton } from './ui'
 import { OnBehalf } from './Delegation'
 
 export const actionLabel = (a) => a.toLowerCase().replaceAll('_', ' ').replace(/^\w/, (c) => c.toUpperCase())
@@ -26,7 +26,7 @@ export default function HistoryTimeline({ type, id, compact = false }) {
     api.get(`/api/history?type=${type}&id=${id}`).then(setRows).catch(() => setRows([]))
   }, [type, id, version])
 
-  if (!rows) return <div className="flex justify-center p-6"><Spinner /></div>
+  if (!rows) return <SectionSkeleton lines={4} />
   if (rows.length === 0) {
     return (
       <p className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">

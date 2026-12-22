@@ -6,7 +6,7 @@ import { ArrowDown, Briefcase, Check, LogIn, Search, Unlink, UserCheck, Users } 
 import { api, errorText, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate } from '../format'
-import { ConfirmDialog, Field, Modal, Spinner, StatusBadge } from './ui'
+import { ConfirmDialog, Field, Modal, Spinner, StatusBadge, SectionSkeleton } from './ui'
 import { PoLinePicker, usePickData } from './Positions'
 
 export function ReplacementSection({ emp, canEdit, onChanged }) {
@@ -166,7 +166,7 @@ function ReplacesModal({ emp, onClose, onSaved }) {
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input className="input pl-9" placeholder="Search name, HR code, role, PO or project…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
             </div>
-            {!list ? <div className="flex justify-center p-4"><Spinner /></div> : (
+            {!list ? <SectionSkeleton lines={2} /> : (
               <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
                 {shown.map((c) => (
                   <li key={c.employeePk}>

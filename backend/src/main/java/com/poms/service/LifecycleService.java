@@ -41,6 +41,7 @@ public class LifecycleService {
     private final AppProperties props;
     private final AuditService audit;
     private final SalaryIncreaseService salaries;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.PlatformTransactionManager transactions;
     private volatile LocalDate lastRunFor;
 
     public LifecycleService(EmployeeRepository employees, PoAssignmentRepository assignments,
@@ -63,8 +64,14 @@ public class LifecycleService {
         if (!clock.today().equals(lastRunFor)) runNow();
     }
 
-    @Transactional
+    /** Opens its own transaction: the schedule, startup and first-request paths call this from inside the class, where @Transactional does nothing. */
     public synchronized LifecycleResult runNow() {
+        // for everyone, whoever's request happens to start it (only messages for people they may see go back: see SystemController)
+        return com.poms.security.ClientVisibility.unrestricted(
+                () -> new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx -> run()));
+    }
+
+    private LifecycleResult run() {
         LocalDate today = clock.today();
         List<String> resigned = new ArrayList<>();
         List<String> messages = new ArrayList<>();

@@ -4,7 +4,7 @@ import { AlertTriangle, Ban, CalendarX, Plus, Split, Trash2 } from 'lucide-react
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, money } from '../format'
-import { Field, Modal, Spinner } from './ui'
+import { Field, Modal, Spinner, SectionSkeleton } from './ui'
 
 const monthText = (ym) => ym ? new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : ''
 const months = (s) => s.fromMonth === s.toMonth ? monthText(s.fromMonth) : `${monthText(s.fromMonth)} – ${monthText(s.toMonth)}`
@@ -103,7 +103,7 @@ export function CostSplitSection({ emp }) {
           <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setAlignOpen(true)}>Review</button>
         </div>
       )}
-      {!rows ? <div className="flex justify-center p-4"><Spinner /></div> : rows.length === 0 ? (
+      {!rows ? <SectionSkeleton lines={2} /> : rows.length === 0 ? (
         <p className="text-sm text-slate-500">
           Not split. {canSplit ? 'Use “Split cost” to bill part of the unit price on other POs or line items for a month or a period; the total stays the unit price.' : ''}
         </p>
