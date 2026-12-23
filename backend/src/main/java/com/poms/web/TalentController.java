@@ -5,6 +5,7 @@ import com.poms.domain.TalentPicture;
 import com.poms.service.AttachmentService;
 import com.poms.service.OfficePdfService;
 import com.poms.service.TalentService;
+import com.poms.service.TalentTableService;
 import com.poms.web.dto.EmployeeDtos.EmailView;
 import com.poms.web.dto.SettingsDtos.AuditDto;
 import com.poms.web.dto.TalentDtos.*;
@@ -28,12 +29,34 @@ public class TalentController {
 
     private final TalentService service;
     private final OfficePdfService office;
+    private final TalentTableService tables;
 
-    public TalentController(TalentService service, OfficePdfService office) { this.service = service; this.office = office; }
+    public TalentController(TalentService service, OfficePdfService office, TalentTableService tables) { this.service = service; this.office = office; this.tables = tables; }
 
     @GetMapping
     @Operation(summary = "Open positions the user can see and the candidates for them")
     public Board board() { return service.board(); }
+
+    // ---- saved candidate tables: whoever sees the pool keeps their own
+
+    @GetMapping("/tables")
+    @Operation(summary = "The user's saved candidate tables and those shared with them")
+    public SavedTables tables() { return tables.list(); }
+
+    @PostMapping("/tables")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Map<String, Long> saveTable(@Valid @RequestBody TableRequest r) { return Map.of("id", tables.create(r)); }
+
+    @PutMapping("/tables/{id}")
+    public void changeTable(@PathVariable Long id, @Valid @RequestBody TableRequest r) { tables.update(id, r); }
+
+    @DeleteMapping("/tables/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteTable(@PathVariable Long id) { tables.delete(id); }
+
+    @PutMapping("/tables/first")
+    @Operation(summary = "Which saved table the user starts with; none without an id")
+    public void startWith(@RequestBody StartWithRequest r) { tables.startWith(r.id()); }
 
     // ---- adding and assessing ("Add & assess candidates")
 

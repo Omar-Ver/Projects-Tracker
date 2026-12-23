@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react'
-import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Info, Trash2, Sheet, AlertTriangle, FolderKanban, ClipboardList, UserRound, X, CalendarRange } from 'lucide-react'
+import { FileSpreadsheet, FileDown, Printer, Stamp, FileText, Eye, ArrowLeft, Trash2, Sheet, AlertTriangle, FolderKanban, ClipboardList, Search, UserRound, X, CalendarRange } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import MultiSelect from '../components/MultiSelect'
 import { api, errorText, qs } from '../api'
-import { useAuth, useSettings, useSystem, useToast } from '../context'
+import { useAuth, useSystem, useToast } from '../context'
 import { fmtDate, fmtDateTime, money, monthName, plainAmount } from '../format'
 import { ConfirmDialog, Empty, IconButton, Modal, PageHeader, Tabs, CardSkeleton, TableSkeleton } from '../components/ui'
 import { ClientFilter, clientMatches, useClients } from '../components/Clients'
 import { WaitingForPoCard } from '../components/WaitingForPo'
 import { PoEndedCard } from '../components/PoEnded'
 import { IssueMonthsModal } from '../components/IssueMonths'
+import InvoiceDocument from '../components/InvoiceDocument'
+import { GroupHead, Summary, ledger, sumBy, sumText } from '../components/Ledger'
 
 const SHEET_TIP = 'Formatted Excel billing sheet: one tab per PO with PO No., item, name, short name, HR code, position, joining date, working days, monthly and period pay'
 
@@ -397,6 +399,7 @@ function Issued({ viewing, setViewing }) {
   const [projects, setProjects] = useState([])
   const [projectIds, setProjectIds] = useState([])   // filters: none ticked = all
   const [spocs, setSpocs] = useState([])
+  const [q, setQ] = useState('')
   useEffect(() => {
     api.get('/api/purchase-orders').then(setPos).catch(() => {})
     api.get('/api/projects').then(setProjects).catch(() => {})
@@ -469,11 +472,24 @@ function Issued({ viewing, setViewing }) {
   const invoicedParts = (rows || []).flatMap(partsOf)
   const { visibleProjects, spocOptions } = narrowFilters({ pos: invoicedParts, projectIds, poNumbers: [], spocs,
     projects: projects.filter((p) => invoicedParts.some((x) => String(x.projectId) === String(p.id))) })
-  const shown = (rows || []).filter((r) => (!monthView || ym(r) === monthView) && (!filtering || partsOf(r).some(inFilter)))
-  const sums = shown.reduce((m, r) => ({ ...m, [r.currency]: (m[r.currency] || 0) + share(r) }), {})
+  const projectNames = (r) => [...new Set([r.projectName, ...partsOf(r).map((x) => projectById.get(String(x.projectId))?.name)].filter(Boolean))]
+  const poNumbers = (r) => (r.pos?.length ? [...new Set(r.pos.map((x) => x.poNumber))] : [r.poNumber].filter(Boolean))
+  const needle = low(q)
+  const shown = (rows || []).filter((r) => (!monthView || ym(r) === monthView) && (!filtering || partsOf(r).some(inFilter))
+    && (!needle || [r.invoiceNumber, ...projectNames(r), ...poNumbers(r)].some((x) => low(x).includes(needle))))
   const sorted = [...shown].sort(INVOICE_SORTS[sort].cmp)
   const picked = sorted.filter((r) => selected.includes(r.id))
   const allPicked = sorted.length > 0 && picked.length === sorted.length
+  // by billing month (newest first, unless sorted oldest first) with a subtotal each; sorted by total or number, the order
+  // goes across months instead
+  const across = ['totalDesc', 'totalAsc', 'number'].includes(sort)
+  const groups = across ? [{ key: 'all', title: INVOICE_SORTS[sort].label, list: sorted }]
+    : [...new Set(sorted.map(ym))].sort((a, b) => (sort.endsWith('Asc') ? 1 : -1) * a.localeCompare(b)).map((k) => ({ key: k, title: `${monthName(Number(k.slice(5)))} ${k.slice(0, 4)}`, list: sorted.filter((r) => ym(r) === k) }))
+  const currencies = [...new Set(shown.map((r) => r.currency))]
+  const oneCur = currencies.length === 1 ? currencies[0] : null
+  const total = (list, plain) => sumText(sumBy(list, share), plain && oneCur)
+  const inThisMonth = shown.filter((r) => ym(r) === thisMonth)
+  const pickOnly = (list, on) => setSelected((s) => (on ? [...new Set([...s, ...list.map((r) => r.id)])] : s.filter((id) => !list.some((r) => r.id === id))))
   const toggle = (id) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
   const toggleAll = () => setSelected(allPicked ? [] : sorted.map((r) => r.id))
   const bulkDownload = (format) => {
@@ -497,41 +513,38 @@ function Issued({ viewing, setViewing }) {
   }
 
   return (
-    <div className="space-y-3">
-    <div className="card flex flex-wrap items-end gap-3 p-4">
-      <div>
-        <label className="label">Billing month</label>
-        <div className="flex flex-wrap gap-1.5">
-          <button className={chip(!monthView)} onClick={() => { setMonthView(''); setSelected([]) }}>All months</button>
-          {thisMonth && <button className={chip(monthView === thisMonth)} onClick={() => { setMonthView(thisMonth); setSelected([]) }}>This month</button>}
-          <select className="input h-9 w-auto py-1 text-sm" value={monthView && monthView !== thisMonth ? monthView : ''} aria-label="Pick a billing month"
-            onChange={(e) => { setMonthView(e.target.value); setSelected([]) }}>
-            <option value="">Pick a month…</option>
-            {monthsIn.filter((m) => m !== thisMonth).map((m) => <option key={m} value={m}>{monthName(Number(m.slice(5)))} {m.slice(0, 4)}</option>)}
-          </select>
-        </div>
+    <div className="space-y-4">
+    {rows && rows.length > 0 && <Summary value={total(shown)}
+      label={filtering ? `For the ${[projectIds.length && 'projects', spocs.length && 'SPOCs'].filter(Boolean).join(' and ')} picked` : shown.length === rows.length ? 'All issued invoices' : `${shown.length} of ${rows.length} invoices shown`}
+      facts={[
+        [shown.length, shown.length === 1 ? 'Invoice' : 'Invoices'],
+        [new Set(shown.flatMap((r) => partsOf(r).filter(inFilter).map((x) => x.projectId)).filter((x) => x != null)).size, 'Projects'],
+        [new Set(shown.map(ym)).size, 'Months'],
+        !monthView && thisMonth && [total(inThisMonth, true), 'This month'],
+      ]} />}
+    <div className="flex flex-wrap items-center justify-center gap-2.5">
+      <div className="relative w-full sm:w-72">
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <input className="input pl-9" placeholder="Invoice, project or PO" value={q} onChange={(e) => { setQ(e.target.value); setSelected([]) }} aria-label="Search issued invoices" />
       </div>
-      <div className="w-full sm:w-56">
-        <label className="label">Projects</label>
+      <select className="input w-auto" value={monthView} aria-label="Billing month" onChange={(e) => { setMonthView(e.target.value); setSelected([]) }}>
+        <option value="">All months</option>
+        {thisMonth && <option value={thisMonth}>This month</option>}
+        {monthsIn.filter((m) => m !== thisMonth).map((m) => <option key={m} value={m}>{monthName(Number(m.slice(5)))} {m.slice(0, 4)}</option>)}
+      </select>
+      <div className="w-full sm:w-48">
         <MultiSelect icon={FolderKanban} ariaLabel="Projects of issued invoices" allLabel="All projects" noun="projects" value={projectIds} onChange={(v) => { setProjectIds(v); setSelected([]) }}
           options={visibleProjects.map((p) => ({ value: p.id, label: p.name }))} />
       </div>
-      <div className="w-full sm:w-56">
-        <label className="label">SPOC</label>
+      <div className="w-full sm:w-48">
         <MultiSelect icon={UserRound} ariaLabel="SPOC of issued invoices" allLabel="All SPOCs" noun="SPOCs" value={spocs} onChange={(v) => { setSpocs(v); setSelected([]) }} options={spocOptions} />
       </div>
-      <div className="ml-auto">
-        <label className="label">Sort by</label>
-        <select className="input h-9 w-auto py-1 text-sm" value={sort} onChange={(e) => setSort(e.target.value)}>
-          {Object.entries(INVOICE_SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-        </select>
-      </div>
-      {filtering && shown.length > 0 && <p className="w-full text-sm text-slate-600 dark:text-slate-400" role="status">
-        {shown.length} invoice{shown.length === 1 ? '' : 's'} · <b className="tabular-nums">{Object.entries(sums).map(([c, v]) => money(v, c)).join(' + ')}</b> for {projectIds.length ? 'the projects' : ''}{projectIds.length && spocs.length ? ' and ' : ''}{spocs.length ? 'the SPOCs' : ''} picked
-      </p>}
+      <select className="input w-auto max-w-full" value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
+        {Object.entries(INVOICE_SORTS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+      </select>
     </div>
     {picked.length > 0 && (
-      <div className="card sticky top-2 z-10 flex flex-wrap items-center gap-2 border-indigo-200 bg-indigo-50/80 p-3 text-sm backdrop-blur dark:border-indigo-500/30 dark:bg-indigo-500/10">
+      <div className="card sticky top-2 z-10 flex flex-wrap items-center justify-center gap-2 border-indigo-200 bg-indigo-50/80 p-3 text-sm backdrop-blur dark:border-indigo-500/30 dark:bg-indigo-500/10">
         <b>{picked.length} selected</b>
         <span className="text-slate-500">· download as</span>
         <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('sheet')} title={SHEET_TIP}><Sheet className="h-3.5 w-3.5" />Billing sheets</button>
@@ -539,7 +552,7 @@ function Issued({ viewing, setViewing }) {
         <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('pdf')}><Printer className="h-3.5 w-3.5" />PDF</button>
         <button disabled={busy} className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => bulkDownload('csv')}><FileDown className="h-3.5 w-3.5" />CSV</button>
         <span className="text-xs text-slate-500">(one zip)</span>
-        <div className="ml-auto flex gap-2">
+        <div className="flex gap-2">
           {can.del.invoices && <button disabled={busy} className="btn-ghost px-2.5 py-1.5 text-xs text-rose-600 dark:text-rose-400" onClick={() => setBulkDeleting(true)}><Trash2 className="h-3.5 w-3.5" />Delete</button>}
           <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setSelected([])}>Clear</button>
         </div>
@@ -551,45 +564,58 @@ function Issued({ viewing, setViewing }) {
       <ul className="max-h-40 overflow-y-auto text-xs">{picked.map((r) => <li key={r.id} className="font-mono">{r.invoiceNumber} · {money(r.totalAmount, r.currency)}</li>)}</ul>
       <p className="text-xs">Their numbers are not reused. Each deletion is recorded in the activity log.</p>
     </ConfirmDialog>
-    <div className="card overflow-hidden">
-      {confirmDialog}
-      <div className="overflow-x-auto">
-      <table className="w-full min-w-[36rem] table-fixed divide-y divide-slate-200 sm:min-w-0 dark:divide-slate-800">
-        <colgroup><col className="w-10" /><col className="w-[30%]" /><col className="w-[28%]" /><col className="w-[20%]" /><col className="w-[22%]" /></colgroup>
-        <thead><tr>
-          <th className="th"><input type="checkbox" checked={allPicked} onChange={toggleAll} aria-label="Select all invoices shown" disabled={!sorted.length} /></th>
-          <th className="th whitespace-normal">Invoice</th><th className="th whitespace-normal">Scope</th>
-          <th className="th whitespace-normal text-right">Total</th><th className="th" />
-        </tr></thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {sorted.map((r) => (
-            <tr key={r.id} className={`align-top hover:bg-slate-50 dark:hover:bg-slate-800/40 ${selected.includes(r.id) ? 'bg-indigo-50/60 dark:bg-indigo-500/10' : ''}`}>
-              <td className="px-4 py-3"><input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.invoiceNumber}`} /></td>
-              <td className="px-4 py-3 text-sm">
-                <p className="break-all font-mono text-xs font-semibold">{r.invoiceNumber}</p>
-                <p>{monthName(r.month)} {r.year}{ym(r) === thisMonth && <span className="ml-1.5 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">This month</span>}</p>
-                <p className="text-xs text-slate-500">issued {fmtDateTime(r.issuedAt)}</p>
-              </td>
-              <td className="px-4 py-3 text-sm">
-                <p className="break-words">{[r.projectName, r.poNumber].filter(Boolean).join(' · ') || 'All projects'}</p>
-                <p className="text-xs text-slate-500">{r.lineCount} line{r.lineCount === 1 ? '' : 's'}</p>
-              </td>
-              <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums">{money(r.totalAmount, r.currency)}
-                {isPart(r) && <p className="text-xs font-normal text-slate-500">{money(share(r), r.currency)} for this filter</p>}</td>
-              <td className="px-4 py-3 text-right">
-                <div className="flex flex-wrap items-center justify-end gap-1">
-                  <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => api.get(`/api/invoices/${r.id}`).then(setViewing)}><Eye className="h-3.5 w-3.5" />View</button>
-                  {can.del.invoices && <IconButton icon={Trash2} label="Delete invoice" danger onClick={() => setDeleting(r)} />}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
+    {confirmDialog}
+    <div className="card space-y-6 p-3 sm:p-5">
+      {sorted.length > 0 && <label className="-mb-3 flex w-fit cursor-pointer items-center gap-2 pl-3 text-xs text-slate-500 dark:text-slate-400">
+        <input type="checkbox" checked={allPicked} onChange={toggleAll} />Select all {sorted.length} shown</label>}
+      {sorted.length > 0 && groups.map((g) => {
+        const all = g.list.every((r) => selected.includes(r.id))
+        return (
+          <section key={g.key} aria-label={g.title}>
+            <GroupHead left={`${g.list.length} invoice${g.list.length === 1 ? '' : 's'}`} title={g.title} right={total(g.list, true)} />
+            <table className={ledger.table}>
+              <colgroup className={ledger.cols}><col className="w-10" /><col className="w-[27%]" /><col /><col className="w-[10%]" /><col className="w-[19%]" /><col className="w-[16%]" /></colgroup>
+              <thead className={ledger.head}><tr>
+                <th className={ledger.th}>{!across && <input type="checkbox" checked={all} onChange={() => pickOnly(g.list, !all)} aria-label={`Select all of ${g.title}`} title={`Select all of ${g.title}`} />}</th>
+                <th className={ledger.th}>Invoice</th><th className={ledger.th}>For</th><th className={ledger.th}>Lines</th>
+                <th className={ledger.th}>Total{oneCur && ` (${oneCur})`}</th><th className={ledger.th}><span className="sr-only">Actions</span></th>
+              </tr></thead>
+              <tbody className={ledger.body}>
+                {g.list.map((r) => {
+                  const names = projectNames(r), numbers = poNumbers(r)
+                  return (
+                    <tr key={r.id} className={`${ledger.row} ${selected.includes(r.id) ? 'bg-indigo-50/70 dark:bg-indigo-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}>
+                      <td className={`${ledger.td} col-span-2`}><input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggle(r.id)} aria-label={`Select ${r.invoiceNumber}`} /></td>
+                      <td className={ledger.td}>
+                        <p className="font-semibold">{r.invoiceNumber}</p>
+                        <p className={ledger.sub}>{across && `${monthName(r.month)} ${r.year}, `}{across ? 'issued' : 'Issued'} {fmtDateTime(r.issuedAt)}</p>
+                      </td>
+                      <td className={ledger.td}>
+                        <p className="font-semibold" title={names.join(', ')}>{names.length > 2 ? `${names.length} projects` : names.join(', ') || 'All projects'}</p>
+                        <p className={ledger.sub} title={numbers.join(', ')}>{numbers.length > 2 ? `${numbers.length} POs` : numbers.join(', ')}</p>
+                      </td>
+                      <td className={`${ledger.td} tabular-nums text-slate-600 dark:text-slate-300`}>{r.lineCount}<span className="md:hidden"> line{r.lineCount === 1 ? '' : 's'}</span></td>
+                      <td className={`${ledger.td} tabular-nums`}>
+                        <p className="whitespace-nowrap font-bold">{oneCur ? plainAmount(r.totalAmount) : money(r.totalAmount, r.currency)}</p>
+                        {isPart(r) && <p className={ledger.sub}>{oneCur ? plainAmount(share(r)) : money(share(r), r.currency)} for this filter</p>}
+                      </td>
+                      <td className={`${ledger.td} col-span-2`}>
+                        <div className="flex items-center justify-center gap-1">
+                          <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => api.get(`/api/invoices/${r.id}`).then(setViewing)}><Eye className="h-3.5 w-3.5" />View</button>
+                          {can.del.invoices && <IconButton icon={Trash2} label="Delete invoice" danger onClick={() => setDeleting(r)} />}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </section>
+        )
+      })}
       {!rows && <TableSkeleton rows={6} cols={6} />}
       {rows && rows.length === 0 && <Empty icon={FileText} title="No invoices issued yet">Generate a month and click “Issue” to store an immutable invoice.</Empty>}
-      {rows && rows.length > 0 && sorted.length === 0 && <Empty icon={FileText} title={filtering ? 'No invoices match' : 'No invoices for this month'}>{filtering ? 'Nothing was issued for these projects and SPOCs in the months shown.' : 'Pick another month or show all months.'}</Empty>}
+      {rows && rows.length > 0 && sorted.length === 0 && <Empty icon={FileText} title={filtering || needle ? 'No invoices match' : 'No invoices for this month'}>{filtering || needle ? 'Nothing issued matches the search and filters.' : 'Pick another month or show all months.'}</Empty>}
     </div>
     </div>
   )
@@ -604,128 +630,6 @@ const INVOICE_SORTS = {
   totalDesc: { label: 'Total: highest first', cmp: (a, b) => Number(b.totalAmount) - Number(a.totalAmount) },
   totalAsc: { label: 'Total: lowest first', cmp: (a, b) => Number(a.totalAmount) - Number(b.totalAmount) },
   number: { label: 'Invoice number', cmp: (a, b) => String(a.invoiceNumber).localeCompare(String(b.invoiceNumber), undefined, { numeric: true }) },
-}
-
-/** Printable invoice document (the browser's "Save as PDF" produces the PDF). */
-/** What the invoice covers: the one project / PO chosen, else the projects and POs its lines are on. */
-function scopeLabel(p) {
-  const few = (xs) => (xs.length <= 3 ? xs.join(', ') : `${xs.slice(0, 2).join(', ')} +${xs.length - 2} more`)
-  const projects = p.projectName ? [p.projectName] : [...new Set(p.lines.map((l) => l.projectName).filter(Boolean))].sort()
-  const pos = p.poNumber ? [p.poNumber] : [...new Set(p.lines.map((l) => l.poNumber).filter(Boolean))].sort()
-  if (!projects.length && !pos.length) return 'All projects'
-  return [few(projects), pos.length && few(pos)].filter(Boolean).join(' · ')
-}
-
-function InvoiceDocument({ p, title, issuedAt, issues = [] }) {
-  // rows of a PO or line with something to check (draft only): a red or amber edge and a CHECK tag
-  const flagOf = (l) => {
-    const hits = issues.filter((i) => i.poNumber === l.poNumber && (!i.lineNumber || i.lineNumber === l.lineNumber))
-    if (!hits.length) return null
-    return { high: hits.some((i) => i.severity === 'HIGH'), text: hits.map((i) => i.message).join('\n') }
-  }
-  const poFlag = (po) => issues.some((i) => i.poNumber === po)
-  const { settings } = useSettings()
-  // one currency: show it once in the headers and plain numbers in the cells
-  const oneCur = p.currency && p.currency !== 'MIXED'
-  const amt = (v, c) => (oneCur && c === p.currency ? plainAmount(v) : money(v, c))
-  return (
-    <div className="card p-4 sm:p-6 print:border-0 print:p-0">
-      {/* Company letterhead (Settings → Company) */}
-      <div className="mb-5 flex items-start gap-3 border-b-4 border-indigo-500 pb-4">
-        {settings?.logoDataUrl && <img src={settings.logoDataUrl} alt="" className="h-12 w-12 object-contain" />}
-        <div className="min-w-0">
-          <p className="text-lg font-bold text-indigo-950 dark:text-white print:text-indigo-950">{settings?.companyName}</p>
-          {settings?.companyAddress && <p className="whitespace-pre-line text-xs text-slate-500">{settings.companyAddress}</p>}
-        </div>
-      </div>
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 dark:border-slate-800 sm:flex-row">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-indigo-600">{title}</p>
-          <h2 className="mt-1 text-2xl font-bold">{monthName(p.month)} {p.year}</h2>
-          <p className="text-sm text-slate-500">Billing period {fmtDate(p.periodStart)} – {fmtDate(p.periodEnd)} · {p.totalDays} calendar days</p>
-          {issuedAt && <p className="text-sm text-slate-500">Issued {fmtDateTime(issuedAt)}</p>}
-        </div>
-        <div className="text-left sm:text-right">
-          <p className="text-sm text-slate-500">{scopeLabel(p)}</p>
-          <p className="text-xs uppercase tracking-wide text-slate-500">Amount due</p>
-          <p className="break-words text-2xl font-bold tabular-nums sm:text-3xl">{money(p.total, p.currency)}</p>
-        </div>
-      </div>
-
-      {p.lines.length === 0 ? (
-        <Empty icon={FileText} title="Nothing billable">No employees were active on the selected POs during this month.</Empty>
-      ) : (
-        <>
-          {/* 4 fixed-width columns that wrap: no sideways scrolling. Amounts are in the invoice currency (in the headers).
-              Phones: each line is a small two-column block (the table comes back for print). */}
-          <div className="mt-5">
-            {oneCur && <p className="mb-1 text-right text-xs text-slate-500 sm:hidden print:hidden">Amounts in {p.currency}</p>}
-            <table className="block w-full divide-y divide-slate-200 text-sm sm:table sm:table-fixed print:table print:table-fixed dark:divide-slate-800">
-              <colgroup className="hidden sm:table-column-group print:table-column-group"><col className="w-[32%]" /><col className="w-[28%]" /><col className="w-[19%]" /><col className="w-[21%]" /></colgroup>
-              <thead className="hidden sm:table-header-group print:table-header-group"><tr>
-                <th className="th whitespace-normal">Employee</th>
-                <th className="th whitespace-normal">PO / line item</th>
-                <th className="th whitespace-normal">Billing period / days</th>
-                <th className="th whitespace-normal text-right">Amount / rate{oneCur && <span className="font-normal normal-case"> ({p.currency})</span>}</th>
-              </tr></thead>
-              <tbody className="block divide-y divide-slate-100 sm:table-row-group print:table-row-group dark:divide-slate-800">
-                {p.lines.map((l, i) => { const flag = flagOf(l); return (
-                  <tr key={i} className={`grid grid-cols-2 gap-x-3 gap-y-2 px-2 py-3 align-top sm:table-row sm:p-0 print:table-row ${flag ? (flag.high ? 'shadow-[inset_4px_0_0_0_#e11d48] ' : 'shadow-[inset_4px_0_0_0_#d97706] ') : ''}${l.kind === 'REWARD' ? 'bg-emerald-50/60 dark:bg-emerald-500/5' : l.adjustment === 'ONE_OFF' ? 'bg-orange-50 dark:bg-orange-500/10' : l.adjustment === 'ONGOING' ? 'bg-violet-50 dark:bg-violet-500/10' : l.proRated ? 'bg-amber-50/40 dark:bg-amber-500/5' : ''}`}>
-                    <td className="block min-w-0 sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
-                      <p className="break-words font-medium">{l.employeeName}</p>
-                      <p className="font-mono text-xs text-slate-500">{l.employeeId}</p>
-                      {flag && <span title={flag.text} className={`mr-1 inline-flex cursor-help items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold print:hidden ${flag.high ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'}`}><AlertTriangle className="h-3 w-3" />CHECK</span>}
-                      {l.kind === 'CHARGE' && <span className="mr-1 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-700 dark:text-slate-200">NO CANDIDATE</span>}
-                      {l.adjustment === 'ONE_OFF' && <span className="rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-bold text-orange-800 dark:bg-orange-500/20 dark:text-orange-300">ONE-OFF ADJUSTMENT</span>}
-                      {l.adjustment === 'ONGOING' && <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:bg-violet-500/20 dark:text-violet-300">ONGOING ADJUSTMENT</span>}
-                      {l.note && <p className={`text-xs [overflow-wrap:anywhere] ${l.kind === 'REWARD' ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>{l.note}</p>}
-                    </td>
-                    <td className="block min-w-0 text-right sm:table-cell sm:px-3 sm:py-2.5 sm:text-left print:table-cell print:px-3 print:py-2.5 print:text-left">
-                      <p className="break-words font-semibold">{l.poNumber} · L{l.lineNumber}</p>
-                      {l.lineDescription && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{l.lineDescription}</p>}
-                    </td>
-                    <td className="block min-w-0 sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
-                      {l.kind === 'REWARD'
-                        ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">One-time reward</span>
-                        : <>
-                          <p className="whitespace-nowrap text-xs">{fmtDate(l.periodFrom)} –</p>
-                          <p className="whitespace-nowrap text-xs">{fmtDate(l.periodTo)}</p>
-                          <p className="mt-0.5 text-xs tabular-nums text-slate-500">{l.activeDays} / {l.totalDays} days
-                            {l.proRated && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-bold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">PRO-RATA</span>}</p>
-                        </>}
-                    </td>
-                    <td className="block min-w-0 text-right tabular-nums sm:table-cell sm:px-3 sm:py-2.5 print:table-cell print:px-3 print:py-2.5">
-                      <p className="break-words font-semibold">{amt(l.amount, l.currency)}</p>
-                      {l.kind !== 'REWARD' && <p className="text-xs text-slate-500">of {amt(l.monthlyRate, l.currency)}/mo</p>}
-                    </td>
-                  </tr>
-                ) })}
-              </tbody>
-              <tfoot className="block sm:table-footer-group print:table-footer-group">
-                {p.subtotals.length > 1 && p.subtotals.map((s) => (
-                  <tr key={s.poNumber} className="flex justify-between gap-3 text-slate-500 sm:table-row print:table-row">
-                    <td className="block px-2 py-2 sm:table-cell sm:px-4 print:table-cell print:px-4" colSpan={3}>{poFlag(s.poNumber) && <AlertTriangle className="mr-1 inline h-3.5 w-3.5 text-rose-600 print:hidden" />}Subtotal {s.poNumber} ({s.lines} line{s.lines > 1 ? 's' : ''})</td>
-                    <td className="block px-2 py-2 text-right tabular-nums sm:table-cell sm:px-4 print:table-cell print:px-4">{amt(s.amount, s.currency)}</td>
-                  </tr>
-                ))}
-                <tr className="flex justify-between gap-3 border-t-2 border-slate-300 text-base font-bold sm:table-row print:table-row dark:border-slate-700">
-                  <td className="block px-2 py-3 sm:table-cell sm:px-4 print:table-cell print:px-4" colSpan={3}>Total</td>
-                  <td className="block px-2 py-3 text-right tabular-nums [overflow-wrap:anywhere] sm:table-cell sm:px-3 print:table-cell print:px-3">{amt(p.total, p.currency)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          <p className="mt-4 flex items-start gap-1.5 text-xs text-slate-500 print:hidden">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Highlighted rows are pro-rated (mid-month hire, resignation or PO change). When a replacement joins the same line item in the same month, both people appear as separate rows.
-          </p>
-        </>
-      )}
-      {settings?.invoiceFooter && (
-        <p className="mt-6 whitespace-pre-line border-t border-slate-200 pt-4 text-xs text-slate-500 dark:border-slate-800">{settings.invoiceFooter}</p>
-      )}
-    </div>
-  )
 }
 
 // ------------------------------------------------------------------ file names for invoice downloads
@@ -768,8 +672,3 @@ function FileNameField({ value, onChange, fallback }) {
 /** Downloads one format with the chosen (or default) name. */
 const downloadAs = (url, format, chosen, fallback) =>
   api.download(url, undefined, (safeName(chosen) || fallback || 'Invoice') + EXT[format])
-
-/** A month filter chip (on = picked). */
-const chip = (on) => `h-9 rounded-lg border px-3 text-sm font-medium transition ${on
-  ? 'border-indigo-500 bg-indigo-600 text-white'
-  : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'}`

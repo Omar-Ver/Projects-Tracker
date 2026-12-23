@@ -17,6 +17,9 @@ import { Pool, days, list, makeModel, pipeHue, posId, usePool } from './talent/m
 import { beep, calm, createScene, pop } from './talent/scene'
 import './talent/talent.css'
 
+/** The client filter's choice for positions whose project has no client. */
+const NO_CLIENT = '__none__'
+
 export default function TalentPool() {
   const [board, setBoard] = useState(null), [error, setError] = useState(null)
   const { version } = useSystem()
@@ -47,7 +50,7 @@ function Board({ board, load }) {
   const canEdit = can.talentEdit, canDecide = can.talentDecide
   const m = useMemo(() => makeModel(board), [board])
   const [view, setView] = useKept('talent-view', 'globes')
-  const [q, setQ] = useKept('talent-q', ''), [fp, setFp] = useKept('talent-project', ''), [ft, setFt] = useKept('talent-type', '')
+  const [q, setQ] = useKept('talent-q', ''), [fcKept, setFc] = useKept('talent-client', ''), [fpKept, setFp] = useKept('talent-project', ''), [ft, setFt] = useKept('talent-type', '')
   const [group, setGroup] = usePref('talent-group', 'project'), [small, setSmall] = usePref('talent-small', false), [keyOn, setKeyOn] = usePref('talent-key', true)
   const [showRej, setShowRej] = usePref('talent-rejected', true), [sound, setSound] = usePref('talent-sound', false)
   const [folded, setFolded] = useKept('talent-folded', [])
@@ -138,9 +141,14 @@ function Board({ board, load }) {
 
   // ---- what is shown
   const s = q.trim().toLowerCase()
-  const within = m.positions.filter((p) => (!fp || p.project === fp) && (!ft || (ft === 'rep') === p.replacement)
+  // the client, then only that client's projects; a kept choice that is gone from the board no longer filters
+  const clients = [...new Set(m.positions.map((p) => p.client).filter(Boolean))].sort((a, b) => a.localeCompare(b)), noClient = m.positions.some((p) => !p.client)
+  const fc = clients.includes(fcKept) || (fcKept === NO_CLIENT && noClient) ? fcKept : ''
+  const ofClient = (p) => !fc || (fc === NO_CLIENT ? !p.client : p.client === fc)
+  const projects = m.projects.filter((x) => m.positions.some((p) => p.project === x && ofClient(p))), fp = projects.includes(fpKept) ? fpKept : ''
+  const within = m.positions.filter((p) => ofClient(p) && (!fp || p.project === fp) && (!ft || (ft === 'rep') === p.replacement)
     && (!s || [posId(p.id), p.title, p.project, p.team || '', ...m.people.filter((c) => c.apps[p.id]).map((c) => c.fullName)].some((x) => x.toLowerCase().includes(s))))
-  const shown = att ? within.filter((p) => m.attP(p, att)) : within, narrowed = !!(fp || ft || s)
+  const shown = att ? within.filter((p) => m.attP(p, att)) : within, narrowed = !!(fc || fp || ft || s)
   const groups = groupBy(shown, group, m)
   const isFolded = (n) => folded.includes(n) && !q && !att
   // what needs attention among the positions the filters leave
@@ -153,7 +161,7 @@ function Board({ board, load }) {
   useEffect(() => { const t = setTimeout(() => setFresh(false), 2200); scene.current = createScene(root.current); scene.current.build(); return () => { clearTimeout(t); scene.current.destroy(); scene.current = null } }, [])
   useEffect(() => { scene.current?.forget() }, [small])
   const zoomed = dlgs.find((d) => d.type === 'position')
-  useLayoutEffect(() => { scene.current?.build() }, [board, view, q, fp, ft, group, small, showRej, folded, att, zoomed])
+  useLayoutEffect(() => { scene.current?.build() }, [board, view, q, fc, fp, ft, group, small, showRej, folded, att, zoomed])
   useEffect(() => {
     scene.current?.hold(card?.pid ? `${card.pid}-${card.cid}` : null)
     const bs = card ? [...document.querySelectorAll('.tp .t-b[data-k]')] : []
@@ -276,7 +284,8 @@ function Board({ board, load }) {
             <div className="t-bar">
               <input className="t-in" type="search" style={{ flex: 1, minWidth: 170 }} placeholder={pipe ? 'Search a name or title' : 'Search ID, team or name'} aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />
               {!pipe && <>
-                <select className="t-in" aria-label="Project" value={fp} onChange={(e) => setFp(e.target.value)}><option value="">All projects</option>{m.projects.map((x) => <option key={x}>{x}</option>)}</select>
+                {clients.length > 0 && <select className="t-in" aria-label="Client" value={fc} onChange={(e) => { setFc(e.target.value); setFp('') }}><option value="">All clients</option>{clients.map((x) => <option key={x}>{x}</option>)}{noClient && <option value={NO_CLIENT}>No client</option>}</select>}
+                <select className="t-in" aria-label="Project" value={fp} onChange={(e) => setFp(e.target.value)}><option value="">All projects</option>{projects.map((x) => <option key={x}>{x}</option>)}</select>
                 <select className="t-in" aria-label="Type" value={ft} onChange={(e) => setFt(e.target.value)}><option value="">Vacancies and replacements</option><option value="new">New vacancies</option><option value="rep">Replacements</option></select>
                 <select className="t-in" aria-label="Group by" value={group} onChange={(e) => setGroup(e.target.value)}><option value="project">Group by project</option><option value="type">Group by type</option><option value="need">Needs candidates first</option><option value="wait">Longest open first</option></select>
                 <button type="button" className="t-btn" aria-pressed={!showRej} onClick={() => setShowRej(!showRej)}>{showRej ? 'Hide rejected' : 'Show rejected'}</button></>}

@@ -133,6 +133,7 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.DELETE, "/api/clients/*/logo").hasAuthority("PERM_PROJECTS")
                     // the Talent Pool: starting the hiring form from it, deciding, then adding and assessing; seeing it is needed for all of them
                     .requestMatchers(HttpMethod.GET, "/api/talent/hire/*").hasAnyAuthority("PERM_EMPLOYEES_FILL", "PERM_ADMIN")
+                    .requestMatchers("/api/talent/tables", "/api/talent/tables/*").hasAnyAuthority("PERM_SEE_TALENT", "PERM_ADMIN")
                     .requestMatchers("/api/talent/candidates/*/decision/**").access(adminOr("SEE_TALENT", "TALENT_DECIDE"))
                     .requestMatchers(HttpMethod.DELETE, "/api/talent/candidates/*").access(adminOr("SEE_TALENT", "TALENT_DECIDE"))
                     .requestMatchers(HttpMethod.GET, "/api/talent", "/api/talent/**").hasAnyAuthority("PERM_SEE_TALENT", "PERM_ADMIN")

@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Contact, Search, UserCog, Mail, ArrowRight, UserPlus, IdCard } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ArrowRight, CalendarClock, Contact, IdCard, Mail, Pencil, Phone, Search, UserCog, UserPlus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { money } from '../format'
+import { fmtDate, money, plainAmount } from '../format'
 import { Empty, Field, Modal, PageHeader, StatusBadge, useDebounced, CardSkeleton } from '../components/ui'
 import { SpocProfileModal, spocPath } from './SpocProfile'
 import { ClientFilter, useClients } from '../components/Clients'
-import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
+import { endsInDays } from '../components/PoTiming'
+import { Facts, GroupHead, ledger, sumBy, sumText } from '../components/Ledger'
 import { spocPositions } from '../components/SpocPositions'
 
 const NONE = '__none__'
+
+const initials = (name) => name.split(' ').filter(Boolean).map((s) => s[0]).slice(0, 2).join('').toUpperCase()
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /** Client SPOCs: who is the client contact for which POs, their profiles, and bulk assignment. */
 export default function Spocs() {
@@ -24,6 +28,8 @@ export default function Spocs() {
   const clientsInfo = useClients()
   const [client, setClient] = useState('')   // only SPOCs of this client (by their projects and POs)
   const [q, setQ] = useState('')
+  const [params, setParams] = useSearchParams()   // ?who= the SPOC that is open, kept when coming back to the page
+  const detail = useRef(null)
   const [assign, setAssign] = useState(null) // { name, email, poIds }
   const [newProfile, setNewProfile] = useState(null) // { name, email } to create a profile
   const dq = useDebounced(q, 200)
@@ -66,101 +72,174 @@ export default function Spocs() {
       .sort((a, b) => (a.key === NONE) - (b.key === NONE) || (a.name || '').localeCompare(b.name || ''))
   }, [pos, profiles, projects, dq, client, clientsInfo])
 
-  const totalOf = (list) => {
-    const byCur = {}
-    list.forEach((p) => { byCur[p.currency] = (byCur[p.currency] || 0) + Number(p.totalValue) })
-    return Object.entries(byCur).map(([c, v]) => money(v, c)).join(' + ')
-  }
   const named = groups.filter((g) => g.key !== NONE).length
+  // the SPOC that is open: the one picked, else the first that matches the search
+  const open = groups.find((g) => g.key === params.get('who')) || groups[0]
+  const pick = (key) => {
+    setParams({ who: key }, { replace: true })
+    // narrower screens: the details are under the list
+    if (window.matchMedia('(max-width: 1279px)').matches) requestAnimationFrame(() => detail.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
 
   return (
     <div>
       <PageHeader title="Client SPOC"
-        subtitle="The client contact (single point of contact) responsible for each PO. Click a SPOC to open their profile and POs."
+        subtitle="The client contact responsible for each PO. Pick one to see their POs."
         actions={can.po.spoc && <>
           <button className="btn-secondary" onClick={() => setNewProfile({ name: '', email: '' })}><UserPlus className="h-4 w-4" />New SPOC profile</button>
           <button className="btn-primary" onClick={() => setAssign({ name: '', email: '', poIds: [] })}><UserCog className="h-4 w-4" />Assign SPOC</button>
         </>} />
 
-      <div className="card mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+      <div className="mb-4 flex flex-wrap items-center justify-center gap-2.5">
+        <div className="relative w-full sm:w-96">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search SPOC name, email, PO number or project…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search SPOCs" />
         </div>
         <ClientFilter value={client} onChange={setClient} clients={clientsInfo.list} className="sm:w-52" />
-        {pos && <p className="text-xs text-slate-500">{named} SPOC{named === 1 ? '' : 's'} · {pos.filter((p) => p.spocName).length} of {pos.length} POs assigned</p>}
+        {pos && <p className="text-xs text-slate-500 dark:text-slate-400" role="status">{named} SPOC{named === 1 ? '' : 's'} · {pos.filter((p) => p.spocName).length} of {pos.length} POs have one</p>}
       </div>
 
-      {!pos || !profiles ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2, 3, 4, 5].map((i) => <CardSkeleton key={i} lines={3} />)}</div> : groups.length === 0 ? (
+      {!pos || !profiles ? <div className="grid items-start gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)]"><CardSkeleton lines={6} /><CardSkeleton lines={8} /></div> : groups.length === 0 ? (
         <div className="card"><Empty icon={Contact} title="No matches">Change the search.</Empty></div>
       ) : (
-        <div className="grid gap-4 2xl:grid-cols-2">
-          {groups.map((g) => (
-            <section key={g.key} className={`card overflow-hidden ${g.key === NONE ? 'border-dashed' : ''}`}>
-              <div className="flex items-start gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-bold ${g.key === NONE ? 'bg-slate-100 text-slate-400 dark:bg-slate-800' : 'bg-indigo-600 text-white'}`}>
-                  {g.key === NONE ? '?' : g.name.split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  {g.key === NONE
-                    ? <p className="font-semibold">No SPOC yet</p>
-                    : <Link to={spocPath(g.name)} className="break-words font-semibold hover:text-indigo-600 hover:underline dark:hover:text-indigo-400" title="Open profile">{g.name}</Link>}
-                  {(g.profile?.jobTitle || g.profile?.organization) &&
-                    <p className="text-xs text-slate-500">{[g.profile.jobTitle, g.profile.organization].filter(Boolean).join(' · ')}</p>}
-                  {g.email && <a href={`mailto:${g.email}`} className="flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"><Mail className="h-3 w-3" />{g.email}</a>}
-                  {g.clientIds?.length > 0 && (
-                    <div className="my-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">Client:
-                      {g.clientIds.map((id) => clientsInfo.byId.get(id)).filter(Boolean).map((c) => (
-                        <Link key={c.id} to={`/clients/${c.id}`} className="font-medium text-slate-700 hover:text-indigo-600 hover:underline dark:text-slate-200 dark:hover:text-indigo-300">{c.name}</Link>
-                      ))}
-                    </div>
-                  )}
-                  {g.projects?.length > 0 && <p className="text-xs text-slate-500">Projects: <span className="font-medium text-slate-700 dark:text-slate-200">{g.projects.map((p) => p.name).join(', ')}</span></p>}
-                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500"><span>{g.pos.length} PO{g.pos.length === 1 ? '' : 's'}{g.pos.length ? ` · ${totalOf(g.pos)}` : ''}</span>
-                    {g.key !== NONE && (() => { const list = spocPositions(g.name, { vacancies, pos, projects }); const noPo = list.filter((v) => v.poMissing).length
-                      return list.length > 0 && <span>· {list.length} position{list.length === 1 ? '' : 's'}{noPo ? <> (<span className="font-semibold text-amber-700 dark:text-amber-300">{noPo} without a PO</span>)</> : ''}</span> })()}
-                    {(() => { const n = g.pos.filter((p) => endsInDays(p, today) !== null).length
-                      return n > 0 && <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">{n} ending soon</span> })()}</p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  {g.key !== NONE && (g.profile || !can.po.spoc
-                    ? <Link to={spocPath(g.name)} className="btn-secondary px-2.5 py-1.5 text-xs"><IdCard className="h-3.5 w-3.5" />Profile</Link>
-                    : <button className="btn-secondary px-2.5 py-1.5 text-xs" onClick={() => setNewProfile({ name: g.name, email: g.email || '' })}
-                        title="Add phone, job title and notes for this SPOC"><UserPlus className="h-3.5 w-3.5" />Create profile</button>)}
-                  {g.pos.length > 0 && (
-                    <Link to={`/purchase-orders?spoc=${encodeURIComponent(g.key === NONE ? 'none' : g.name)}`} className="btn-ghost px-2 py-1 text-xs">
-                      Open POs<ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  )}
-                  {can.po.spoc && (
-                    <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setAssign(g.key === NONE
-                      ? { name: '', email: '', poIds: g.pos.map((p) => p.id) }
-                      : { name: g.name, email: g.email || '', poIds: g.pos.map((p) => p.id), rename: g.name })}>
-                      {g.key === NONE ? 'Assign…' : 'Edit POs…'}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                {g.pos.map((p) => (
-                  <li key={p.id}>
-                    <Link to={`/purchase-orders?po=${encodeURIComponent(p.poNumber)}`} className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/40 ${endsInDays(p, today) !== null ? endingSoonRow : ''}`}>
-                      <span className="font-semibold">{p.poNumber}</span><StatusBadge status={p.status} />
-                      <span className="min-w-0 flex-1 truncate text-slate-500">{p.projectName}</span>
-                      <PoDates po={p} today={today} />
-                      <span className="shrink-0 tabular-nums text-slate-600 dark:text-slate-300">{money(p.totalValue, p.currency)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
+        <div className="grid items-start gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)]">
+          <nav aria-label="SPOCs" className="card grid gap-0.5 p-2 sm:grid-cols-2 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6.5rem)] xl:grid-cols-1 xl:overflow-y-auto">
+            {groups.map((g) => {
+              const ending = g.pos.filter((p) => endsInDays(p, today) !== null).length
+              const on = g === open
+              return (
+                <button key={g.key} type="button" onClick={() => pick(g.key)} aria-current={on ? 'true' : undefined}
+                  className={`flex w-full items-center gap-3 rounded-xl p-2.5 text-left transition-colors ${on ? 'bg-indigo-50 dark:bg-indigo-500/15' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}>
+                  <Avatar g={g} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words text-sm font-semibold">{g.key === NONE ? 'No SPOC yet' : g.name}</span>
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">{[plural(g.pos.length, 'PO'), ...g.clientIds.map((id) => clientsInfo.byId.get(id)?.name).filter(Boolean)].join(', ')}</span>
+                  </span>
+                  {ending > 0 && <span className={`${ledger.tag} ${ledger.amber} shrink-0`}>{ending} ending</span>}
+                </button>
+              )
+            })}
+          </nav>
+          <div ref={detail} className="min-w-0 scroll-mt-20">
+            <SpocDetail key={open.key} g={open} today={today} clients={clientsInfo.byId} canAssign={can.po.spoc}
+              positions={open.key === NONE ? [] : spocPositions(open.name, { vacancies, pos, projects })}
+              onCreate={() => setNewProfile({ name: open.name, email: open.email || '' })}
+              onAssign={() => setAssign(open.key === NONE
+                ? { name: '', email: '', poIds: open.pos.map((p) => p.id) }
+                : { name: open.name, email: open.email || '', poIds: open.pos.map((p) => p.id), rename: open.name })} />
+          </div>
         </div>
       )}
       {newProfile && <SpocProfileModal initial={newProfile} onClose={() => setNewProfile(null)}
         onSaved={(saved) => { setNewProfile(null); refresh(); navigate(spocPath(saved.name)) }} />}
       {assign && <AssignSpocModal initial={assign} pos={pos || []} onClose={() => setAssign(null)} onSaved={() => { setAssign(null); refresh() }} />}
     </div>
+  )
+}
+
+function Avatar({ g, large }) {
+  const none = g.key === NONE
+  return (
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full font-bold ${large ? 'mx-auto h-16 w-16 text-xl' : 'h-9 w-9 text-xs'} ${none ? 'bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300' : 'bg-indigo-950 text-white'}`}>
+      {none ? '?' : initials(g.name)}
+    </span>
+  )
+}
+
+/** How much of the PO's time has passed, 0 to 100. */
+function timeUsed(po, today) {
+  const from = Date.parse(po.startDate), to = Date.parse(po.endDate), now = Date.parse(today)
+  if (!(to > from) || !now) return null
+  return Math.max(0, Math.min(100, ((now - from) / (to - from)) * 100))
+}
+
+/** The SPOC that is open: contacts, totals and their POs, the ones ending soon first. */
+function SpocDetail({ g, today, clients, positions, canAssign, onCreate, onAssign }) {
+  const none = g.key === NONE
+  const work = [g.profile?.jobTitle, g.profile?.organization].filter(Boolean).join(', ')
+  const link = 'inline-flex items-center gap-1.5 text-indigo-600 hover:underline dark:text-indigo-300'
+  const myClients = g.clientIds.map((id) => clients.get(id)).filter(Boolean)
+  const projects = [...new Set([...g.pos.map((p) => p.projectName), ...g.projects.map((p) => p.name)].filter(Boolean))].sort()
+  const noPo = positions.filter((v) => v.poMissing).length
+  const sums = sumBy(g.pos, (p) => p.totalValue)
+  const oneCur = sums.length === 1 ? sums[0][0] : null
+  const active = g.pos.filter((p) => p.status === 'ACTIVE').length
+  const soon = (p) => endsInDays(p, today)
+  const list = [...g.pos].sort((a, b) => (soon(a) ?? 999) - (soon(b) ?? 999)
+    || (a.status === 'ACTIVE' ? 0 : 1) - (b.status === 'ACTIVE' ? 0 : 1) || (b.endDate || '').localeCompare(a.endDate || ''))
+  return (
+    <section className="card p-4 text-center sm:p-6" aria-label={none ? 'POs with no SPOC' : g.name}>
+      <Avatar g={g} large />
+      <h2 className="mt-2.5 break-words text-xl font-bold">{none ? 'No SPOC yet' : <Link to={spocPath(g.name)} className="hover:text-indigo-600 hover:underline dark:hover:text-indigo-300" title="Open profile">{g.name}</Link>}</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400">{none ? 'These POs have no client contact.' : work || 'Client SPOC'}</p>
+      {!none && (
+        <div className="mt-1.5 flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm">
+          {g.email ? <a href={`mailto:${g.email}`} className={`${link} break-all`}><Mail className="h-3.5 w-3.5 shrink-0" />{g.email}</a> : <span className="text-slate-500 dark:text-slate-400">No e-mail yet</span>}
+          {g.profile?.phone && <a href={`tel:${g.profile.phone}`} className={link}><Phone className="h-3.5 w-3.5 shrink-0" />{g.profile.phone}</a>}
+        </div>
+      )}
+      {(myClients.length > 0 || projects.length > 0) && (
+        <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+          {myClients.map((c, i) => <span key={c.id}>{i > 0 && ', '}<Link to={`/clients/${c.id}`} className="font-semibold text-slate-700 hover:text-indigo-600 hover:underline dark:text-slate-200 dark:hover:text-indigo-300">{c.name}</Link></span>)}
+          {myClients.length > 0 && projects.length > 0 && ': '}{projects.join(', ')}
+        </p>
+      )}
+      <Facts className="mt-4" facts={[
+        [g.pos.length, g.pos.length === 1 ? 'PO' : 'POs'],
+        !none && [projects.length, projects.length === 1 ? 'Project' : 'Projects'],
+        !none && [positions.length, positions.length === 1 ? 'Position' : 'Positions'],
+        noPo > 0 && [noPo, 'Without a PO'],
+        g.pos.length > 0 && [sumText(sums), 'PO value'],
+      ]} />
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        {!none && (g.profile || !canAssign
+          ? <Link to={spocPath(g.name)} className="btn-secondary"><IdCard className="h-4 w-4" />Open profile</Link>
+          : <button className="btn-secondary" onClick={onCreate} title="Add phone, job title and notes for this SPOC"><UserPlus className="h-4 w-4" />Create profile</button>)}
+        {canAssign && (none
+          ? <button className="btn-primary" onClick={onAssign}><UserCog className="h-4 w-4" />Assign SPOC</button>
+          : <button className="btn-secondary" onClick={onAssign}><Pencil className="h-4 w-4" />Edit POs</button>)}
+        {g.pos.length > 0 && <Link to={`/purchase-orders?spoc=${encodeURIComponent(none ? 'none' : g.name)}`} className="btn-ghost">Open in Purchase Orders<ArrowRight className="h-4 w-4" /></Link>}
+      </div>
+
+      {list.length === 0 ? <Empty icon={Contact} title="No POs yet">Use “Edit POs” to assign some.</Empty> : (
+        <div className="mt-6">
+          <GroupHead left={`${active} active`} title="POs" right={sumText(sums, oneCur)} />
+          <table className={ledger.table}>
+            <colgroup className={ledger.cols}><col className="w-[26%]" /><col className="w-[21%]" /><col className="w-[29%]" /><col className="w-[24%]" /></colgroup>
+            <thead className={ledger.head}><tr>
+              <th className={ledger.th}>PO</th><th className={ledger.th}>Status</th><th className={ledger.th}>Dates</th><th className={ledger.th}>Value{oneCur && ` (${oneCur})`}</th>
+            </tr></thead>
+            <tbody className={ledger.body}>
+              {list.map((p) => {
+                const days = soon(p), used = p.status === 'ACTIVE' ? timeUsed(p, today) : null
+                return (
+                  <tr key={p.id} className={`${ledger.row} hover:bg-slate-50 dark:hover:bg-slate-800/40`}>
+                    <td className={ledger.td}>
+                      <Link to={`/purchase-orders?po=${encodeURIComponent(p.poNumber)}`} className="font-semibold hover:text-indigo-600 hover:underline dark:hover:text-indigo-300" title={`Open ${p.poNumber}`}>{p.poNumber}</Link>
+                      <p className={ledger.sub}>{p.projectName}</p>
+                    </td>
+                    <td className={ledger.td}>
+                      {days !== null
+                        ? <span className={`${ledger.tag} ${ledger.amber} whitespace-nowrap`}><CalendarClock className="-mt-0.5 mr-1 inline h-3 w-3" />{days === 0 ? 'Ends today' : `${days} day${days === 1 ? '' : 's'} left`}</span>
+                        : <StatusBadge status={p.status} />}
+                    </td>
+                    <td className={ledger.td}>
+                      <p className={ledger.sub}>{fmtDate(p.startDate)} to {fmtDate(p.endDate)}</p>
+                      {used !== null && (
+                        <span className="mx-auto mt-1.5 block h-1.5 w-32 max-w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-600" role="img" aria-label={`${Math.round(used)}% of its time has passed`} title={`${Math.round(used)}% of its time has passed`}>
+                          <span className={`block h-full rounded-full ${days !== null ? 'bg-amber-600' : 'bg-indigo-500'}`} style={{ width: `${used}%` }} />
+                        </span>
+                      )}
+                    </td>
+                    <td className={`${ledger.td} whitespace-nowrap font-bold tabular-nums`}>{oneCur ? plainAmount(p.totalValue) : money(p.totalValue, p.currency)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   )
 }
 

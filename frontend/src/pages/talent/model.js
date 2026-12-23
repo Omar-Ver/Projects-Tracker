@@ -29,7 +29,7 @@ export function makeModel(board) {
   const hue = (project) => HUES[Math.max(0, names.indexOf(project)) % HUES.length]
   const people = board.candidates.map((c) => ({
     ...c, disc: c.discardedDaysLeft != null, color: colorOf(c.id),
-    apps: Object.fromEntries(c.applications.map((a) => [a.vacancyId, { st: ST[a.status], reason: a.reason, days: a.daysWaiting, client: a.clientStatus }])),
+    apps: Object.fromEntries(c.applications.map((a) => [a.vacancyId, { st: ST[a.status], reason: a.reason, days: a.daysWaiting, client: a.clientStatus, on: a.assignedOn, until: a.until }])),
     pic: c.pictureAt ? `/api/talent/candidates/${c.id}/picture?v=${Date.parse(c.pictureAt)}` : null,
     pipe: c.pipelineTitle || family(c.role),
   }))

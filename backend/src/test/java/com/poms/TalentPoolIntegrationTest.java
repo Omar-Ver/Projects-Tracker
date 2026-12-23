@@ -447,6 +447,9 @@ class TalentPoolIntegrationTest {
         call(recruiter, put(c(id, "/positions/" + v + "/client-status")), Map.of("status", "x".repeat(61)), 400);
         call(recruiter, put(c(id, "/positions/" + v + "/client-status")), Map.of("status", "Client interview"), 200);
         assertThat(find(viewer, id).get("applications").get(0).get("clientStatus").asText()).isEqualTo("Client interview");
+        // since when they are on the position, and until when that is counted
+        assertThat(find(viewer, id).get("applications").get(0).get("assignedOn").asText()).isEqualTo(java.time.LocalDate.now().toString());
+        assertThat(find(viewer, id).get("applications").get(0).get("until").isNull()).isFalse();
         // hired: it becomes their salary, also when whoever hires may not see salaries
         account("t-hirer-blind", EnumSet.of(Permission.SEE_TALENT, Permission.EMPLOYEES_FILL, Permission.HIRE_WITHOUT_PO));
         call(lead, post(c(id, "/decision/accept/" + v)), null, 200);
@@ -521,6 +524,57 @@ class TalentPoolIntegrationTest {
         call(admin, get("/api/employees/" + other + "/picture"), null, 200, true);
         call(admin, delete("/api/employees/" + other + "/picture"), null, 200);
         call(admin, get("/api/employees/" + other + "/picture"), null, 404);
+    }
+
+    @Test
+    void savedTablesArePrivateUntilSharedAndEachPersonHasTheirOwnFirstOne() throws Exception {
+        String mine = "/api/talent/tables";
+        call(outsider, get(mine), null, 403);
+        long me = call(viewer, post(mine), table("Weekly", false), 201).get("id").asLong();
+        call(viewer, post(mine), table("weekly", false), 409);
+        call(viewer, put(mine + "/first"), Map.of("id", me), 200);
+        assertThat(saved(viewer, me).get("first").asBoolean()).isTrue();
+        // private: nobody else sees, changes, starts with or deletes it
+        assertThat(saved(lead, me)).isNull();
+        call(lead, put(mine + "/" + me), table("Taken", false), 404);
+        call(lead, put(mine + "/first"), Map.of("id", me), 404);
+        call(admin, delete(mine + "/" + me), null, 404);
+        // with one person: only they see it, and still can't change it
+        long leadId = person(viewer, "t-lead");
+        call(viewer, put(mine + "/" + me), table("Weekly", false, leadId), 200);
+        assertThat(saved(lead, me).get("mine").asBoolean()).isFalse();
+        assertThat(saved(lead, me).get("people")).isEmpty();
+        assertThat(saved(recruiter, me)).isNull();
+        call(lead, delete(mine + "/" + me), null, 404);
+        call(lead, put(mine + "/first"), Map.of("id", me), 200);
+        assertThat(saved(lead, me).get("first").asBoolean()).isTrue();
+        assertThat(saved(viewer, me).get("first").asBoolean()).isTrue();
+        // not with someone who has no Talent Pool
+        long out = users.findByUsername("t-outsider").orElseThrow().getId();
+        for (JsonNode p : call(viewer, get(mine), null, 200).get("people")) assertThat(p.get("id").asLong()).isNotEqualTo(out);
+        call(viewer, put(mine + "/" + me), table("Weekly", false, out), 422);
+        // with everyone; then private again, and gone from the others
+        call(viewer, put(mine + "/" + me), table("Weekly", true), 200);
+        assertThat(saved(recruiter, me).get("everyone").asBoolean()).isTrue();
+        call(viewer, put(mine + "/" + me), table("Weekly", false), 200);
+        assertThat(saved(lead, me)).isNull();
+        call(viewer, put(mine + "/first"), java.util.Collections.singletonMap("id", null), 200);
+        assertThat(saved(viewer, me).get("first").asBoolean()).isFalse();
+        call(viewer, delete(mine + "/" + me), null, 204);
+        assertThat(saved(viewer, me)).isNull();
+    }
+
+    private static Map<String, Object> table(String name, boolean everyone, Long... people) {
+        return Map.of("name", name, "setup", "{\"cols\":[\"name\"]}", "everyone", everyone, "people", List.of(people));
+    }
+    private JsonNode saved(MockMvc who, long id) throws Exception {
+        for (JsonNode t : call(who, get("/api/talent/tables"), null, 200).get("tables")) if (t.get("id").asLong() == id) return t;
+        return null;
+    }
+    private long person(MockMvc who, String username) throws Exception {
+        long id = users.findByUsername(username).orElseThrow().getId();
+        for (JsonNode p : call(who, get("/api/talent/tables"), null, 200).get("people")) if (p.get("id").asLong() == id) return id;
+        throw new AssertionError(username + " can't be chosen");
     }
 
     private static byte[] square() throws Exception {

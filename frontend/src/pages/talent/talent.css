@@ -318,7 +318,7 @@
 .tp .t-chip .t-coin { width: 18px; height: 18px; }
 /* the candidate table */
 .tp .t-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.tp .t-pills button { padding: 5px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600; background: var(--soft); color: var(--mut); }
+.tp .t-pills button { display: inline-flex; align-items: center; padding: 5px 11px; border-radius: 9px; font-size: 12.5px; font-weight: 600; background: var(--soft); color: var(--mut); }
 .tp .t-pills button[aria-pressed=true] { background: var(--pri); color: var(--prit); }
 .tp .t-pills small { opacity: .8; margin-right: 5px; font-size: 11px; }
 .tp .t-tedit { overflow: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: 14px; }

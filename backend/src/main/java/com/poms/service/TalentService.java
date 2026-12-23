@@ -96,14 +96,16 @@ public class TalentService {
                 c.getDiscardedAt() == null ? null : (int) Math.max(0, KEEP_DISCARDED_DAYS - Duration.between(c.getDiscardedAt(), Instant.now()).toDays()),
                 // only on positions they can see that are still open; taken off or left ones are over
                 apps.stream().filter(a -> visible.contains(a.getVacancyId()) && a.getStatus() != Status.LEFT && a.getStatus() != Status.CLOSED)
-                        .map(a -> new Application(a.getVacancyId(), a.getStatus().name(), a.getReason(), days(a.getSince(), today), a.getClientStatus())).toList(),
+                        .map(a -> new Application(a.getVacancyId(), a.getStatus().name(), a.getReason(), days(a.getSince(), today), a.getClientStatus(),
+                                day(a.getSince()), a.getStatus() == Status.REJECTED ? day(a.getDecidedAt()) : today)).toList(),
                 fs.stream().map(f -> new File(f.getId(), f.getPurpose().name(), f.getKind().name(), f.getFileName(), f.getContentType(), f.getSizeBytes(), f.getUploadedBy(), f.getUploadedAt())).toList(),
                 salary ? c.getExpectedSalary() : null, Objects.equals(c.getCreatedBy(), AuditService.currentUser()), c.getSeniority());
     }
 
     private static int days(Instant from, LocalDate today) {
-        return (int) Math.max(0, ChronoUnit.DAYS.between(LocalDate.ofInstant(from, ZoneId.systemDefault()), today));
+        return (int) Math.max(0, ChronoUnit.DAYS.between(day(from), today));
     }
+    private static LocalDate day(Instant at) { return at == null ? null : LocalDate.ofInstant(at, ZoneId.systemDefault()); }
 
     private static Assessment assessment(TalentCandidate.Assessment a) {
         return a == null || a.getResult() == null ? null : new Assessment(a.getResult(), a.getScore(), a.getNotes(), a.getBy(), a.getAt());

@@ -28,7 +28,8 @@ public final class TalentDtos {
                             /* added by whoever is looking */ boolean addedByMe,
                             /* null = the same as the position */ String seniority) {}
 
-    public record Application(Long vacancyId, String status, String reason, int daysWaiting, String clientStatus) {}
+    public record Application(Long vacancyId, String status, String reason, int daysWaiting, String clientStatus,
+                              /* put on the position on, and counted until: the day they were rejected, else today */ LocalDate assignedOn, LocalDate until) {}
 
     public record Assessment(String result, Integer score, String notes, String by, Instant at) {}
 
@@ -67,6 +68,16 @@ public final class TalentDtos {
     /** A CV read for a new candidate, and whether they are in the pool already. */
     public record ReadCv(SystemDtos.ParsedResume cv, Known known) {}
     public record Known(Long id, String fullName, boolean discarded) {}
+
+    /** Saved set-ups of the candidate table, and the colleagues one can be shared with. */
+    public record SavedTables(List<SavedTable> tables, List<Colleague> people) {}
+    /** people: only told to its owner. first = the one this user starts with. */
+    public record SavedTable(Long id, String name, String setup, boolean mine, String owner, boolean everyone, List<Long> people, boolean first, boolean canDelete) {}
+    public record Colleague(Long id, String fullName) {}
+    public record TableRequest(@NotBlank(message = "Give it a name") @Size(max = 80) String name,
+                               @NotBlank @Size(max = 8000, message = "The text above the table is too long to save") String setup,
+                               boolean everyone, @Size(max = 200) List<@NotNull Long> people) {}
+    public record StartWithRequest(Long id) {}
 
     public record LinkedinRequest(@Size(max = 300) String linkedin) {}
 }

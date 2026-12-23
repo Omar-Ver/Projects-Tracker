@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Gift, Plus, Search } from 'lucide-react'
 import { api } from '../api'
 import { useAuth, useSystem } from '../context'
 import { fmtDate, money, plainAmount } from '../format'
-import { Empty, PageHeader, useDebounced, TableSkeleton } from '../components/ui'
+import { CardSkeleton, Empty, PageHeader, TableSkeleton, useDebounced } from '../components/ui'
+import { GroupHead, Summary, ledger, sumBy, sumText } from '../components/Ledger'
 import { monthLabel } from '../components/Rewards'
 import { RewardModal } from '../components/RewardModal'
 
-/** History of every one-time reward; a row opens the person's profile (rewards + change history). */
+const ym = (r) => `${r.year}-${String(r.month).padStart(2, '0')}`
+const waiting = (r) => r.invoicedOn.length === 0
+const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/** Every one-time reward: the ones still waiting for an invoice first. A row opens the person's profile. */
 export default function Rewards() {
   const { version, refresh } = useSystem()
   const { can } = useAuth()
@@ -24,94 +29,98 @@ export default function Rewards() {
   useEffect(() => { api.get('/api/rewards').then(setRows).catch(() => setRows([])) }, [version])
 
   const projects = useMemo(() => [...new Set((rows || []).map((r) => r.projectName))].sort(), [rows])
+  const months = useMemo(() => [...new Map((rows || []).map((r) => [ym(r), monthLabel(r.year, r.month)])).entries()].sort((a, b) => b[0].localeCompare(a[0])), [rows])
   const shown = useMemo(() => {
     const needle = dq.trim().toLowerCase()
     return (rows || []).filter((r) => {
-      if (month && `${r.year}-${String(r.month).padStart(2, '0')}` !== month) return false
+      if (month && ym(r) !== month) return false
       if (project && r.projectName !== project) return false
-      if (state === 'invoiced' && r.invoicedOn.length === 0) return false
-      if (state === 'pending' && r.invoicedOn.length > 0) return false
+      if (state && (state === 'pending') !== waiting(r)) return false
       return !needle || [r.employeeId, r.employeeName, r.poNumber, `l${r.lineNumber}`, r.lineDescription, r.projectName, r.reference, r.note, r.createdBy, ...r.invoicedOn]
         .some((x) => x && String(x).toLowerCase().includes(needle))
     })
   }, [rows, dq, month, project, state])
 
-  // totals per currency for what is shown
-  const totals = useMemo(() => {
-    const t = {}
-    shown.forEach((r) => { t[r.currency] = (t[r.currency] || 0) + Number(r.amount) })
-    return Object.entries(t)
-  }, [shown])
+  const currencies = [...new Set(shown.map((r) => r.currency))]
+  const oneCur = currencies.length === 1 ? currencies[0] : null
+  const total = (list) => sumText(sumBy(list, (r) => r.amount), oneCur)
+  const pending = shown.filter(waiting), done = shown.filter((r) => !waiting(r))
+  const groups = [
+    { key: 'pending', title: 'Waiting to be invoiced', list: pending, last: 'Goes on the invoice of' },
+    { key: 'done', title: 'Invoiced', list: done, last: 'Invoiced on' },
+  ].filter((g) => g.list.length)
 
   return (
     <div>
       <PageHeader title="Rewards" subtitle="Every one-time reward granted by the client. Click a row to open the person's profile and history."
         actions={can.rewards && <button className="btn-primary" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add reward</button>} />
       {adding && <RewardModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh() }} />}
-      <div className="card overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-slate-200 p-4 dark:border-slate-800 lg:flex-row lg:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="input pl-9" placeholder="Search by name, Employee ID, PO, line, reference, note or invoice…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search rewards" />
+
+      {!rows ? <div className="space-y-4"><CardSkeleton lines={3} /><div className="card overflow-hidden"><TableSkeleton rows={6} cols={5} /></div></div> : (
+        <div className="space-y-4">
+          <Summary value={sumText(sumBy(shown, (r) => r.amount))} label={shown.length === rows.length ? 'All rewards' : `${shown.length} of ${count(rows.length, 'reward')} shown`}
+            facts={[[shown.length, shown.length === 1 ? 'Reward' : 'Rewards'], [new Set(shown.map((r) => r.employeePk)).size, 'People'], [total(pending), 'Waiting'], [total(done), 'Invoiced']]} />
+
+          <div className="flex flex-wrap justify-center gap-2.5">
+            <div className="relative w-full sm:w-80">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input className="input pl-9" placeholder="Name, ID, PO, note or invoice" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search rewards" />
+            </div>
+            <select className="input w-auto max-w-full" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Invoice month">
+              <option value="">All months</option>{months.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+            <select className="input w-auto max-w-full" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
+              <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
+            </select>
+            <select className="input w-auto max-w-full" value={state} onChange={(e) => setState(e.target.value)} aria-label="Status">
+              <option value="">Any status</option><option value="pending">Waiting</option><option value="invoiced">Invoiced</option>
+            </select>
           </div>
-          <input type="month" className="input lg:w-44" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Invoice month" title="Invoice month" />
-          <select className="input lg:w-44" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
-            <option value="">All projects</option>{projects.map((p) => <option key={p}>{p}</option>)}
-          </select>
-          <div className="flex flex-wrap gap-1.5">
-            {[['', 'All'], ['pending', 'Not invoiced'], ['invoiced', 'Invoiced']].map(([k, label]) => (
-              <button key={k || 'all'} onClick={() => setState(k)}
-                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${state === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'}`}>{label}</button>
+
+          <div className="card space-y-6 p-3 sm:p-5">
+            {groups.map((g) => (
+              <section key={g.key} aria-label={g.title}>
+                <GroupHead left={count(g.list.length, 'reward')} title={g.title} right={total(g.list)} />
+                <table className={ledger.table}>
+                  <colgroup className={ledger.cols}><col className="w-[26%]" /><col className="w-[22%]" /><col className="w-[17%]" /><col className="w-[15%]" /><col className="w-[20%]" /></colgroup>
+                  <thead className={ledger.head}><tr>
+                    <th className={ledger.th}>Employee</th><th className={ledger.th}>Reward</th><th className={ledger.th}>PO and line</th>
+                    <th className={ledger.th}>Amount{oneCur && ` (${oneCur})`}</th><th className={ledger.th}>{g.last}</th>
+                  </tr></thead>
+                  <tbody className={ledger.body}>
+                    {g.list.map((r) => (
+                      <tr key={r.id} onClick={() => navigate(`/employees/${r.employeePk}`)} title={`Open ${r.employeeName}'s profile`}
+                        className={`${ledger.row} cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40`}>
+                        <td className={`${ledger.td} col-span-2`}>
+                          <Link to={`/employees/${r.employeePk}`} onClick={(e) => e.stopPropagation()} className="font-semibold hover:text-indigo-600 hover:underline dark:hover:text-indigo-300">{r.employeeName}</Link>
+                          <p className={ledger.sub}>{r.employeeId}, {r.projectName}</p>
+                        </td>
+                        <td className={ledger.td}>
+                          <p>{r.note || 'One-time reward'}</p>
+                          {r.reference && <p className={ledger.sub}>Ref {r.reference}</p>}
+                        </td>
+                        <td className={ledger.td}><p className="font-semibold">{r.poNumber}</p><p className={ledger.sub}>L{r.lineNumber}{r.lineDescription && `, ${r.lineDescription}`}</p></td>
+                        <td className={`${ledger.td} whitespace-nowrap font-bold tabular-nums`}>{oneCur ? plainAmount(r.amount) : money(r.amount, r.currency)}</td>
+                        <td className={ledger.td}>
+                          {waiting(r)
+                            ? <span className={`${ledger.tag} ${ledger.amber}`}>{monthLabel(r.year, r.month)}</span>
+                            : <>{r.invoicedOn.map((n) => <span key={n} className={`${ledger.tag} ${ledger.green} mb-0.5`}>{n}</span>)}<p className={ledger.sub}>{monthLabel(r.year, r.month)}</p></>}
+                          <p className={ledger.sub}>Added {fmtDate(r.createdAt?.slice(0, 10))}</p>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
             ))}
+            {shown.length === 0 && (
+              <Empty icon={Gift} title={rows.length ? 'No matching rewards' : 'No rewards yet'}>
+                {rows.length ? 'Change the search or filters.' : 'Add one with “Add reward”, or from an employee’s profile.'}
+              </Empty>
+            )}
           </div>
         </div>
-        {rows && (
-          <p className="flex flex-wrap gap-x-4 border-b border-slate-100 px-4 py-2 text-xs text-slate-500 dark:border-slate-800">
-            <span>{shown.length} of {rows.length} rewards</span>
-            {totals.map(([c, v]) => <span key={c}>Total <b className="tabular-nums text-slate-700 dark:text-slate-200">{money(v, c)}</b></span>)}
-          </p>
-        )}
-        <div className="overflow-x-auto">
-        <table className="table-stack w-full min-w-[42rem] table-fixed divide-y divide-slate-200 lg:min-w-0 dark:divide-slate-800">
-          <colgroup><col className="w-[28%]" /><col className="w-[16%]" /><col className="w-[22%]" /><col className="w-[16%]" /><col className="w-[18%]" /></colgroup>
-          <thead><tr>
-            <th className="th whitespace-normal">Employee</th>
-            <th className="th whitespace-normal">Invoice month</th>
-            <th className="th whitespace-normal">PO / line</th>
-            <th className="th whitespace-normal text-right">Amount</th>
-            <th className="th whitespace-normal">Status</th>
-          </tr></thead>
-          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {shown.map((r) => (
-              <tr key={r.id} onClick={() => navigate(`/employees/${r.employeePk}`)} className="cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                title={`Open ${r.employeeName}'s profile`}>
-                <td className="px-4 py-3 text-sm">
-                  <p className="break-words font-semibold">{r.employeeName}</p>
-                  <p className="text-xs text-slate-500"><span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">{r.employeeId}</span> · {r.projectName}</p>
-                </td>
-                <td className="px-4 py-3 text-sm">{monthLabel(r.year, r.month)}<p className="text-xs text-slate-400">added {fmtDate(r.createdAt?.slice(0, 10))}</p></td>
-                <td className="px-4 py-3 text-sm">
-                  <p className="font-medium">{r.poNumber} · L{r.lineNumber}</p>
-                  <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{[r.reference && `ref ${r.reference}`, r.note].filter(Boolean).join(' · ') || r.lineDescription}</p>
-                </td>
-                <td className="px-4 py-3 text-right text-sm font-semibold tabular-nums">{plainAmount(r.amount)}<p className="text-xs font-normal text-slate-500">{r.currency}</p></td>
-                <td className="px-4 py-3 text-sm">
-                  {r.invoicedOn.length > 0
-                    ? <><span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">Invoiced</span><p className="mt-1 break-words text-xs text-slate-500">{r.invoicedOn.join(', ')}</p></>
-                    : <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">Not invoiced yet</span>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-        {!rows && <TableSkeleton rows={6} cols={6} />}
-        {rows && shown.length === 0 && (
-          <Empty icon={Gift} title={rows.length ? 'No matching rewards' : 'No rewards yet'}>
-            {rows.length ? 'Change the search or filters.' : 'Add one from an employee’s profile: Rewards → Add reward.'}
-          </Empty>
-        )}
-      </div>
+      )}
     </div>
   )
 }
