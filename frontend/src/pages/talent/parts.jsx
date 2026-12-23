@@ -75,7 +75,7 @@ export function Globe({ p, i = 0, R = 92, big }) {
         <div className="t-floor" />
         {people.map((c) => {
           const st = m.st(c, p)
-          return <Bubble key={c.id} c={c} st={st} d={Math.round(2 * r * (st === 'rej' ? 0.8 : 1))} bodyKey={`${p.id}-${c.id}${big ? 'z' : ''}`} born={born === c.id}
+          return <Bubble key={c.id} c={c} st={st} d={Math.round(2 * r * (st === 'rej' ? 0.8 : 1))} bodyKey={`${p.id}-${c.id}${big ? 'z' : ''}`} born={!!born?.includes(c.id)}
             count={m.running(c).length} late={m.lateC(c, p) ? c.apps[p.id].days : 0} over={m.over(c, p) ? overText(c, p, m) : undefined} fade={!big && !!att && att !== 'need' && !m.hit(c, p, att) && !(att === 'late' && m.lateP(p))}
             onClick={(e) => openCard(c.id, p.id, e.currentTarget, big)} />
         })}

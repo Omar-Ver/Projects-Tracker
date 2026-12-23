@@ -26,7 +26,6 @@ import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
@@ -34,43 +33,40 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Server-side invoice PDF (A4 landscape): letterhead, invoice details, bill-to, PO summary and a detail table
- * whose header repeats on every page, with page numbers. Every column fits the page, long text wraps.
+ * Server-side invoice PDF (A4 portrait), the same centred page as on screen (InvoiceDocument.jsx): letterhead, month,
+ * amount due, a row of facts, then the lines by PO and the total. A PO that runs over the page repeats its heading.
  */
 @Service
 public class InvoicePdfService {
 
-    private static final float W = PDRectangle.A4.getHeight(), H = PDRectangle.A4.getWidth(); // landscape
-    private static final float M = 32;                  // page margin
-    private static final float CONTENT_W = W - 2 * M;
-    private static final float FOOTER_H = 34;
+    private static final float W = PDRectangle.A4.getWidth(), H = PDRectangle.A4.getHeight();
+    private static final float M = 36;                  // page margin
+    private static final float CONTENT_W = W - 2 * M, MID = W / 2;
+    private static final float BOTTOM = M + 12;         // content stays above the footer
+    private static final float TOTAL_H = 63;            // the total's box and the space above it
+    private static final Color INK = new Color(0x1E, 0x29, 0x3B);
     private static final Color NAVY = new Color(0x0A, 0x22, 0x40);
-    private static final Color CYAN = new Color(0x00, 0xA3, 0xE0);
+    private static final Color BLUE = new Color(0x00, 0x86, 0xBD);
+    private static final Color BAND = new Color(0xE6, 0xF6, 0xFC);
     private static final Color GREY = new Color(0x64, 0x74, 0x8B);
     private static final Color LINE = new Color(0xE2, 0xE8, 0xF0);
-    private static final Color HEAD_BG = new Color(0xF1, 0xF5, 0xF9);
-    private static final Color PRORATA_BG = new Color(0xFF, 0xFB, 0xEB);
-    private static final Color REWARD_BG = new Color(0xEC, 0xFD, 0xF5);
-    private static final Color AMBER = new Color(0xB4, 0x53, 0x09);
-    private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH);
+    private static final Color AMBER = new Color(0x92, 0x40, 0x0E), AMBER_BG = new Color(0xFE, 0xF3, 0xC7), AMBER_BAR = new Color(0xD9, 0x77, 0x06);
+    private static final Color GREEN = new Color(0x06, 0x5F, 0x46), GREEN_BG = new Color(0xD1, 0xFA, 0xE5);
+    private static final Color ORANGE = new Color(0x9A, 0x34, 0x12), ORANGE_BG = new Color(0xFF, 0xED, 0xD5), ORANGE_ROW = new Color(0xFF, 0xF7, 0xED);
+    private static final Color VIOLET = new Color(0x5B, 0x21, 0xB6), VIOLET_BG = new Color(0xED, 0xE9, 0xFE), VIOLET_ROW = new Color(0xF5, 0xF3, 0xFF);
+    private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.ENGLISH), DAY = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
 
-    // detail table: header, width, right-aligned
-    private static final String[] COLS = {"#", "PO number", "Line", "Position / line item", "Employee ID", "Employee name",
-            "Billing period", "Days", "Monthly rate", "Amount"};
-    private static final float[] WIDTHS = {22, 66, 30, 168, 62, 150, 108, 46, 59, 67};
-    private static final boolean[] RIGHT = {true, false, false, false, false, false, false, true, true, true};
+    /** Employee, line item, worked, monthly rate, amount: shares of the width, as on screen. */
+    private static final float[] SHARES = {.26f, .19f, .19f, .17f, .19f};
 
     private final SettingsService settings;
     private final ProjectRepository projects;
     private final PurchaseOrderRepository orders;
     private final PDFont regular = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
     private final PDFont bold = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
-    private final PDFont italic = new PDType1Font(Standard14Fonts.FontName.HELVETICA_OBLIQUE);
 
     public InvoicePdfService(SettingsService settings, ProjectRepository projects, PurchaseOrderRepository orders) {
         this.settings = settings; this.projects = projects; this.orders = orders;
-        float sum = 0; for (float w : WIDTHS) sum += w;
-        if (Math.abs(sum - CONTENT_W) > 1) throw new IllegalStateException("Invoice PDF columns are " + sum + "pt, page is " + CONTENT_W);
     }
 
     /**
@@ -99,31 +95,76 @@ public class InvoicePdfService {
     private static InvoicePreview withProjects(InvoicePreview p, Map<String, String> poProject) {
         List<InvoiceLineDto> lines = p.lines().stream().map(l -> l.projectName() != null ? l : new InvoiceLineDto(l.poNumber(),
                 poProject.get(l.poNumber()), l.lineNumber(), l.lineDescription(), l.employeeId(), l.employeeName(), l.periodFrom(), l.periodTo(),
-                l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount(), l.proRated(), l.note(), l.currency(), l.kind(), l.rewardId())).toList();
+                l.activeDays(), l.totalDays(), l.monthlyRate(), l.amount(), l.proRated(), l.note(), l.currency(), l.kind(), l.rewardId(), l.adjustment())).toList();
         List<PoSubtotal> subs = p.subtotals().stream().map(st -> st.projectName() != null ? st
                 : new PoSubtotal(st.poNumber(), poProject.get(st.poNumber()), st.currency(), st.lines(), st.amount())).toList();
         return new InvoicePreview(p.year(), p.month(), p.periodStart(), p.periodEnd(), p.totalDays(), p.projectId(), p.projectName(),
                 p.poNumber(), p.currency(), lines, subs, p.total(), p.actions(), p.issues(), p.waiting());
     }
 
+    /** People on the invoice, by the days their lines cover together (as on screen): moving to another PO mid-month is still a full month. */
+    record Headcount(int all, int full, int part) {
+        static Headcount of(List<InvoiceLineDto> lines) {
+            Set<String> people = new HashSet<>();
+            Map<String, BitSet> days = new HashMap<>();
+            Map<String, Integer> month = new HashMap<>();
+            for (InvoiceLineDto l : lines) {
+                if ("CHARGE".equals(l.kind())) continue;
+                people.add(l.employeeId());
+                if (l.reward()) continue;
+                int from = isPart(l) ? l.periodFrom().getDayOfMonth() : 1;
+                days.computeIfAbsent(l.employeeId(), k -> new BitSet()).set(from, from + l.activeDays());
+                month.putIfAbsent(l.employeeId(), l.totalDays());
+            }
+            int full = (int) days.entrySet().stream().filter(e -> e.getValue().cardinality() >= month.get(e.getKey())).count();
+            return new Headcount(people.size(), full, days.size() - full);
+        }
+    }
+
+    private static boolean isPart(InvoiceLineDto l) { return l.activeDays() < l.totalDays(); }
+
+    /** "PO 1600000001"; numbers that already start with PO stay as they are. */
+    private static String poName(String po) { return po.matches("(?i)po\\b.*") ? po : "PO " + po; }
+
+    /** One centred piece of a table cell: text, text on a rounded tag, or (text null) the bar of days worked. */
+    private record Piece(String text, PDFont font, float size, Color color, Color tag, float from, float share) {
+        float height() { return text == null ? 8 : tag != null ? size + 7 : size + 3; }
+    }
+
     /** One rendering pass; keeps the current page and y position. */
     private final class Writer {
         final PDDocument doc; final InvoicePreview p; final SettingsDto s; final Map<String, String> clients;
-        final String number; final Instant issuedAt; final String cur;
-        PDPage page; PDPageContentStream cs; float y;
+        final String number; final Instant issuedAt; final String cur, month;
+        PDPageContentStream cs; float y;
         final List<PDPage> pages = new ArrayList<>();
+        final List<String> notes = new ArrayList<>();
+        final float tail;   // the total and the notes under it (a very long footer text may still run on)
 
         Writer(PDDocument doc, InvoicePreview p, SettingsDto s, Map<String, String> clients, String number, Instant issuedAt) {
             this.doc = doc; this.p = p; this.s = s; this.clients = clients; this.number = number; this.issuedAt = issuedAt;
             this.cur = p.currency() == null || "MIXED".equals(p.currency()) ? "" : p.currency();
+            this.month = java.time.Month.of(p.month()).getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + p.year();
+            if (p.lines().stream().anyMatch(l -> !l.reward() && isPart(l))) notes.add("Part of a month = monthly rate / days in the month x days worked.");
+            for (String l : lines(s.invoiceFooter())) notes.addAll(wrap(l, regular, 8, CONTENT_W));
+            this.tail = TOTAL_H + (notes.isEmpty() ? 0 : Math.min(200, 12 + 12 * notes.size()));
         }
 
         void write() throws IOException {
             newPage();
-            letterhead();
-            details();
-            if (p.subtotals().size() > 1) poSummary();
-            detailTable();
+            heading();
+            if (p.lines().isEmpty()) {
+                y -= 24;
+                centred("Nothing billable: no employees were active on the selected POs during this month.", regular, 9.5f, GREY, CONTENT_W);
+            } else {
+                facts();
+                Map<String, List<InvoiceLineDto>> groups = new LinkedHashMap<>();
+                p.lines().forEach(l -> groups.computeIfAbsent(l.poNumber(), k -> new ArrayList<>()).add(l));
+                boolean manyProjects = p.lines().stream().map(InvoiceLineDto::projectName).filter(Objects::nonNull).distinct().count() > 1;
+                InvoiceLineDto last = null;
+                for (var g : groups.values()) last = g.get(g.size() - 1);
+                for (var g : groups.entrySet()) group(g.getKey(), g.getValue(), manyProjects, last);
+                total();
+            }
             notes();
             cs.close();
             footers();
@@ -131,249 +172,227 @@ public class InvoicePdfService {
 
         // ------------------------------------------------------------ sections
 
-        void letterhead() throws IOException {
-            float top = H - M;
-            float x = M;
+        void heading() throws IOException {
             PDImageXObject logo = logo();
+            float lw = 0, lh = 0;
             if (logo != null) {
-                float h = 40, w = logo.getWidth() * h / logo.getHeight();
-                if (w > 120) { w = 120; h = logo.getHeight() * w / logo.getWidth(); }
-                cs.drawImage(logo, M, top - h, w, h);
-                x += w + 10;
+                float k = Math.min(30f / logo.getHeight(), 90f / logo.getWidth());
+                lw = logo.getWidth() * k; lh = logo.getHeight() * k;
             }
-            text(s.companyName(), bold, 16, x, top - 14, NAVY);
-            float ay = top - 28;
-            for (String l : lines(s.companyAddress())) { text(l, regular, 8.5f, x, ay, GREY); ay -= 10.5f; }
+            float gap = logo == null ? 0 : 8;
+            String name = ellipsize(nz(s.companyName()), bold, 14, CONTENT_W - lw - gap);
+            float x = MID - (lw + gap + width(name, bold, 14)) / 2;
+            if (logo != null) cs.drawImage(logo, x, y - 15 - lh / 2, lw, lh);
+            text(name, bold, 14, x + lw + gap, y - 20, NAVY);
+            y -= 32;
+            for (String l : lines(s.companyAddress())) centred(l, regular, 8.5f, GREY, CONTENT_W);
 
-            boolean draft = number == null;
-            textRight(draft ? "DRAFT INVOICE" : "INVOICE", bold, 20, W - M, top - 16, draft ? GREY : NAVY);
-            float ry = top - 32;
-            if (!draft) { textRight("No. " + number, bold, 10.5f, W - M, ry, NAVY); ry -= 13; }
-            textRight("Issued: " + (issuedAt == null ? "not issued yet" : D.format(issuedAt.atZone(ZoneId.systemDefault()))),
-                    regular, 9, W - M, ry, GREY);
-            ry -= 12;
-            textRight("Generated: " + DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", Locale.ENGLISH).format(Instant.now().atZone(ZoneId.systemDefault())),
-                    regular, 8, W - M, ry, GREY);
-
-            y = Math.min(ay, ry) - 8;
-            rect(M, y - 3, CONTENT_W, 3, CYAN);
-            y -= 16;
-        }
-
-        void details() throws IOException {
-            Set<String> projectNames = p.lines().stream().map(InvoiceLineDto::projectName).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
-            if (projectNames.isEmpty() && p.projectName() != null) projectNames.add(p.projectName());
-            Set<String> clientNames = projectNames.stream().map(clients::get).filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
-            long people = p.lines().stream().map(InvoiceLineDto::employeeId).distinct().count();
-            long proRated = p.lines().stream().filter(InvoiceLineDto::proRated).count();
-            long rewardLines = p.lines().stream().filter(InvoiceLineDto::reward).count();
-            String month = java.time.Month.of(p.month()).getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + p.year();
-
-            float boxW = (CONTENT_W - 3 * 10) / 4f, boxH = 70;
-            String[][] boxes = {
-                    {"BILL TO", clientNames.isEmpty() ? "-" : String.join(", ", clientNames),
-                            "Project" + (projectNames.size() > 1 ? "s: " : ": ") + (projectNames.isEmpty() ? "-" : String.join(", ", projectNames))},
-                    {"BILLING PERIOD", month, D.format(p.periodStart()) + " - " + D.format(p.periodEnd()) + "\n" + p.totalDays() + " calendar days"},
-                    {"PURCHASE ORDERS", p.poNumber() != null ? p.poNumber() : p.subtotals().size() + " PO" + (p.subtotals().size() == 1 ? "" : "s"),
-                            p.subtotals().stream().limit(6).map(PoSubtotal::poNumber).collect(Collectors.joining(", "))
-                            + (p.subtotals().size() > 6 ? " +" + (p.subtotals().size() - 6) + " more (see summary)" : "")},
-                    {"AMOUNT DUE", money(p.total()) + (cur.isEmpty() ? "" : " " + cur),
-                            p.lines().size() + " line" + (p.lines().size() == 1 ? "" : "s") + " · " + people + " employee" + (people == 1 ? "" : "s")
-                                    + (proRated > 0 || rewardLines > 0 ? "\n" : "") + (proRated > 0 ? proRated + " pro-rated" : "")
-                                    + (proRated > 0 && rewardLines > 0 ? " · " : "")
-                                    + (rewardLines > 0 ? rewardLines + " one-time reward" + (rewardLines == 1 ? "" : "s") : "")},
-            };
-            for (int i = 0; i < boxes.length; i++) {
-                float bx = M + i * (boxW + 10);
-                rect(bx, y - boxH, boxW, boxH, i == 3 ? NAVY : HEAD_BG);
-                Color fg = i == 3 ? Color.WHITE : NAVY;
-                text(boxes[i][0], bold, 7.5f, bx + 8, y - 13, i == 3 ? new Color(0x8F, 0xD8, 0xF3) : CYAN);
-                float ty = y - 28;
-                for (String l : wrap(boxes[i][1], bold, i == 3 ? 13 : 10.5f, boxW - 16)) {
-                    if (ty < y - boxH + 8) break;
-                    text(l, bold, i == 3 ? 13 : 10.5f, bx + 8, ty, fg); ty -= i == 3 ? 15 : 12.5f;
-                }
-                for (String raw : boxes[i][2].split("\n")) {
-                    for (String l : wrap(raw, regular, 8, boxW - 16)) {
-                        if (ty < y - boxH + 6) break;
-                        text(l, regular, 8, bx + 8, ty, i == 3 ? new Color(0xC4, 0xEB, 0xF9) : GREY); ty -= 10;
-                    }
-                }
-            }
-            y -= boxH + 16;
-        }
-
-        void poSummary() throws IOException {
-            sectionTitle("Summary by purchase order");
-            float[] w = {120, 260, 70, 90, CONTENT_W - 540};
-            String[] h = {"PO number", "Project", "Lines", "Employees", "Amount"};
-            boolean[] right = {false, false, true, true, true};
-            row(h, w, right, bold, 8, HEAD_BG, NAVY);
-            for (PoSubtotal st : p.subtotals()) {
-                long emp = p.lines().stream().filter(l -> l.poNumber().equals(st.poNumber())).map(InvoiceLineDto::employeeId).distinct().count();
-                if (y - 16 < M + FOOTER_H) { newPage(); row(h, w, right, bold, 8, HEAD_BG, NAVY); }
-                row(new String[]{st.poNumber(), st.projectName(), String.valueOf(st.lines()), String.valueOf(emp), money(st.amount())},
-                        w, right, regular, 8.5f, null, Color.BLACK);
-            }
-            if (y - 18 < M + FOOTER_H) { newPage(); row(h, w, right, bold, 8, HEAD_BG, NAVY); }
-            row(new String[]{"Total", "", "", "", money(p.total()) + (cur.isEmpty() ? "" : " " + cur)}, w, right, bold, 9, null, NAVY);
             y -= 12;
+            centred(number == null ? "Invoice (draft)" : "Invoice " + number, bold, 10.5f, BLUE, CONTENT_W);
+            y -= 5;
+            centred(month, bold, 18, INK, CONTENT_W);
+            y -= 1;
+            centred(D.format(p.periodStart()) + " to " + D.format(p.periodEnd()) + ", " + p.totalDays() + " days", regular, 9.5f, GREY, CONTENT_W);
+            if (issuedAt != null) centred("Issued " + D.format(issuedAt.atZone(ZoneId.systemDefault())), regular, 9.5f, GREY, CONTENT_W);
+
+            Set<String> projectNames = p.lines().stream().map(InvoiceLineDto::projectName).filter(Objects::nonNull).collect(Collectors.toCollection(TreeSet::new));
+            if (p.projectName() != null) projectNames = new TreeSet<>(Set.of(p.projectName()));
+            Set<String> pos = p.poNumber() != null ? Set.of(p.poNumber())
+                    : p.lines().stream().map(InvoiceLineDto::poNumber).filter(Objects::nonNull).collect(Collectors.toCollection(TreeSet::new));
+            Set<String> billTo = projectNames.stream().map(clients::get).filter(Objects::nonNull).collect(Collectors.toCollection(TreeSet::new));
+            if (!billTo.isEmpty()) centred("Billed to " + String.join(", ", billTo), bold, 9.5f, INK, CONTENT_W);
+
+            y -= 12;
+            String due = amount(p.total(), cur);
+            float size = 26;
+            while (size > 12 && width(due, bold, size) > CONTENT_W) size--;
+            centred(due, bold, size, INK, CONTENT_W);
+            y -= 2;
+            String scope = projectNames.isEmpty() && pos.isEmpty() ? "All projects"
+                    : java.util.stream.Stream.of(few(projectNames), few(pos)).filter(t -> !t.isEmpty()).collect(Collectors.joining(" · "));
+            centred("Amount due, " + scope, regular, 9.5f, GREY, CONTENT_W);
         }
 
-        void detailTable() throws IOException {
-            sectionTitle("Billing details");
-            if (p.lines().isEmpty()) {
-                text("Nothing billable: no employees were active on the selected POs during this month.", italic, 9, M, y - 10, GREY);
-                y -= 24;
-                return;
-            }
-            tableHeader();
-            int n = 0;
-            String currentPo = null;
-            for (int i = 0; i < p.lines().size(); i++) {
-                InvoiceLineDto l = p.lines().get(i);
-                currentPo = l.poNumber();
-                String[] cells = {String.valueOf(++n), l.poNumber(), l.lineNumber(), nz(l.lineDescription()), l.employeeId(), l.employeeName(),
-                        l.reward() ? "One-time reward" : D.format(l.periodFrom()) + " - " + D.format(l.periodTo()), l.reward() ? "-" : l.activeDays() + " / " + l.totalDays(),
-                        money(l.monthlyRate()), money(l.amount())};
-                List<List<String>> wrapped = new ArrayList<>();
-                int maxLines = 1;
-                for (int c = 0; c < cells.length; c++) {
-                    List<String> ls = wrap(cells[c], c == 9 ? bold : regular, 8, WIDTHS[c] - 8);
-                    wrapped.add(ls); maxLines = Math.max(maxLines, ls.size());
-                }
-                List<String> noteLines = l.note() == null ? List.of() : wrap((l.proRated() ? "Pro-rata: " : "") + l.note(), italic, 7, WIDTHS[5] + WIDTHS[6] - 8);
-                float rowH = 6 + maxLines * 10 + noteLines.size() * 9 + (noteLines.isEmpty() ? 0 : 1);
-                if (y - rowH < M + FOOTER_H + 4) { newPage(); tableHeader(); }
-                if (l.reward()) rect(M, y - rowH, CONTENT_W, rowH, REWARD_BG);
-                else if (l.proRated()) rect(M, y - rowH, CONTENT_W, rowH, PRORATA_BG);
-                float x = M;
-                for (int c = 0; c < cells.length; c++) {
-                    float ty = y - 11;
-                    for (String t : wrapped.get(c)) {
-                        PDFont f = c == 9 ? bold : (c == 1 ? bold : regular);
-                        if (RIGHT[c]) textRight(t, f, 8, x + WIDTHS[c] - 4, ty, Color.BLACK);
-                        else text(t, f, 8, x + 4, ty, Color.BLACK);
-                        ty -= 10;
-                    }
-                    x += WIDTHS[c];
-                }
-                if (!noteLines.isEmpty()) {
-                    float nx = M + WIDTHS[0] + WIDTHS[1] + WIDTHS[2] + WIDTHS[3] + WIDTHS[4] + 4;
-                    float ty = y - 11 - maxLines * 10;
-                    for (String t : noteLines) { text(t, italic, 7, nx, ty, AMBER); ty -= 9; }
-                }
-                y -= rowH;
-                hline(y, LINE);
+        String few(Set<String> xs) {
+            return xs.size() <= 3 ? String.join(", ", xs) : xs.stream().limit(2).collect(Collectors.joining(", ")) + " +" + (xs.size() - 2) + " more";
+        }
 
-                boolean lastOfPo = i == p.lines().size() - 1 || !p.lines().get(i + 1).poNumber().equals(currentPo);
-                if (lastOfPo && p.subtotals().size() > 1) {
-                    final String po = currentPo;
-                    PoSubtotal st = p.subtotals().stream().filter(x2 -> x2.poNumber().equals(po)).findFirst().orElse(null);
-                    if (st != null) {
-                        if (y - 16 < M + FOOTER_H + 4) { newPage(); tableHeader(); }
-                        text("Subtotal PO " + st.poNumber() + " (" + st.lines() + " line" + (st.lines() == 1 ? "" : "s") + ")", bold, 8, M + 4, y - 11, GREY);
-                        textRight(money(st.amount()), bold, 8, W - M - 4, y - 11, GREY);
-                        y -= 16;
-                        hline(y, LINE);
-                    }
-                }
+        void facts() throws IOException {
+            Headcount n = Headcount.of(p.lines());
+            long pos = p.lines().stream().map(InvoiceLineDto::poNumber).distinct().count();
+            List<String[]> facts = new ArrayList<>(List.of(new String[]{"" + n.all(), n.all() == 1 ? "Person" : "People"},
+                    new String[]{"" + pos, pos == 1 ? "PO" : "POs"}, new String[]{"" + n.full(), "Full month"}));
+            if (n.part() > 0) facts.add(new String[]{"" + n.part(), "Part of the month"});
+            y -= 14;
+            float total = 0;
+            for (String[] f : facts) total += width(f[1], regular, 8.5f) + 36;
+            float x = MID - total / 2;
+            for (int i = 0; i < facts.size(); i++) {
+                String[] f = facts.get(i);
+                float w = width(f[1], regular, 8.5f) + 36;
+                if (i > 0) rect(x, y - 27, 0.7f, 27, LINE);
+                text(f[0], bold, 13, x + (w - width(f[0], bold, 13)) / 2, y - 11, INK);
+                text(f[1], regular, 8.5f, x + 18, y - 24, GREY);
+                x += w;
             }
-            if (y - 24 < M + FOOTER_H + 4) newPage();
-            rect(M, y - 22, CONTENT_W, 22, NAVY);
-            text("TOTAL AMOUNT DUE", bold, 10, M + 8, y - 15, Color.WHITE);
-            textRight(money(p.total()) + (cur.isEmpty() ? "" : " " + cur), bold, 11, W - M - 6, y - 15, Color.WHITE);
-            y -= 34;
+            y -= 30;
+        }
+
+        /** One PO: its name between the number of lines and the subtotal, then its lines. The invoice's last line stays with the total and the notes. */
+        void group(String po, List<InvoiceLineDto> lines, boolean manyProjects, InvoiceLineDto last) throws IOException {
+            PoSubtotal sub = p.subtotals().stream().filter(st -> st.poNumber().equals(po)).findFirst().orElse(null);
+            String left = (manyProjects && lines.get(0).projectName() != null ? lines.get(0).projectName() + ", " : "") + lines.size() + " line" + (lines.size() == 1 ? "" : "s");
+            String right = sub == null ? "" : cell(sub.amount(), sub.currency());
+            boolean first = true;
+            for (InvoiceLineDto l : lines) {
+                List<List<Piece>> cells = cells(l);
+                float h = 10;
+                for (List<Piece> c : cells) h = Math.max(h, 10 + height(c));
+                float need = h + (l == last ? tail : 0);
+                if (first) {
+                    y -= 13;
+                    if (y - 42 - need < BOTTOM) newPage();
+                    band(poName(po), left, right);
+                } else if (y - need < BOTTOM) {
+                    newPage();
+                    band(poName(po) + " (continued)", left, right);
+                }
+                Color row = InvoiceLineDto.ONE_OFF.equals(l.adjustment()) ? ORANGE_ROW : InvoiceLineDto.ONGOING.equals(l.adjustment()) ? VIOLET_ROW : null;
+                if (row != null) rect(M, y - h, CONTENT_W, h, row);
+                float x = M;
+                for (int c = 0; c < SHARES.length; c++) {
+                    float w = SHARES[c] * CONTENT_W;
+                    draw(cells.get(c), x + w / 2, y - (h - height(cells.get(c))) / 2);
+                    x += w;
+                }
+                y -= h;
+                if (l != lines.get(lines.size() - 1)) rect(M, y, CONTENT_W, 0.5f, LINE);
+                first = false;
+            }
+        }
+
+        void band(String name, String left, String right) throws IOException {
+            round(M, y - 24, CONTENT_W, 24, 7, BAND);
+            String n = ellipsize(name, bold, 10.5f, CONTENT_W * .5f);
+            float nw = width(n, bold, 10.5f), side = (CONTENT_W - nw) / 2 - 20;
+            text(ellipsize(left, regular, 8.5f, side), regular, 8.5f, M + 10, y - 15, GREY);
+            text(n, bold, 10.5f, MID - nw / 2, y - 15.5f, INK);
+            text(right, bold, 10, W - M - 10 - width(right, bold, 10), y - 15.5f, INK);
+            y -= 24;
+            String[] heads = {"Employee", "Line item", "Worked", "Monthly rate", "Amount" + (cur.isEmpty() ? "" : " (" + cur + ")")};
+            float x = M;
+            for (int c = 0; c < heads.length; c++) {
+                float w = SHARES[c] * CONTENT_W;
+                text(heads[c], bold, 8, x + (w - width(heads[c], bold, 8)) / 2, y - 14, GREY);
+                x += w;
+            }
+            y -= 18;
+            rect(M, y, CONTENT_W, 0.5f, LINE);
+        }
+
+        List<List<Piece>> cells(InvoiceLineDto l) {
+            List<List<Piece>> out = new ArrayList<>();
+            for (int i = 0; i < SHARES.length; i++) out.add(new ArrayList<>());
+            boolean charge = "CHARGE".equals(l.kind());
+            add(out.get(0), l.employeeName(), bold, 9.5f, INK, 0);
+            add(out.get(0), l.employeeId(), regular, 8, GREY, 0);
+            if (charge) tag(out.get(0), "No candidate", INK, LINE);
+            if (InvoiceLineDto.ONE_OFF.equals(l.adjustment())) tag(out.get(0), "One-off adjustment", ORANGE, ORANGE_BG);
+            if (InvoiceLineDto.ONGOING.equals(l.adjustment())) tag(out.get(0), "Ongoing adjustment", VIOLET, VIOLET_BG);
+            add(out.get(0), l.note(), regular, 8, l.reward() ? GREEN : AMBER, 0);
+
+            if (l.lineNumber() != null) add(out.get(1), "L" + l.lineNumber(), bold, 9.5f, INK, 1);
+            add(out.get(1), l.lineDescription(), regular, 8, GREY, 1);
+
+            if (l.reward()) tag(out.get(2), "One-time reward", GREEN, GREEN_BG);
+            else if (!isPart(l)) add(out.get(2), "Full month", regular, 9.5f, INK, 2);
+            else {
+                tag(out.get(2), l.activeDays() + " of " + l.totalDays() + " days", AMBER, AMBER_BG);
+                float share = Math.min(1, (float) l.activeDays() / l.totalDays());
+                out.get(2).add(new Piece(null, null, 0, null, null, Math.min(1 - share, (l.periodFrom().getDayOfMonth() - 1f) / l.totalDays()), share));
+                add(out.get(2), DAY.format(l.periodFrom()) + " to " + DAY.format(l.periodTo()), regular, 8, GREY, 2);
+            }
+            figure(out.get(3), l.reward() ? "–" : cell(l.monthlyRate(), l.currency()), regular, 9.5f, 3);
+            figure(out.get(4), cell(l.amount(), l.currency()), bold, 10, 4);
+            return out;
+        }
+
+        void add(List<Piece> cell, String t, PDFont f, float size, Color c, int col) {
+            if (t == null || t.isBlank()) return;
+            for (String l : wrap(t, f, size, SHARES[col] * CONTENT_W - 10)) cell.add(new Piece(l, f, size, c, null, 0, 0));
+        }
+
+        void tag(List<Piece> cell, String t, Color c, Color bg) { cell.add(new Piece(t, bold, 7.5f, c, bg, 0, 0)); }
+
+        /** An amount never wraps: a very long one gets smaller instead. */
+        void figure(List<Piece> cell, String t, PDFont f, float size, int col) {
+            while (size > 6 && width(t, f, size) > SHARES[col] * CONTENT_W - 6) size -= .5f;
+            cell.add(new Piece(t, f, size, INK, null, 0, 0));
+        }
+
+        float height(List<Piece> cell) { float h = 0; for (Piece q : cell) h += q.height(); return h; }
+
+        void draw(List<Piece> cell, float mid, float top) throws IOException {
+            for (Piece q : cell) {
+                if (q.text() == null) {
+                    round(mid - 34, top - 6, 68, 4, 2, LINE);
+                    round(mid - 34 + 68 * q.from(), top - 6, Math.max(4, 68 * q.share()), 4, 2, AMBER_BAR);
+                } else {
+                    float w = width(q.text(), q.font(), q.size());
+                    if (q.tag() != null) round(mid - w / 2 - 6, top - q.size() - 5, w + 12, q.size() + 4.5f, (q.size() + 4.5f) / 2, q.tag());
+                    text(q.text(), q.font(), q.size(), mid - w / 2, top - q.size() - (q.tag() != null ? 1.6f : 0), q.color());
+                }
+                top -= q.height();
+            }
+        }
+
+        void total() throws IOException {
+            y -= TOTAL_H - 50;
+            round(M, y - 50, CONTENT_W, 50, 8, NAVY);
+            float bottom = y - 50;
+            y -= 9;
+            centred("Total", regular, 9.5f, Color.WHITE, CONTENT_W - 20);
+            y -= 1;
+            centred(amount(p.total(), cur), bold, 17, Color.WHITE, CONTENT_W - 20);
+            y = bottom;
         }
 
         void notes() throws IOException {
-            List<String> ls = new ArrayList<>();
-            ls.add("Pro-rata = monthly rate / calendar days in the month x active days. Highlighted rows are pro-rated "
-                    + "(mid-month start, re-allocation, resignation or PO end)." + (p.lines().stream().anyMatch(InvoiceLineDto::reward) ? " Green rows are one-time rewards granted by the client for this month." : ""));
-            if (s.invoiceFooter() != null && !s.invoiceFooter().isBlank()) ls.addAll(lines(s.invoiceFooter()));
-            for (String raw : ls) {
-                for (String l : wrap(raw, regular, 8, CONTENT_W)) {
-                    ensure(11);
-                    text(l, regular, 8, M, y - 9, GREY);
-                    y -= 11;
-                }
-            }
+            y -= 12;
+            for (String l : notes) centred(l, regular, 8, GREY, CONTENT_W);
         }
 
         void footers() throws IOException {
             int total = pages.size();
             for (int i = 0; i < total; i++) {
                 try (PDPageContentStream f = new PDPageContentStream(doc, pages.get(i), PDPageContentStream.AppendMode.APPEND, true, true)) {
-                    f.setStrokingColor(LINE); f.setLineWidth(0.6f);
-                    f.moveTo(M, M + 16); f.lineTo(W - M, M + 16); f.stroke();
-                    String left = s.companyName() + (number == null ? " · Draft invoice " : " · Invoice " + number)
-                            + " · " + java.time.Month.of(p.month()).getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + p.year();
-                    put(f, left, regular, 7.5f, M, M + 5, GREY);
-                    String right = "Page " + (i + 1) + " of " + total;
-                    put(f, right, regular, 7.5f, W - M - width(right, regular, 7.5f), M + 5, GREY);
+                    String t = s.companyName() + " · " + (number == null ? "Draft invoice" : "Invoice " + number) + " · " + month + " · Page " + (i + 1) + " of " + total;
+                    put(f, t, regular, 7.5f, MID - width(t, regular, 7.5f) / 2, M - 6, GREY);
                 }
-            }
-        }
-
-        // ------------------------------------------------------------ table helpers
-
-        void tableHeader() throws IOException {
-            ensure(30);
-            rect(M, y - 18, CONTENT_W, 18, NAVY);
-            float x = M;
-            for (int c = 0; c < COLS.length; c++) {
-                if (RIGHT[c]) textRight(COLS[c], bold, 7.5f, x + WIDTHS[c] - 4, y - 12, Color.WHITE);
-                else text(COLS[c], bold, 7.5f, x + 4, y - 12, Color.WHITE);
-                x += WIDTHS[c];
-            }
-            y -= 18;
-        }
-
-        void row(String[] cells, float[] w, boolean[] right, PDFont f, float size, Color bg, Color fg) throws IOException {
-            float h = size + 8;
-            if (bg != null) rect(M, y - h, CONTENT_W, h, bg);
-            float x = M;
-            for (int c = 0; c < cells.length; c++) {
-                String t = ellipsize(nz(cells[c]), f, size, w[c] - 8);
-                if (right[c]) textRight(t, f, size, x + w[c] - 4, y - h + 5, fg);
-                else text(t, f, size, x + 4, y - h + 5, fg);
-                x += w[c];
-            }
-            y -= h;
-            hline(y, LINE);
-        }
-
-        void sectionTitle(String t) throws IOException {
-            ensure(44);
-            text(t.toUpperCase(Locale.ROOT), bold, 8.5f, M, y - 9, CYAN);
-            y -= 16;
-        }
-
-        void ensure(float needed) throws IOException {
-            if (y - needed < M + FOOTER_H) newPage();
-        }
-
-        void newPage() throws IOException {
-            if (cs != null) cs.close();
-            page = new PDPage(new PDRectangle(W, H));
-            doc.addPage(page);
-            pages.add(page);
-            cs = new PDPageContentStream(doc, page);
-            y = H - M;
-            if (pages.size() > 1) {
-                String head = s.companyName() + " · " + (number == null ? "Draft invoice" : "Invoice " + number) + " (continued)";
-                text(head, bold, 9, M, y - 9, NAVY);
-                y -= 20;
             }
         }
 
         // ------------------------------------------------------------ drawing primitives
 
-        void text(String t, PDFont f, float size, float x, float y0, Color c) throws IOException { put(cs, t, f, size, x, y0, c); }
-
-        void textRight(String t, PDFont f, float size, float right, float y0, Color c) throws IOException {
-            put(cs, t, f, size, right - width(t, f, size), y0, c);
+        void newPage() throws IOException {
+            if (cs != null) cs.close();
+            PDPage page = new PDPage(PDRectangle.A4);
+            doc.addPage(page);
+            pages.add(page);
+            cs = new PDPageContentStream(doc, page);
+            y = H - M;
         }
+
+        /** Centred text, wrapped to the width; moves down, to a new page when the text no longer fits. */
+        void centred(String t, PDFont f, float size, Color c, float maxW) throws IOException {
+            for (String l : wrap(t, f, size, maxW)) {
+                if (y - size - 4 < BOTTOM) newPage();
+                text(l, f, size, MID - width(l, f, size) / 2, y - size, c);
+                y -= size + 4;
+            }
+        }
+
+        void text(String t, PDFont f, float size, float x, float y0, Color c) throws IOException { put(cs, t, f, size, x, y0, c); }
 
         void rect(float x, float y0, float w, float h, Color c) throws IOException {
             cs.setNonStrokingColor(c);
@@ -381,10 +400,20 @@ public class InvoicePdfService {
             cs.fill();
         }
 
-        void hline(float y0, Color c) throws IOException {
-            cs.setStrokingColor(c); cs.setLineWidth(0.5f);
-            cs.moveTo(M, y0); cs.lineTo(W - M, y0); cs.stroke();
+        void round(float x, float y0, float w, float h, float r, Color c) throws IOException {
+            r = Math.min(r, Math.min(w, h) / 2);
+            float k = r * .4477f, r2 = x + w, t = y0 + h;   // k: how far a curve's handle stays from the corner
+            cs.setNonStrokingColor(c);
+            cs.moveTo(x + r, y0);
+            cs.lineTo(r2 - r, y0); cs.curveTo(r2 - k, y0, r2, y0 + k, r2, y0 + r);
+            cs.lineTo(r2, t - r); cs.curveTo(r2, t - k, r2 - k, t, r2 - r, t);
+            cs.lineTo(x + r, t); cs.curveTo(x + k, t, x, t - k, x, t - r);
+            cs.lineTo(x, y0 + r); cs.curveTo(x, y0 + k, x + k, y0, x + r, y0);
+            cs.fill();
         }
+
+        /** The heading names the currency; a cell only does when the invoice has several. */
+        String cell(BigDecimal v, String c) { return cur.isEmpty() ? amount(v, c) : money(v); }
 
         PDImageXObject logo() {
             String url = s.logoDataUrl();
@@ -443,6 +472,8 @@ public class InvoicePdfService {
             while (width(rest, f, size) > maxW && rest.length() > 1) {
                 int k = rest.length() - 1;
                 while (k > 1 && width(rest.substring(0, k), f, size) > maxW) k--;
+                int code = rest.lastIndexOf('_', k - 1);   // codes such as FRONTEND_CASH_JR break after an underscore
+                if (code > 0) k = code + 1;
                 out.add(rest.substring(0, k));
                 rest = rest.substring(k);
             }
@@ -471,6 +502,5 @@ public class InvoicePdfService {
         return v == null ? "-" : f.format(v);
     }
 
-    @SuppressWarnings("unused")
-    private static String date(LocalDate d) { return d == null ? "" : D.format(d); }
+    private static String amount(BigDecimal v, String currency) { return currency == null || currency.isEmpty() ? money(v) : currency + " " + money(v); }
 }

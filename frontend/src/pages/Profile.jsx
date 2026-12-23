@@ -122,7 +122,7 @@ export default function Profile() {
   )
 
   const surface = festive ? `${design.glass} rounded-2xl` : 'card'
-  const { Scene, Plate, Topper, CoverDecor, AvatarDecor } = design || {}
+  const { Scene, Plate, Topper, Frame, CoverDecor, AvatarDecor } = design || {}
   const SwitchIcon = design?.icon
   const muted = festive ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
   const firstName = (p.fullName || user?.fullName || '').split(' ')[0]
@@ -175,10 +175,10 @@ export default function Profile() {
         )}
 
         {/* ---------------- header: cover, picture, details */}
-        <Tilt disabled={!festive} max={4}>
+        <Tilt disabled={!festive} max={4} className={festive && Frame ? 'pb-10 pt-12' : ''}>
           <section className={`${surface} relative overflow-hidden`}>
-            {festive && Plate && <Plate />}
-            {festive && <Topper />}
+            {festive && Plate && !Frame && <Plate />}
+            {festive && Topper && <Topper />}
             <div className={`group relative aspect-[820/312] w-full ${p.cover ? '' : festive ? design.cover : 'bg-gradient-to-br from-[#0a2240] via-[#14507a] to-[#1fa3b8]'}`}>
               {p.cover && <img src={p.cover.url} alt="Your cover" className="h-full w-full object-cover" />}
               {festive && <CoverDecor />}
@@ -196,7 +196,7 @@ export default function Profile() {
             <div className="relative px-4 pb-5 sm:px-6">
               {/* only the picture overlaps the cover; the name always starts below it */}
               <div className="flex items-start gap-x-4 sm:gap-x-5">
-                <div className="festive-depth-2 relative -mt-12 shrink-0 sm:-mt-16">
+                <div className={`festive-depth-2 relative -mt-12 shrink-0 sm:-mt-16 ${festive ? design.avatarRoom || '' : ''}`}>
                   <div className={`h-24 w-24 overflow-hidden rounded-full ring-4 sm:h-32 sm:w-32 ${festive ? design.ring : 'ring-white dark:ring-surface-card'} bg-gradient-to-br from-[#183c60] to-[#10233c]`}>
                     {p.avatar
                       ? <img src={p.avatar.url} alt="Your profile picture" className="h-full w-full object-cover" />
@@ -240,6 +240,7 @@ export default function Profile() {
               <p className={`mt-3 text-xs ${muted}`}>Your name, HR code and email are kept by your administrator: ask them if something needs changing.</p>
             </div>
           </section>
+          {festive && Frame && <Frame />}
         </Tilt>
 
         {/* ---------------- signing in: their own username, and this device's fingerprint */}

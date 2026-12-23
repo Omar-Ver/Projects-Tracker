@@ -218,45 +218,17 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Profile pictures: a see-through sticker shows on a checkerboard while it is being made. */
 .checkerboard { background: repeating-conic-gradient(#e7ebf2 0 25%, #ffffff 0 50%) 0 0 / 18px 18px; }
 
-/* The festive profile theme (components/Festive.jsx). Warm, slow, and still for people who ask for less motion. */
-.festive-bokeh { position: absolute; border-radius: 9999px; transform: translate(-50%, -50%); will-change: transform; }
-.festive-drift { animation: festive-drift 18s ease-in-out infinite alternate; }
+/* The festive profile designs (components/festives), what they share. Warm, slow, and still for people who ask for less motion. */
 .festive-bulb { box-shadow: 0 0 6px 2px currentColor, 0 0 14px 4px color-mix(in srgb, currentColor 45%, transparent); animation: festive-twinkle 2.4s ease-in-out infinite; will-change: opacity; }
-.festive-swing { transform-origin: 50% 0; animation: festive-swing 4.5s ease-in-out infinite; }
 .festive-ornament { transform-origin: 50% 0; animation: festive-sway 5s ease-in-out infinite; }
 .festive-ornament:hover, .festive-ornament:focus-within { animation-play-state: paused; }
 .festive-glow { text-shadow: 0 0 18px rgba(255, 214, 140, .45), 0 2px 0 rgba(0, 0, 0, .35); }
-/* frozen crystal plates: icy, frosted glass with a bright rim; frost and snow come from FrozenPlate */
-.festive-glass { position: relative; isolation: isolate; overflow: hidden; color: #eef6ff;
-  background: linear-gradient(160deg, rgba(120, 175, 240, .42) 0%, rgba(30, 72, 150, .62) 35%, rgba(6, 20, 52, .86) 100%);
-  border: 1px solid rgba(205, 232, 255, .4);
-  box-shadow: 0 24px 60px rgba(0, 6, 24, .6), 0 0 30px rgba(90, 160, 255, .15), inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 0 40px rgba(150, 200, 255, .12);
-  }
-.festive-shooting { position: absolute; width: 160px; height: 2px; border-radius: 9999px; opacity: 0;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(200, 230, 255, .6) 70%, #ffffff); filter: drop-shadow(0 0 6px #bfe0ff);
-  animation: festive-shoot 11s linear infinite; }
-.festive-flake { perspective: 600px; }
-.festive-flake-glow { position: absolute; inset: -20%; border-radius: 9999px; background: radial-gradient(circle, rgba(170, 215, 255, .5) 0%, rgba(90, 160, 255, .18) 40%, transparent 68%); }
-.festive-flake-spin { position: absolute; inset: 0; transform-style: preserve-3d; animation: festive-flake 14s ease-in-out infinite; }
-.festive-fall { position: absolute; top: -30%; will-change: transform; contain: layout paint; animation: festive-fall 60s linear infinite; }
-.festive-fall.festive-still { animation: none; transform: translateY(calc(var(--rest, 50vh) + 30vh)); }
-.festive-flake-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
-.festive-icicle { width: 4px; margin-left: -2px; clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: top;
-  background: linear-gradient(180deg, #ffffff, rgba(200, 230, 255, .75)); animation: festive-glint 4s ease-in-out infinite; }
-@keyframes festive-shoot { 0% { opacity: 0; transform: translate(0, 0) rotate(-35deg); } 2% { opacity: 1; } 9% { opacity: 0; transform: translate(-520px, 360px) rotate(-35deg); } 100% { opacity: 0; transform: translate(-520px, 360px) rotate(-35deg); } }
-@keyframes festive-fall { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(var(--sway, 0), 160vh, 0); } }
-@keyframes festive-flake { 0%, 100% { transform: rotateY(-40deg) rotateX(14deg) rotateZ(0deg); } 50% { transform: rotateY(40deg) rotateX(-10deg) rotateZ(45deg); } }
-@keyframes festive-glint { 0%, 100% { opacity: .8; } 50% { opacity: 1; } }
-.festive-depth-1 { transform: translateZ(24px); }
 .festive-depth-2 { transform: translateZ(48px); }
-@keyframes festive-drift { from { transform: translate(-50%, -50%) scale(1); opacity: .8; } to { transform: translate(-46%, -54%) scale(1.15); opacity: 1; } }
 @keyframes festive-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @keyframes festive-swing { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
 @keyframes festive-sway { 0%, 100% { transform: rotate(-3deg) rotateY(-10deg); } 50% { transform: rotate(3deg) rotateY(10deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .festive-drift, .festive-bulb, .festive-swing, .festive-ornament, .festive-flake-spin, .festive-icicle, .festive-fall { animation: none !important; }
-  .festive-fall { transform: translateY(calc(var(--rest, 50vh) + 30vh)); }
-  .festive-flake-spin { transform: rotateY(-25deg) rotateX(10deg); }
+  .festive-bulb, .festive-ornament { animation: none !important; }
 }
 
 /* The Ramadan profile design (components/festives/Ramadan.jsx): layered depth, 3D lanterns, candlelight. */

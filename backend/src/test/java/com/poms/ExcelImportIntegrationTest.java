@@ -217,7 +217,7 @@ class ExcelImportIntegrationTest {
         assertThat(new String(pdf, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
         try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf)) {
             String text = new org.apache.pdfbox.text.PDFTextStripper().getText(doc);
-            assertThat(text).contains("DRAFT INVOICE").contains("TOTAL AMOUNT DUE").contains("Monthly rate").contains("Amount").contains("Page 1 of");
+            assertThat(text).contains("Invoice (draft)").contains("Amount due").contains("Total").contains("Monthly rate").contains("Amount").contains("Page 1 of");
         }
     }
 }

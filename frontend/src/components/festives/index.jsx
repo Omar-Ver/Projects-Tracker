@@ -3,7 +3,8 @@
 // optional: drawn inside each of the page's containers), and add it
 // to the server's Festive list. Profile.jsx and Settings → Festive designs pick it up from here.
 import { Moon, Snowflake } from 'lucide-react'
-import { FestiveScene, FrozenPlate, Garland, Holly, Ornament } from '../Festive'
+import { CozyRoom } from './CozyRoom'
+import { CozyCover, CozyFrame, CozyPlate, Wreath } from './ChristmasCozy'
 import { Crescent, Lantern3D, LightString, RamadanScene } from './Ramadan'
 
 export const FESTIVES = {
@@ -11,24 +12,20 @@ export const FESTIVES = {
     key: 'christmas',
     title: 'Christmas',
     icon: Snowflake,
-    description: 'A deep blue winter night in 3D: snow and ice crystals falling at every depth, blue and gold lights, shooting stars, a Christmas tree in 3D that lights up when the page opens, with hundreds of twinkling lights, white and silver ornaments and gifts, reindeer made of fairy lights beside it, and frozen crystal panels with snow and icicles.',
-    Scene: FestiveScene,
-    Plate: FrozenPlate,
+    description: 'An evening in a log cabin, in 3D: a crackling stone fireplace with stockings and candles, red curtains, windows onto a snowy night with shooting stars, and a Christmas tree that lights up when the page opens, with hundreds of twinkling lights, white and silver ornaments and gifts, reindeer made of fairy lights beside it, and warm cards with pine garlands, a wreath with a candle, brass bells and a red satin ribbon with holly.',
+    Scene: CozyRoom,
+    Plate: CozyPlate,
+    Frame: CozyFrame,   // around the outside of the first card
     tree: true,   // the scene has the Christmas tree on the right of wide screens: the page makes room for it
-    Topper: () => <Garland className="absolute inset-x-0 top-0 z-20" count={22} />,
-    CoverDecor: () => <>
-      <Ornament color="#2f6fe0" className="left-[8%] top-0 z-10" thread={34} size={30} />
-      <Ornament color="#e0b04a" className="left-[16%] top-0 z-10" thread={18} size={22} delay={-1.5} />
-      <Ornament color="#9cc9ff" className="right-[10%] top-0 z-10" thread={40} size={34} delay={-0.8} />
-      <Ornament color="#c9283a" className="right-[19%] top-0 z-10" thread={22} size={24} delay={-2.2} />
-    </>,
-    AvatarDecor: () => <Holly className="absolute -right-4 -top-3 w-14 drop-shadow" />,
+    CoverDecor: CozyCover,
+    AvatarDecor: Wreath,
     eyebrow: "Season's greetings",
     greeting: (name) => `Warm wishes, ${name}`,
-    glass: 'festive-glass',
-    cover: 'bg-gradient-to-br from-[#04122e] via-[#0c3672] to-[#3d7fd0]',
-    ring: 'ring-sky-100/90 shadow-[0_0_34px_rgba(140,200,255,.6)]',
-    switchIcon: 'text-sky-200',
+    glass: 'cozy-glass',
+    cover: 'cozy-cover',
+    ring: 'ring-[#142a1e]',
+    avatarRoom: 'ml-3 mr-5 mb-6 sm:ml-5 sm:mr-9 sm:mb-8',   // room for the wreath
+    switchIcon: 'text-red-300',
   },
   ramadan: {
     key: 'ramadan',

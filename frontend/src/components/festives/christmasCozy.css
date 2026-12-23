@@ -1,0 +1,65 @@
+/* The cosy Christmas decorations (ChristmasCozy.jsx): evergreen, berry red, brass and dark cocoa. */
+.cozy-glass { position: relative; isolation: isolate; color: #f8efe4;
+  background: linear-gradient(165deg, rgba(47, 34, 34, .95) 0%, rgba(35, 25, 27, .95) 45%, rgba(20, 33, 26, .95) 100%);
+  border: 1px solid rgba(217, 168, 90, .34);
+  box-shadow: 0 24px 60px rgba(4, 2, 4, .6), inset 0 1px 0 rgba(255, 226, 170, .16), inset 0 0 60px rgba(255, 170, 80, .05); }
+.cz-wreath { position: absolute; left: 50%; top: 50%; width: 157.6%; height: 157.6%; max-width: none; transform: translate(-50%, -50%); pointer-events: none; }
+.cz-wreath > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cz-ribbon { position: absolute; pointer-events: none; }
+.cz-wreath .cz-ribbon { left: 26%; top: 82%; width: 42%; height: 42%; margin: -15% 0 0 -21%; }
+.cz-sway, .cz-pine-f, .cz-corner { will-change: transform; }
+.cz-flame, .cz-spark, .cz-glow, .cz-clap { transform-box: fill-box; }
+.cz-sway { transform-origin: 50% 50%; animation: cz-turn 7s ease-in-out infinite; }
+.cz-sway-b { animation-duration: 5.4s; animation-delay: -2s; animation-direction: reverse; }
+.cz-flame { transform-origin: 50% 100%; animation: cz-flame 1.7s ease-in-out infinite; }
+.cz-glow { transform-origin: 50% 50%; animation: cz-glow 2.9s ease-in-out infinite; }
+.cz-spark { transform-origin: 50% 50%; animation: cz-spark 4.4s ease-in-out infinite; }
+
+.cz-frame { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.cz-pine { position: absolute; left: 0; right: 0; height: 60px; }
+.cz-pine > i { position: absolute; inset: 0; background-repeat: repeat-x; background-position: 50% 0; background-size: 260px 60px; }
+.cz-pine > .cz-pine-f { animation: cz-breeze 6s ease-in-out infinite; }
+.cz-top { top: -30px; left: -12px; right: -12px; }
+.cz-bottom { bottom: -40px; left: -10px; right: -10px; }
+.cz-top::before, .cz-bottom::before { content: ""; position: absolute; inset: 24px 14px 0; background: linear-gradient(rgba(0, 0, 0, .5), rgba(0, 0, 0, 0)); }
+.cz-pine > i { -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 14px calc(100% - 14px), transparent); }
+.cz-light { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #ffe7a8; box-shadow: 0 0 5px 2px #ffc45c, 0 0 14px 5px rgba(255, 170, 60, .4); animation: cz-light 3.8s ease-in-out infinite; }
+.cz-swag { left: 50%; top: -106px; width: 420px; height: 184px; margin-left: -210px; }
+.cz-laces { position: absolute; left: 50%; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .55)); }
+.cz-laces-top { top: -38px; width: 460px; margin-left: -230px; }
+.cz-laces-plate { top: -23px; width: 270px; margin-left: -135px; }
+.cz-bell { position: absolute; top: -12px; width: 44px; transform-origin: 50% 0; overflow: visible; animation: cz-ring 3.6s ease-in-out infinite; }
+.cz-bell-l { left: -14px; } .cz-bell-r { right: -14px; }
+.cz-clap { transform-origin: 50% 0; animation: cz-clap 3.6s ease-in-out infinite; }
+.cz-corner { position: absolute; bottom: -34px; width: 84px; overflow: visible; filter: drop-shadow(0 4px 5px rgba(0, 0, 0, .5)); animation: cz-nod 7s ease-in-out infinite; transform-origin: 50% 70%; }
+.cz-corner-l { left: -26px; } .cz-corner-r { right: -26px; animation-delay: -3s; }
+.cz-dust { position: absolute; inset: 0 0 auto; height: 150px; }
+.cz-dust i { position: absolute; top: 12px; border-radius: 50%; background: #ffd98c; box-shadow: 0 0 6px 1px rgba(255, 196, 92, .8); opacity: 0; animation: cz-dust 7s linear infinite; }
+
+.cozy-cover { background: linear-gradient(90deg, #1f261b, #2b3627 34%, #313d2d 55%, #354131); }
+.cz-cover { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.cz-cover .cz-ribbon { inset: 0; width: 100%; height: 100%; }
+
+.cz-plate { position: absolute; inset: 0 0 auto; height: 0; z-index: 1; pointer-events: none; }
+.cz-plate .cz-pine { top: -21px; left: -8px; right: -8px; height: 40px; }
+.cz-plate .cz-pine > i { background-size: 174px 40px; }
+.cz-platebow { left: 50%; top: -66px; width: 236px; height: 106px; margin-left: -118px; }
+
+@keyframes cz-turn { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.4deg) scale(1.012); } }
+@keyframes cz-flame { 0%, 100% { transform: scale(1, 1) rotate(-2deg); } 22% { transform: scale(.92, 1.1) rotate(2deg); } 47% { transform: scale(1.06, .93) rotate(-1deg); } 71% { transform: scale(.95, 1.06) rotate(3deg); } }
+@keyframes cz-glow { 0%, 100% { opacity: .75; transform: scale(.96); } 35% { opacity: 1; transform: scale(1.05); } 62% { opacity: .82; transform: scale(1); } }
+@keyframes cz-spark { 0%, 62%, 100% { opacity: 0; transform: scale(.2) rotate(0); } 80% { opacity: 1; transform: scale(1) rotate(24deg); } }
+@keyframes cz-breeze { 0%, 100% { transform: translate(-2px, 0) skewX(-1.2deg); } 50% { transform: translate(2px, 1px) skewX(1.2deg); } }
+@keyframes cz-light { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+@keyframes cz-nod { 0%, 100% { transform: rotate(-1.6deg); } 50% { transform: rotate(1.6deg); } }
+@keyframes cz-ring { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes cz-clap { 0%, 100% { transform: rotate(-12deg); } 50% { transform: rotate(12deg); } }
+@keyframes cz-dust { 0% { opacity: 0; transform: translate(0, 0); } 15% { opacity: .9; } 70% { opacity: .5; } 100% { opacity: 0; transform: translate(var(--x), 130px); } }
+@media (max-width: 640px) {
+  .cz-swag { width: 260px; height: 112px; top: -70px; margin-left: -130px; } .cz-laces-top { top: -20px; width: 300px; margin-left: -150px; } .cz-bell { width: 32px; } .cz-bell-l { left: -8px; } .cz-bell-r { right: -8px; }
+  .cz-corner { width: 58px; } .cz-corner-l { left: -14px; } .cz-corner-r { right: -14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class^="cz-"], [class*=" cz-"], .cz-dust i { animation: none !important; }
+  .cz-spark { opacity: .8; }
+}

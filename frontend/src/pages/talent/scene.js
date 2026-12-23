@@ -11,7 +11,7 @@ export function createScene(root) {
   function build() {
     worlds = all('.tp .t-orb').map((o) => {
       const R = o.clientWidth / 2 || 92
-      const bs = all('.t-b', o).map((e, i, list) => {
+      const bs = all('.t-b[data-k]', o).map((e, i, list) => {
         const k = e.dataset.k, a = (i / list.length) * 6.28 + 0.6
         const [p, c] = k.split('-').map((x) => parseInt(x, 10) || 0)
         const b = bodies.get(k) || { x: Math.cos(a) * (list.length > 1 ? R * 0.4 : 0), y: Math.sin(a) * (list.length > 1 ? R * 0.36 : 0) - R * 0.05, vx: 0, vy: 0, ph: (c * 2.39 + p * 1.71) % 6.28 }

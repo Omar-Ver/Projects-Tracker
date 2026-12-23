@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="428 96 26 27"><defs>
+<linearGradient id="knot-k" gradientUnits="userSpaceOnUse" x1="437.6" y1="113.6" x2="447.8" y2="100.7"><stop offset="0" stop-color="#c1191f"/><stop offset=".18" stop-color="#c61724"/><stop offset=".4" stop-color="#cd1329"/><stop offset=".62" stop-color="#d90c32"/><stop offset=".8" stop-color="#e6073c"/><stop offset="1" stop-color="#f00341"/></linearGradient>
+<filter id="knot-kb" color-interpolation-filters="sRGB" x="-30%" y="-40%" width="160%" height="180%"><feGaussianBlur stdDeviation="0.9"/></filter>
+<clipPath id="knot-ck"><path d="M443.4 97.5C440.8 97.4 438 98.6 436 100.4C433.6 102.3 431.2 104 430.1 105.9C429.5 107 429.8 107.8 430.5 108.8C432.6 112 435.4 115.6 438 119C439.4 120.8 441 121.3 442.6 121.2C444.4 121.1 445.7 120.5 446.7 119C449.4 114.6 451.2 109.6 452 104C452.3 101.9 451.8 100.9 450.6 100C448.6 98.5 446.2 97.6 443.4 97.5Z"/></clipPath>
+</defs>
+<path d="M443.4 97.5C440.8 97.4 438 98.6 436 100.4C433.6 102.3 431.2 104 430.1 105.9C429.5 107 429.8 107.8 430.5 108.8C432.6 112 435.4 115.6 438 119C439.4 120.8 441 121.3 442.6 121.2C444.4 121.1 445.7 120.5 446.7 119C449.4 114.6 451.2 109.6 452 104C452.3 101.9 451.8 100.9 450.6 100C448.6 98.5 446.2 97.6 443.4 97.5Z" fill="url(#knot-k)"/>
+<g clip-path="url(#knot-ck)">
+<path d="M428 107L438.6 118C441 119.2 444.6 119.4 447.4 116.4L454 104L453 124L436 124Z" fill="#8f1217" filter="url(#knot-kb)"/>
+</g></svg>

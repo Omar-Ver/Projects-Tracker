@@ -12,6 +12,7 @@ import { PageSkeleton, copyText, useKept, usePref } from '../components/ui'
 import TakePicture, { openLinkedin } from '../components/TakePicture'
 import { Globe, Mini, OverCoin, Stars, overText, Tags, resultText } from './talent/parts'
 import { AcceptDlg, AddDlg, AssignDlg, CompareDlg, DiscardDlg, PartyDlg, PositionDlg, ProfileDlg, RejectDlg, RemoveDlg } from './talent/dialogs'
+import AddToPositionDlg from './talent/AddToPosition'
 import TableDlg from './talent/TableDlg'
 import { Pool, days, list, makeModel, pipeHue, posId, usePool } from './talent/model'
 import { beep, calm, createScene, pop } from './talent/scene'
@@ -62,13 +63,14 @@ function Board({ board, load }) {
   // ---- pop-ups, one on top of another
   const open = useCallback((type, props = {}) => { setCard(null); const key = ++seq.current; setDlgs((d) => [...d, { key, type, ...props }]) }, [])
   const close = (key) => setDlgs((d) => d.filter((x) => x.key !== key))
-  const add = useCallback((pre = [], files = null) => open('add', { pre, files, later: pipeNow.current }), [open])
+  // to one position: several at once, from CVs or the pipeline; else one CV, then where they go
+  const add = useCallback((pre = [], files = null) => (pre.length === 1 ? open('addTo', { pid: pre[0], files }) : open('add', { pre, files, later: pipeNow.current })), [open])
 
   // ---- telling what happened, with a way back
   const noteTimer = useRef(0)
   const toastPool = useCallback((text, undo) => { clearTimeout(noteTimer.current); setNote({ text, undo }); noteTimer.current = setTimeout(() => setNote(null), undo ? 9000 : 3500) }, [])
   useEffect(() => () => clearTimeout(noteTimer.current), [])
-  const refresh = useCallback(async (id) => { if (id) { setBorn(id); setTimeout(() => setBorn(null), 900) } await load() }, [load])
+  const refresh = useCallback(async (id) => { if (id) { setBorn([id].flat()); setTimeout(() => setBorn(null), 900) } await load() }, [load])
 
   const act = useMemo(() => {
     const url = (c, rest) => `/api/talent/candidates/${c.id}${rest}`
@@ -76,15 +78,23 @@ function Board({ board, load }) {
       try { await work(); await refresh(bornId); return true } catch (e) { toast.error('That did not work', errorText(e)); await load(); return false }
     }
     const back = (work) => async () => { setNote(null); if (await run(work)) toastPool('Undone') }
+    // c as they were before: back off the positions, rejected again where they had been
+    const unput = async (c, ids) => {
+      const rejected = ids.filter((i) => c.apps[i]?.st === 'rej'), added = ids.filter((i) => !rejected.includes(i))
+      if (added.length) await api.post(url(c, '/positions/remove'), { vacancyIds: added })
+      for (const i of rejected) await api.post(url(c, '/decision/reject'), { vacancyIds: [i], reason: c.apps[i].reason, then: 'PIPELINE', title: c.pipelineTitle, availableFrom: c.availableFrom })
+    }
     return {
+      /** Several people on one position. Who could not be added is named; the caller reloads. */
+      async putMany(people, pid) {
+        const done = [], failed = []
+        for (const c of people) { try { await api.post(url(c, '/positions'), { vacancyIds: [pid] }); done.push(c) } catch (e) { failed.push(`${c.fullName} (${errorText(e)})`) } }
+        return { done, failed, undo: back(async () => { for (const c of done) await unput(c, [pid]) }) }
+      },
       async put(c, ids) {
-        const rejected = ids.filter((i) => c.apps[i]?.st === 'rej'), added = ids.filter((i) => !rejected.includes(i))
         if (!await run(() => api.post(url(c, '/positions'), { vacancyIds: ids }), c.id)) return false
         beep(sound, [420, 560])
-        toastPool(`${c.fullName} is now on ${list(ids)}`, back(async () => {
-          if (added.length) await api.post(url(c, '/positions/remove'), { vacancyIds: added })
-          for (const i of rejected) await api.post(url(c, '/decision/reject'), { vacancyIds: [i], reason: c.apps[i].reason, then: 'PIPELINE', title: c.pipelineTitle, availableFrom: c.availableFrom })
-        }))
+        toastPool(`${c.fullName} is now on ${list(ids)}`, back(() => unput(c, ids)))
         return true
       },
       async toPipeline(c, p) {
@@ -336,7 +346,8 @@ function Dialog({ d, m, onClose }) {
   useEffect(() => { if (missing) onClose() }, [missing]) // eslint-disable-line react-hooks/exhaustive-deps
   if (missing) return null
   switch (d.type) {
-    case 'add': return <AddDlg pre={d.pre} files={d.files} later={d.later} onClose={onClose} />
+    case 'add': return <AddDlg pre={d.pre} files={d.files} later={d.later} linkedin={d.linkedin} onClose={onClose} />
+    case 'addTo': return <AddToPositionDlg p={p} files={d.files} onClose={onClose} />
     case 'table': return <TableDlg ids={d.ids} pipe={d.pipe} onClose={onClose} />
     case 'profile': return <ProfileDlg c={c} onClose={onClose} />
     case 'assign': return <AssignDlg c={c} onClose={onClose} />

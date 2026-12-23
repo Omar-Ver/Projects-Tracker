@@ -15,15 +15,15 @@ import { CLIENT_STATUSES, colorOf, confetti, days, family, list, passed, posId, 
 
 const EmailViewer = lazy(() => import('../../components/Attachments'), 'EmailViewer')
 const WordViewer = lazy(() => import('../../components/Attachments'), 'WordViewer')
-const years = (n) => (n == null ? 'experience not given' : `${n} year${n === 1 ? '' : 's'}`)
-const firstError = (e) => Object.values(e.fieldErrors || {})[0] || e.message
+export const years = (n) => (n == null ? 'experience not given' : `${n} year${n === 1 ? '' : 's'}`)
+export const firstError = (e) => Object.values(e.fieldErrors || {})[0] || e.message
 
 // ---------------------------------------------------------------- shared parts
 
-const detailsOf = (c) => ({ fullName: c?.fullName || '', role: c?.role || '', email: c?.email || '', phone: c?.phone || '', experienceYears: c?.experienceYears ?? '', skills: (c?.skills || []).join(', '), linkedin: c?.linkedin || '', seniority: c?.seniority || '', expectedSalary: c?.expectedSalary ?? '' })
-const detailsBody = (f) => ({ ...f, fullName: f.fullName.trim(), email: f.email.trim() || null, phone: f.phone.trim(), experienceYears: f.experienceYears === '' ? null : Number(f.experienceYears), expectedSalary: f.expectedSalary === '' ? null : Number(f.expectedSalary) })
+export const detailsOf = (c) => ({ fullName: c?.fullName || '', role: c?.role || '', email: c?.email || '', phone: c?.phone || '', experienceYears: c?.experienceYears ?? '', skills: (c?.skills || []).join(', '), linkedin: c?.linkedin || '', seniority: c?.seniority || '', expectedSalary: c?.expectedSalary ?? '' })
+export const detailsBody = (f) => ({ ...f, fullName: f.fullName.trim(), email: f.email.trim() || null, phone: f.phone.trim(), experienceYears: f.experienceYears === '' ? null : Number(f.experienceYears), expectedSalary: f.expectedSalary === '' ? null : Number(f.expectedSalary) })
 
-function Details({ f, setF, errors, missing, level }) {
+export function Details({ f, setF, errors, missing, level }) {
   const { m } = usePool()
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
   const input = (k, label, props = {}) => (
@@ -43,7 +43,7 @@ function Details({ f, setF, errors, missing, level }) {
 }
 
 /** The LinkedIn address and the button that opens it to take the picture. */
-function LinkedinField({ f, setF, errors, note, name, onBlob }) {
+export function LinkedinField({ f, setF, errors, note, name, onBlob }) {
   const [taking, setTaking] = useState(null)
   const url = linkedinUrl(f.linkedin)
   return (
@@ -97,7 +97,7 @@ function CvPane({ c }) {
 }
 
 /** Uploads what was attached; what fails is named, the rest is kept. */
-async function uploadAll(id, { cv, tech = [], hr = [], picture }) {
+export async function uploadAll(id, { cv, tech = [], hr = [], picture }) {
   const failed = []
   const send = async (file, purpose) => { const fd = new FormData(); fd.append('file', file); fd.append('purpose', purpose); try { await api.form(`/api/talent/candidates/${id}/files`, fd) } catch (e) { failed.push(`${file.name}: ${firstError(e)}`) } }
   if (cv) await send(cv, 'CV')
@@ -109,7 +109,7 @@ async function uploadAll(id, { cv, tech = [], hr = [], picture }) {
 
 // ---------------------------------------------------------------- adding
 
-export function AddDlg({ pre = [], files, later: startLater, onClose }) {
+export function AddDlg({ pre = [], files, later: startLater, linkedin, onClose }) {
   const { m, refresh, open, toastPool, celebrate } = usePool()
   const toast = useToast()
   const [stage, setStage] = useState(files?.length ? 'reading' : 'drop')
@@ -169,17 +169,17 @@ export function AddDlg({ pre = [], files, later: startLater, onClose }) {
   const file = <input ref={input} type="file" hidden multiple accept=".pdf,.docx" onChange={(e) => { if (e.target.files.length) read(e.target.files); e.target.value = '' }} />
 
   if (stage === 'drop' || stage === 'reading') return (
-    <Dlg title="Add a candidate" width={860} onClose={onClose}>
-      <div className="t-drop" {...zone} style={over ? { background: 'var(--oks)' } : undefined}>
+    <Dlg title={linkedin ? 'Add from LinkedIn' : 'Add a candidate'} width={linkedin ? 640 : 860} onClose={onClose}>
+      {(!linkedin || stage === 'reading') && <div className="t-drop" {...zone} style={over ? { background: 'var(--oks)' } : undefined}>
         <Mini c={{ id: 99, fullName: 'C V', color: '#5cb8ff' }} d={84} />
         {stage === 'reading' ? <p className="t-r" style={{ fontSize: 21 }} role="status">Reading {queue[0]?.name}</p> : <>
           <p className="t-r" style={{ fontSize: 21 }}>Drop the CV here</p>
           <p className="t-mut">PDF or Word. You can drop several and go through them one by one.</p>
           <div className="t-act"><button type="button" className="t-btn t-p" onClick={() => input.current.click()}><Upload className="t-i" />Choose a file</button></div>{file}</>}
-      </div>
+      </div>}
       {stage === 'drop' && (
         <div className="t-box" style={{ margin: '16px 0 0' }}>
-          <b className="t-r" style={{ fontSize: 16 }}>Or start from LinkedIn</b>
+          <b className="t-r" style={{ fontSize: 16 }}>{linkedin ? 'Their LinkedIn profile' : 'Or start from LinkedIn'}</b>
           <p className="t-mut">Paste the address of their profile. It opens in your browser, where you are already signed in.</p>
           <div className="t-lirow">
             <input className="t-in" aria-label="LinkedIn profile address" placeholder="linkedin.com/in/their-name" value={address} onChange={(e) => setAddress(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && goLinkedin()} />
