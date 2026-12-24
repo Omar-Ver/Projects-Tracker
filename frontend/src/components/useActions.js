@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useSystem } from '../context'
+import { every } from '../lib/every'
 
 /** Fired when notifications are marked as read, so the bell count reloads. */
 export const NOTIFICATIONS_CHANGED = 'poms:notifications-changed'
@@ -16,7 +17,7 @@ export function useActions(poId) {
     return () => { cancel = true }
   }, [poId, version, tick])
   // refresh every 5 minutes so the bell stays current
-  useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 300000); return () => clearInterval(t) }, [])
+  useEffect(() => every(300000, () => setTick((x) => x + 1)), [])
   // reload when notifications are marked as read (bell count)
   useEffect(() => {
     const f = () => setTick((x) => x + 1)

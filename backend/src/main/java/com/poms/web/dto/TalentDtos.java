@@ -11,14 +11,22 @@ import java.util.List;
 public final class TalentDtos {
     private TalentDtos() {}
 
-    public record Board(List<Position> positions, List<Candidate> candidates, Rules rules, String currency) {}
+    /** farewells: positions whose candidate joined and that this user has not been told about; they are among the positions (gone) only for whoever may watch. */
+    public record Board(List<Position> positions, List<Candidate> candidates, Rules rules, String currency, List<Long> farewells, boolean watches) {}
 
     /** mandatory: interview and HR assessment must be passed to accept. The limits: days before something shows as waiting too long. */
-    public record Rules(boolean mandatory, int positionDays, int candidateDays, int discardedKeptDays) {}
+    public record Rules(boolean mandatory, int positionDays, int candidateDays, int discardedKeptDays, String vanishTime) {}
 
     public record Position(Long id, String code, String title, Long projectId, String project, boolean onHold, boolean replacement,
                            boolean poMissing, LocalDate availableFrom, int daysOpen, String team, String client, java.math.BigDecimal budget,
-                           /* the level it asks for, null = not known */ String seniority) {}
+                           /* the level it asks for, null = not known */ String seniority,
+                           /* someone is accepted: see Joining */ Joining joining) {}
+
+    /**
+     * Where the accepted candidate of a position stands. onboarded = the hiring form is saved; more = others may still be added, as an exception.
+     * vanishIn: seconds until the joining day's vanishing time (0 or less = passed; null = no date yet). gone = they joined, only the farewell is left.
+     */
+    public record Joining(boolean onboarded, LocalDate date, boolean more, String reason, Long vanishIn, boolean gone) {}
 
     public record Candidate(Long id, String code, String fullName, String role, String email, String phone, Integer experienceYears, List<String> skills,
                             String linkedin, Instant pictureAt, Assessment tech, Assessment hr, String pipelineTitle, LocalDate availableFrom,
@@ -26,7 +34,9 @@ public final class TalentDtos {
                             List<Application> applications, List<File> files,
                             /* only for those who may see salaries or add candidates */ java.math.BigDecimal expectedSalary,
                             /* added by whoever is looking */ boolean addedByMe,
-                            /* null = the same as the position */ String seniority) {}
+                            /* null = the same as the position */ String seniority,
+                            /* the hiring form is saved: nothing about them changes here any more */ boolean hired,
+                            /* only for those who may see employees */ Long employeeId) {}
 
     public record Application(Long vacancyId, String status, String reason, int daysWaiting, String clientStatus,
                               /* put on the position on, and counted until: the day they were rejected, else today */ LocalDate assignedOn, LocalDate until) {}
@@ -58,12 +68,17 @@ public final class TalentDtos {
     public record RejectRequest(@NotEmpty List<@NotNull Long> vacancyIds, @Size(max = 200) String reason,
                                 @Pattern(regexp = "PIPELINE|DISCARD") String then, @Size(max = 150) String title, LocalDate availableFrom) {}
 
+    /** No date = not known yet. */
+    public record JoinDateRequest(LocalDate date) {}
+    public record MoreRequest(boolean open, @Size(max = 200, message = "At most 200 characters") String reason) {}
+    public record SeenRequest(@NotNull @Size(max = 500) List<@NotNull Long> vacancyIds) {}
+
     public record PipelineRequest(@Size(max = 150) String title, LocalDate availableFrom) {}
 
     /** What the hiring form starts from. */
     public record HirePrefill(Long candidateId, Long vacancyId, String fullName, String email, String phone, String role, Integer experienceYears,
                               String skills, String linkedin, String cvFileName, java.math.BigDecimal expectedSalary,
-                              /* their own, else the position's */ String seniority) {}
+                              /* their own, else the position's */ String seniority, LocalDate joinDate) {}
 
     /** A CV read for a new candidate, and whether they are in the pool already. */
     public record ReadCv(SystemDtos.ParsedResume cv, Known known) {}

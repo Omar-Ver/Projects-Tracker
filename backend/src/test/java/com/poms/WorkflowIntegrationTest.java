@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class WorkflowIntegrationTest {
 
+    @Autowired com.poms.service.ClockService clock;
     @Autowired WebApplicationContext context;
     @Autowired AppUserRepository users;
     @Autowired PasswordEncoder encoder;
@@ -138,13 +139,17 @@ class WorkflowIntegrationTest {
                         .content("{\"date\":\"" + lwd.plusDays(1) + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lifecycle.resignedEmployeeIds[?(@ == 'EMP-1002')]").exists());
+        // only shown to whoever simulates; it happens when the day really comes
+        assertThat(fetch("/api/employees/" + id).get("status").asText()).isEqualTo("RESIGNING");
+        mvc.perform(delete("/api/system/date")).andExpect(status().isOk());
+        TestDate.set(clock, lwd.plusDays(1));
         JsonNode emp = fetch("/api/employees/" + id);
         assertThat(emp.get("status").asText()).isEqualTo("RESIGNED");
         assertThat(emp.get("currentAssignment").isNull()).isTrue();
         assertThat(emp.get("poHistory").get(0).get("endDate").asText()).isEqualTo(lwd.toString());
 
-        // Moving the simulated date back restores RESIGNING (state is a function of the date)
-        mvc.perform(delete("/api/system/date")).andExpect(status().isOk());
+        // A clock set back restores RESIGNING (state is a function of the date)
+        TestDate.reset(clock);
         assertThat(fetch("/api/employees/" + id).get("status").asText()).isEqualTo("RESIGNING");
     }
 

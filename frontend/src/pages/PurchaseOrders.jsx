@@ -6,7 +6,7 @@ import { FileStack, Plus, Search, FilterX, Briefcase, GitMerge, ChevronDown } fr
 import { api, qs } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
 import { money } from '../format'
-import { Empty, PageHeader, Tabs, useDebounced, usePref, CardSkeleton } from '../components/ui'
+import { Empty, PageHeader, Tabs, useDebounced, CardSkeleton } from '../components/ui'
 import { PoCard } from '../components/po'
 import { ClientFilter, clientMatches, useClients } from '../components/Clients'
 
@@ -36,7 +36,7 @@ export default function PurchaseOrders({ client } = {}) {
   const [projects, setProjects] = useState([])
   const [fullPos, setFullPos] = useState([])
   const [creating, setCreating] = useState(false)
-  const [waitingOpen, setWaitingOpen] = usePref('po.waitingOpen', true)   // "Positions waiting for a PO": expanded or minimized
+  const [waitingOpen, setWaitingOpen] = useState(false)   // "Positions waiting for a PO": always starts minimized
   const [merging, setMerging] = useState(false)
   // the project and SPOC lists narrow each other (a picked value stays listed)
   const spocs = useMemo(() => [...new Set(fullPos.filter((p) => (!project || p.projectName === project) && ofClient(p.projectId)).map((p) => p.spocName).filter(Boolean)
@@ -46,10 +46,13 @@ export default function PurchaseOrders({ client } = {}) {
     || fullPos.some((p) => p.projectName === pr.name && (spoc === 'none' ? !p.spocName : p.spocName === spoc))) : clientProjects)
     .slice().sort((a, b) => a.name.localeCompare(b.name)), [clientProjects, fullPos, spoc, project])
 
+  const clientLoading = !!clientId && clientId !== 'none' && !clientParam && !clientsInfo.clients
   useEffect(() => {
-    if (clientId && clientId !== 'none' && !clientParam && !clientsInfo.clients) return   // the client's name is still loading
-    api.get('/api/dashboard' + qs({ q: dq, project, spoc, client: clientParam })).then(setData).catch((e) => toast.error('Could not load POs', e.message))
-  }, [dq, project, spoc, clientParam, !clientsInfo.clients, version]) // eslint-disable-line
+    if (clientLoading) return undefined   // the client's name is still loading
+    const stop = new AbortController()    // typing on: the earlier search is stopped, so a late answer can't replace a newer one
+    api.get('/api/dashboard' + qs({ q: dq, project, spoc, client: clientParam }), { signal: stop.signal }).then(setData).catch((e) => toast.error('Could not load POs', e.message))
+    return () => stop.abort()
+  }, [dq, project, spoc, clientParam, clientLoading, version]) // eslint-disable-line
   const [waiting, setWaiting] = useState([]) // open positions with no PO yet
   const [newPosition, setNewPosition] = useState(false)
   const [assigning, setAssigning] = useState(null)
@@ -80,7 +83,7 @@ export default function PurchaseOrders({ client } = {}) {
 
       {waitingShown.length > 0 && (
         <div className="card mb-5 border-amber-300 p-4 dark:border-amber-500/40">
-          {/* the header minimizes / expands the list; the choice is remembered in this browser */}
+          {/* the header minimizes / expands the list; it starts minimized on every visit */}
           <h2 className="text-sm font-semibold">
             <button type="button" onClick={() => setWaitingOpen((o) => !o)} aria-expanded={waitingOpen} aria-controls="po-waiting-list"
               className="flex w-full flex-wrap items-center gap-2 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
@@ -98,8 +101,8 @@ export default function PurchaseOrders({ client } = {}) {
         </div>
       )}
 
-      <div className="card mb-5 flex flex-col gap-3 p-4 md:flex-row md:items-center">
-        <div className="relative flex-1">
+      <div className="card mb-5 flex flex-col gap-3 p-4 md:flex-row md:flex-wrap md:items-center">
+        <div className="relative flex-1 md:min-w-[18rem]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search PO #, project, line item, employee…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>

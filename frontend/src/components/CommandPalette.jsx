@@ -35,9 +35,9 @@ export default function CommandPalette({ open, onClose, groups }) {
 
   useEffect(() => {
     if (!open || dq.trim().length < 2) { setPeople([]); return }
-    let alive = true
-    api.get('/api/employees' + qs({ q: dq.trim() })).then((r) => alive && setPeople(r.slice(0, 6))).catch(() => alive && setPeople([]))
-    return () => { alive = false }
+    const stop = new AbortController()   // typing on: the earlier search is stopped
+    api.get('/api/employees' + qs({ q: dq.trim() }), { signal: stop.signal }).then((r) => setPeople(r.slice(0, 6))).catch(() => setPeople([]))
+    return () => stop.abort()
   }, [dq, open])
 
   const items = useMemo(() => {
@@ -49,7 +49,7 @@ export default function CommandPalette({ open, onClose, groups }) {
       (can.emp.add || can.emp.fill) && { key: 'a-add', icon: UserPlus, label: 'Add candidate', run: () => navigate('/add') },
       { key: 'a-ren', icon: CalendarClock, label: 'Upcoming renewals', hint: 'Employees', run: () => navigate('/employees?tab=renewals') },
       { key: 'a-vac', icon: Briefcase, label: 'Opened positions', hint: 'Talent', run: () => navigate('/positions') },
-      can.admin && date?.simulationAllowed && { key: 'a-job', icon: Play, label: 'Run simulation job', run: async () => {
+      can.admin && date?.simulationAllowed && !date.simulated && { key: 'a-job', icon: Play, label: 'Run simulation job', run: async () => {
         try {
           const r = await api.post('/api/system/lifecycle/run')
           if (r.messages.length) r.messages.forEach((m) => toast.info('Status transition', m))

@@ -20,7 +20,7 @@ import java.util.Objects;
  * The festive looks of users' profile pages (Christmas, Ramadan, …). Each is off unless an administrator turns it on:
  * <ul>
  *   <li>OFF: never.</li>
- *   <li>its yearly mode: every year on its own (Christmas: DECEMBER, 1 to 31 December; Ramadan: RAMADAN, the
+ *   <li>its yearly mode: every year on its own (Christmas: DECEMBER, 1 to 31 December; Halloween: OCTOBER; Ramadan: RAMADAN, the
  *       month of Ramadan in the Umm al-Qura Hijri calendar).</li>
  *   <li>SCHEDULED: between two dates the administrator picks (both included).</li>
  * </ul>
@@ -35,10 +35,14 @@ public class SeasonThemeService {
     public enum Festive {
         CHRISTMAS("christmas", "Christmas", "DECEMBER", "Every December", "On from 1 to 31 December each year, by itself."),
         RAMADAN("ramadan", "Ramadan", "RAMADAN", "Every Ramadan",
-                "On for the whole month of Ramadan each year, by itself (Umm al-Qura calendar; it may differ by a day from the local moon sighting, so use Scheduled for exact days).");
+                "On for the whole month of Ramadan each year, by itself (Umm al-Qura calendar; it may differ by a day from the local moon sighting, so use Scheduled for exact days)."),
+        HALLOWEEN("halloween", "Halloween", "OCTOBER", "Every October", "On from 1 to 31 October each year, by itself.", "grove", "road", "lake");
 
         public final String key, title, yearlyMode, yearlyLabel, yearlyHint;
-        Festive(String key, String title, String yearlyMode, String yearlyLabel, String yearlyHint) {
+        /** The looks each user can choose between (none: the design has one look); the first is what they get until they pick. */
+        public final List<String> styles;
+        Festive(String key, String title, String yearlyMode, String yearlyLabel, String yearlyHint, String... styles) {
+            this.styles = List.of(styles);
             this.key = key; this.title = title; this.yearlyMode = yearlyMode; this.yearlyLabel = yearlyLabel; this.yearlyHint = yearlyHint;
         }
 
@@ -48,6 +52,7 @@ public class SeasonThemeService {
         LocalDate[] yearly(LocalDate today) {
             return switch (this) {
                 case CHRISTMAS -> new LocalDate[] { LocalDate.of(today.getYear(), 12, 1), LocalDate.of(today.getYear(), 12, 31) };
+                case HALLOWEEN -> new LocalDate[] { LocalDate.of(today.getYear(), 10, 1), LocalDate.of(today.getYear(), 10, 31) };
                 case RAMADAN -> {
                     int y = HijrahDate.from(today).get(ChronoField.YEAR);
                     LocalDate[] r = ramadan(y);
@@ -59,6 +64,7 @@ public class SeasonThemeService {
         boolean inYearly(LocalDate today) {
             return switch (this) {
                 case CHRISTMAS -> today.getMonth() == Month.DECEMBER;
+                case HALLOWEEN -> today.getMonth() == Month.OCTOBER;
                 case RAMADAN -> HijrahDate.from(today).get(ChronoField.MONTH_OF_YEAR) == 9;
             };
         }
@@ -116,6 +122,9 @@ public class SeasonThemeService {
         Festive f = shown(clock.today());
         return f == null ? null : f.key;
     }
+
+    /** The season's year, the same across New Year (December 2026 and January 2027 are both 2026). */
+    public int seasonYear() { return clock.today().minusMonths(6).getYear(); }
 
     @Transactional(readOnly = true)
     public boolean activeNow() { return shownKey() != null; }
@@ -180,13 +189,20 @@ public class SeasonThemeService {
     }
 
     private String mode(Festive f) {
-        String v = settings.findById(f.setting("mode")).map(SystemSetting::getValue).orElse(null);
-        return v != null && List.of("OFF", f.yearlyMode, "SCHEDULED").contains(v) ? v : "OFF";
+        String v = value(f.setting("mode"));
+        return v != null && List.of("OFF", f.yearlyMode, "SCHEDULED").contains(v) ? v
+                : f == Festive.HALLOWEEN ? f.yearlyMode : "OFF";   // until an administrator says otherwise, Halloween is on every October
     }
 
     private LocalDate date(String key) {
-        String v = settings.findById(key).map(SystemSetting::getValue).orElse(null);
+        String v = value(key);
         try { return v == null || v.isBlank() ? null : LocalDate.parse(v); } catch (RuntimeException e) { return null; }
+    }
+
+    /** From one read of all the festive settings (see ReadOnce), instead of one per setting. */
+    private String value(String key) {
+        for (SystemSetting s : settings.findFestive()) if (s.getKey().equals(key)) return s.getValue();
+        return null;
     }
 
     private void put(String key, String value) {

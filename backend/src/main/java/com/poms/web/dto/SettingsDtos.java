@@ -19,7 +19,9 @@ public final class SettingsDtos {
             /* full registered name for billing documents; blank = use companyName */
             String legalName,
             /* Talent Pool: both assessments needed to accept; days before a position / a candidate shows as waiting too long */
-            boolean talentMandatory, int talentPositionDays, int talentCandidateDays) {
+            boolean talentMandatory, int talentPositionDays, int talentCandidateDays,
+            /* HH:mm, on the joining day: when an accepted candidate's globe leaves the Talent Pool */
+            String talentVanishTime) {
         /** The name to print on billing documents. */
         public String billingName() { return legalName == null || legalName.isBlank() ? companyName : legalName; }
     }
@@ -39,10 +41,11 @@ public final class SettingsDtos {
             /* not sent = unchanged */
             Boolean talentMandatory,
             @Min(value = 1, message = "At least 1 day") @Max(value = 365, message = "At most 365 days") Integer talentPositionDays,
-            @Min(value = 1, message = "At least 1 day") @Max(value = 365, message = "At most 365 days") Integer talentCandidateDays) {}
+            @Min(value = 1, message = "At least 1 day") @Max(value = 365, message = "At most 365 days") Integer talentCandidateDays,
+            @Pattern(regexp = "^([01]\\d|2[0-3]):[0-5]\\d$", message = "Enter a time, e.g. 09:00") String talentVanishTime) {}
 
-    /** What the sign-in page may show before anyone has signed in. */
-    public record PublicSettings(String companyName, String logoDataUrl, String brandColor) {}
+    /** What the sign-in page may show before anyone has signed in. festive: the key of the festive design that is on today, "" when none is. */
+    public record PublicSettings(String companyName, String logoDataUrl, String brandColor, String festive) {}
 
     public record AuditDto(Long id, Instant occurredAt, String username, String action, String entityType,
                            Long entityId, String entityRef, String details,

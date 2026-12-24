@@ -1,6 +1,7 @@
 // The Talent Pool's pop-ups: adding from a CV or LinkedIn, the profile with both assessments, a position from inside,
 // comparing, and every decision.
 import { Suspense, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Columns2, ExternalLink, Link2, Linkedin, Plus, Upload } from 'lucide-react'
 import { lazy } from '../../lib/lazy'
 import { api, errorText } from '../../api'
@@ -8,8 +9,10 @@ import { useToast } from '../../context'
 import { fmtDate, plainAmount } from '../../format'
 import { Modal } from '../../components/ui'
 import { SeniorityInput } from '../../components/Seniority'
+import PhoneInput, { usePhoneProblem } from '../../components/PhoneInput'
+import { phoneProblem } from '../../lib/phone'
 import TakePicture, { PictureBox, linkedinUrl, openLinkedin, useBlobUrl } from '../../components/TakePicture'
-import { AssessBox, Dlg, Globe, Mini, OverCoin, Picker, Stars, assessmentBody, emptyAssessment, overText, resultText } from './parts'
+import { AssessBox, Dlg, Globe, Mini, OverCoin, Picker, Stars, assessmentBody, emptyAssessment, newAssessment, overText, resultText } from './parts'
 import { calm } from './scene'
 import { CLIENT_STATUSES, colorOf, confetti, days, family, list, passed, posId, usePool } from './model'
 
@@ -23,17 +26,24 @@ export const firstError = (e) => Object.values(e.fieldErrors || {})[0] || e.mess
 export const detailsOf = (c) => ({ fullName: c?.fullName || '', role: c?.role || '', email: c?.email || '', phone: c?.phone || '', experienceYears: c?.experienceYears ?? '', skills: (c?.skills || []).join(', '), linkedin: c?.linkedin || '', seniority: c?.seniority || '', expectedSalary: c?.expectedSalary ?? '' })
 export const detailsBody = (f) => ({ ...f, fullName: f.fullName.trim(), email: f.email.trim() || null, phone: f.phone.trim(), experienceYears: f.experienceYears === '' ? null : Number(f.experienceYears), expectedSalary: f.expectedSalary === '' ? null : Number(f.expectedSalary) })
 
-export function Details({ f, setF, errors, missing, level }) {
+/** Notes of the CV reader that no longer matter once the position's title is filled in. */
+export const notesOf = (cv, title) => [...Object.values(cv.conflicts || {}), ...(cv.warnings || [])].filter((n) => !title || !/role \/ job title/.test(n))
+
+/** cvRole: the title in their CV, offered when another one (the position's) is filled in. saved: the phone number as stored. */
+export function Details({ f, setF, errors, missing, level, cvRole, saved }) {
   const { m } = usePool()
+  const [phoneBad, phoneBox] = usePhoneProblem(f.phone, saved), phoneError = errors.phone || phoneBad
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
-  const input = (k, label, props = {}) => (
+  const input = (k, label, props = {}, below = null) => (
     <label className="t-f">{label}<input className="t-in" value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} placeholder={missing && !f[k] ? 'Not found, add it here' : undefined} {...props} />
-      {errors[k] && <span className="t-err">{errors[k]}</span>}</label>
+      {errors[k] && <span className="t-err">{errors[k]}</span>}{below}</label>
   )
   return (
     <div className="t-g2">
-      {input('fullName', 'Full name', { maxLength: 150 })}{input('role', 'Job title', { maxLength: 150 })}
-      {input('email', 'E-mail', { type: 'email' })}{input('phone', 'Phone')}
+      {input('fullName', 'Full name', { maxLength: 150 })}{input('role', 'Job title', { maxLength: 150 }, cvRole && cvRole.trim().toLowerCase() !== f.role.trim().toLowerCase() && <span className="t-mut t-sm" style={{ display: 'block', marginTop: 4, fontWeight: 400, overflowWrap: 'anywhere' }}>In the CV: {cvRole}. <button type="button" className="t-lk t-sm" onClick={() => setF((x) => ({ ...x, role: cvRole }))}>Use it</button></span>)}
+      {input('email', 'E-mail', { type: 'email' })}
+      <div className="t-f">Phone<PhoneInput className="t-in" label="Phone" value={f.phone} onChange={(phone) => setF((x) => ({ ...x, phone }))} invalid={phoneError} placeholder={missing && !f.phone ? 'Not found, add it here' : undefined} {...phoneBox} />
+        {phoneError && <span className="t-err">{phoneError}</span>}</div>
       <label className="t-f">Seniority<SeniorityInput className="t-in" value={f.seniority} onChange={(v) => setF((x) => ({ ...x, seniority: v }))} empty={level ? `Same as the position (${level})` : 'Same as the position'} /></label>
       {input('experienceYears', 'Years of experience', { type: 'number', min: 0, max: 60 })}{input('skills', 'Skills')}
       {input('expectedSalary', `Expected salary a month (${m.currency})`, { type: 'number', min: 0, step: '0.01', placeholder: 'Optional' })}
@@ -116,15 +126,19 @@ export function AddDlg({ pre = [], files, later: startLater, linkedin, onClose }
   const [queue, setQueue] = useState(files || [])
   const [address, setAddress] = useState(''), [addressError, setAddressError] = useState(''), [blocked, setBlocked] = useState(false)
   const [f, setF] = useState(detailsOf()), [notes, setNotes] = useState([]), [known, setKnown] = useState(null)
-  const [tech, setTech] = useState(emptyAssessment()), [hr, setHr] = useState(emptyAssessment())
+  const [tech, setTech] = useState(newAssessment()), [hr, setHr] = useState(newAssessment())
   const [techFiles, setTechFiles] = useState([]), [hrFiles, setHrFiles] = useState([])
   const [picture, setPicture] = useState(null), [ids, setIds] = useState(pre)
   // for the pipeline: no position now, under the job title they are for
-  const [later, setLater] = useState(!pre.length && (startLater || !m.positions.some((p) => !p.onHold && !m.accepted(p)))), [title, setTitle] = useState(''), [from, setFrom] = useState('')
+  const [later, setLater] = useState(!pre.length && (startLater || !m.positions.some((p) => !p.onHold && !m.closed(p)))), [title, setTitle] = useState(''), [from, setFrom] = useState('')
   const [error, setError] = useState(''), [errors, setErrors] = useState({}), [busy, setBusy] = useState(false)
   const [over, setOver] = useState(false)
   const input = useRef(null), url = useBlobUrl(picture)
   const fromLinkedin = !!address
+  // the job title is the position's, until someone types another one
+  const [cvRole, setCvRole] = useState(''), posTitle = later ? '' : m.byPos.get(Number(ids[0]))?.title || '', filled = useRef('')
+  const auto = posTitle || cvRole
+  useEffect(() => { const was = filled.current; filled.current = auto; setF((x) => (!x.role.trim() || x.role === was ? { ...x, role: auto } : x)) }, [auto])
 
   const read = async (fs) => {
     const ok = [...fs].filter((x) => /\.(pdf|docx)$/i.test(x.name) && x.size <= 10 * 1024 * 1024)
@@ -133,11 +147,13 @@ export function AddDlg({ pre = [], files, later: startLater, linkedin, onClose }
     setQueue(ok); setStage('reading')
     try {
       const { cv, known: k } = await api.upload('/api/talent/read-cv', ok[0])
-      setF({ ...detailsOf(cv), linkedin: cv.linkedin || linkedinUrl(address) || '' })
-      setNotes([...Object.values(cv.conflicts || {}), ...(cv.warnings || [])]); setKnown(k)
+      setCvRole(cv.role || ''); filled.current = posTitle || cv.role || ''
+      setF({ ...detailsOf(cv), role: filled.current, linkedin: cv.linkedin || linkedinUrl(address) || '' })
+      setNotes(notesOf(cv, posTitle)); setKnown(k)
     } catch (e) {
       // it can still be added by hand, with the file kept
-      setF({ ...detailsOf(), linkedin: linkedinUrl(address) || '' }); setNotes([`${firstError(e)} Fill in the details yourself.`]); setKnown(null)
+      setCvRole(''); filled.current = posTitle
+      setF({ ...detailsOf(), role: posTitle, linkedin: linkedinUrl(address) || '' }); setNotes([`${firstError(e)} Fill in the details yourself.`]); setKnown(null)
     }
     setStage('form')
   }
@@ -151,6 +167,7 @@ export function AddDlg({ pre = [], files, later: startLater, linkedin, onClose }
   const save = async () => {
     setErrors({})
     if (!f.fullName.trim()) { setErrors({ fullName: 'Enter their name.' }); setError('Enter their name.'); return }
+    if (phoneProblem(f.phone)) { setErrors({ phone: phoneProblem(f.phone) }); setError('Check the phone number.'); return }
     if (!later && !ids.length) { setError('Pick at least one position, or keep them in the pipeline.'); return }
     if (!later && m.rules.mandatory && (!tech.result || !hr.result)) { setError('The technical interview and HR assessment are mandatory. Add both results.'); return }
     setBusy(true); setError('')
@@ -212,7 +229,7 @@ export function AddDlg({ pre = [], files, later: startLater, linkedin, onClose }
       <div className="t-two">
         <div>
           <p className="t-sec">{fromLinkedin ? 'From their LinkedIn PDF' : 'From the CV'}</p>
-          <Details f={f} setF={setF} errors={errors} missing level={m.levelOf(later ? [] : ids)} />
+          <Details f={f} setF={setF} errors={errors} missing level={m.levelOf(later ? [] : ids)} cvRole={posTitle ? cvRole : ''} />
           <div style={{ height: 12 }} />
           <LinkedinField f={f} setF={setF} errors={errors} note={fromLinkedin ? 'The page you opened' : 'Check that it is theirs'} name={f.fullName} onBlob={setPicture} />
           <PictureBox src={url} onPick={setPicture} onClear={() => setPicture(null)} hint="Shown on their bubble and profile.">
@@ -237,7 +254,8 @@ export function AddDlg({ pre = [], files, later: startLater, linkedin, onClose }
 // ---------------------------------------------------------------- profile
 
 export function ProfileDlg({ c, onClose }) {
-  const { m, canEdit, refresh, toastPool } = usePool()
+  const { m, canEdit: edits, refresh, toastPool } = usePool()
+  const canEdit = edits && !c.hired   // hired: their employee profile is where they are changed
   const toast = useToast()
   const [f, setF] = useState(() => detailsOf(c)), [errors, setErrors] = useState({}), [error, setError] = useState('')
   const [tech, setTech] = useState(emptyAssessment(c.tech)), [hr, setHr] = useState(emptyAssessment(c.hr))
@@ -284,7 +302,7 @@ export function ProfileDlg({ c, onClose }) {
         </div>
         <div>
           {canEdit ? <>
-            <Details f={f} setF={setF} errors={errors} level={m.levelOf(m.hiredFor(c) ? [m.hiredFor(c)] : m.running(c))} /><div style={{ height: 12 }} />
+            <Details f={f} setF={setF} errors={errors} saved={c.phone} level={m.levelOf(m.hiredFor(c) ? [m.hiredFor(c)] : m.running(c))} /><div style={{ height: 12 }} />
             <LinkedinField f={f} setF={setF} errors={errors} name={c.fullName} onBlob={setPicture} />
             <PictureBox src={pic} onPick={setPicture} onClear={() => setPicture(null)} hint="Shown on their bubble and profile."><Mini c={{ ...c, pic }} d={72} /></PictureBox>
             <AssessBox title="Technical interview" value={tech} onChange={setTech} files={techFiles} onFiles={setTechFiles} onView={(x) => viewFile(c.id, x, setViewing)} />
@@ -321,28 +339,31 @@ export function AssignDlg({ c, onClose }) {
 export function PositionDlg({ p, onClose }) {
   const { m, canEdit, canDecide, open, add, act, hireLink } = usePool()
   const [hot, setHot] = useState(null)
-  const acc = m.accepted(p), order = ['acc', 'in', 'rej']
+  const big = useBigR()
+  const acc = m.accepted(p), closed = m.closed(p), order = ['acc', 'in', 'rej']
   const people = m.people.filter((c) => m.st(c, p)).sort((a, b) => order.indexOf(m.st(a, p)) - order.indexOf(m.st(b, p)) || (b.tech?.score || 0) - (a.tech?.score || 0))
-  const pipe = !p.onHold && !acc && canEdit ? m.inPipe(p) : []
+  const pipe = !p.onHold && !closed && canEdit ? m.inPipe(p) : []
   return (
     <Dlg title={`${posId(p.id)} ${p.title}`} sub={`${p.project}${p.seniority ? `, ${p.seniority}` : ''}${p.team ? `, ${p.team} team` : ''}, ${p.replacement ? 'replacement' : 'new vacancy'}${p.poMissing ? ', no PO yet' : ''}${acc ? '' : `, open ${days(p.daysOpen)}`}`} width={980} onClose={onClose}>
       <div className="t-zoom" onPointerOver={(e) => setHot(Number(e.target.closest('[data-c]')?.dataset.c) || null)}>
-        <Globe p={p} R={190} big />
+        <Globe p={p} R={big} big />
         <div>
+          {acc && <Joining key={`${acc.id}-${p.joining?.date}`} c={acc} p={p} />}
           {m.on(p, 'in').length > 1 && <button type="button" className="t-btn" style={{ marginBottom: 10 }} onClick={() => open('compare', { pid: p.id })}><Columns2 className="t-i" />Compare candidates</button>}
           {people.length ? <ul className="t-pp">{people.map((c) => {
             const s = m.st(c, p), w = c.apps[p.id].days
             return (
               <li key={c.id} data-c={c.id} className={hot === c.id ? 't-hot' : ''}>
-                <div className="t-n"><b>{c.fullName}</b> {s === 'rej' ? <span className="t-tag t-x">Rejected</span> : s === 'acc' ? <span className="t-tag t-k">Accepted, waiting for onboarding</span> : acc ? <span className="t-tag">Backup</span> : null}<br />
+                <div className="t-n"><b>{c.fullName}</b> {s === 'rej' ? <span className="t-tag t-x">Rejected</span> : s === 'acc' ? <span className="t-tag t-gold">{c.hired ? 'Accepted, waiting to join' : 'Accepted, waiting for onboarding'}</span> : acc ? <span className="t-tag">Backup</span> : null}<br />
                   <span className="t-mut t-sm">{years(c.experienceYears)}. Interview {c.tech ? `${c.tech.score || '-'}/5` : 'not added'}, HR {c.hr ? `${c.hr.score || '-'}/5` : 'not added'}{s === 'in' ? (w ? `. Waiting ${days(w)}` : '. Added today') : ''}</span>
                   {m.over(c, p) > 0 && <p className="t-overline"><OverCoin text={overText(c, p, m)} />{overText(c, p, m)}</p>}
                   {s !== 'rej' && m.offLevel(c, p) && <p className="t-sm" style={{ color: 'var(--warn)' }}>{m.offLevel(c, p)}</p>}
-                  {s !== 'rej' && <ClientStatus c={c} p={p} />}
+                  {s !== 'rej' && !c.hired && <ClientStatus c={c} p={p} />}
                   {s === 'in' && canEdit && <p style={{ marginTop: 4 }}><button type="button" className="t-lk t-sm" onClick={() => open('remove', { id: c.id, pid: p.id })}>Added by mistake? Remove</button></p>}</div>
                 <button type="button" className="t-btn t-s" onClick={() => open('profile', { id: c.id })}>CV</button>
-                {s === 'acc' && hireLink(c, p)}
-                {s === 'acc' && canDecide && <button type="button" className="t-btn t-s t-no" onClick={() => act.unaccept(c, p)}>Undo accept</button>}
+                {s === 'acc' && !c.hired && hireLink(c, p)}
+                {c.hired && c.employeeId && <Link className="t-btn t-s" to={`/employees/${c.employeeId}`}>Employee profile</Link>}
+                {s === 'acc' && !c.hired && canDecide && <button type="button" className="t-btn t-s t-no" onClick={() => act.unaccept(c, p)}>Undo accept</button>}
                 {s === 'in' && !acc && canDecide && <><button type="button" className="t-btn t-s t-ok" disabled={p.onHold} onClick={() => open('accept', { id: c.id, pid: p.id })}>Accept</button><button type="button" className="t-btn t-s t-no" onClick={() => open('reject', { id: c.id, pid: p.id })}>Reject</button></>}
                 {s !== 'acc' && !(s === 'in' && !acc && canDecide) && canEdit && !m.hiredFor(c) && !c.disc && <button type="button" className="t-btn t-s" onClick={() => open('assign', { id: c.id })}>Try another position</button>}
               </li>
@@ -352,10 +373,48 @@ export function PositionDlg({ p, onClose }) {
             <ul className="t-pp">{pipe.map((c) => <li key={c.id}><Mini c={c} d={44} /><div className="t-n"><b>{c.fullName}</b><br /><span className="t-mut t-sm">{c.role}, {years(c.experienceYears)}{c.availableFrom ? `, from ${fmtDate(c.availableFrom)}` : ''}</span></div>
               <button type="button" className="t-btn t-s" onClick={() => open('profile', { id: c.id })}>CV</button><button type="button" className="t-btn t-s t-p" onClick={() => act.put(c, [p.id])}>Add here</button></li>)}</ul></>}
           {p.onHold ? <p className="t-mut" style={{ marginTop: 12 }}>On hold: no one can be added or accepted until it is resumed.</p>
-            : canEdit && !acc && <button type="button" className="t-btn t-p" style={{ marginTop: 14 }} onClick={() => { onClose(); add([p.id]) }}><Plus className="t-i" />Add a candidate here</button>}
+            : canEdit && !closed && <button type="button" className="t-btn t-p" style={{ marginTop: 14 }} onClick={() => { onClose(); add([p.id]) }}><Plus className="t-i" />Add a candidate here</button>}
         </div>
       </div>
     </Dlg>
+  )
+}
+
+/** Half the size of the globe in a position's window, as in talent.css, so the bubbles fit it (also when a phone is turned). */
+const bigR = () => (window.innerWidth <= 760 ? 115 : window.innerWidth <= 1000 ? 120 : 190)
+function useBigR() {
+  const [r, set] = useState(bigR)
+  useEffect(() => { const on = () => set(bigR()); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on) }, [])
+  return r
+}
+
+/** The accepted candidate until they join: how far they are, the joining date, and the exception to add more candidates. */
+function Joining({ c, p }) {
+  const { m, canDecide, act } = usePool()
+  const j = p.joining || {}, more = m.more(p), T = m.rules.vanishTime
+  const [date, setDate] = useState(j.date || ''), [why, setWhy] = useState(j.reason || ''), [busy, setBusy] = useState(false)
+  const go = async (work) => { setBusy(true); await work(); setBusy(false) }
+  const steps = [['Accepted', c.fullName, true], ['Waiting to join', j.onboarded ? 'Onboarded' : 'After onboarding', j.onboarded], ['Joined', j.date ? fmtDate(j.date) : 'No date yet', false]]
+  return (
+    <>
+      <ol className="t-steps">{steps.map(([n, sub, on]) => <li key={n} className={on ? 't-on' : ''}><b>{n}</b><span>{sub}</span></li>)}</ol>
+      <div className="t-box">
+        {canDecide ? <div className="t-jd"><label>Joining date<input className="t-in" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          {date !== (j.date || '') && <button type="button" className="t-btn t-s t-p" disabled={busy} onClick={() => go(() => act.joinDate(c, p, date || null))}>{date ? 'Save the date' : 'Save as not known yet'}</button>}
+          {date && date === j.date && <button type="button" className="t-lk t-sm" disabled={busy} onClick={() => setDate('')}>Not known yet</button>}</div>
+          : <p><b>Joining date:</b> {j.date ? fmtDate(j.date) : 'not known yet'}</p>}
+        <p className="t-sm" style={{ marginTop: 7 }}>{m.joinLate(p) ? <b style={{ color: 'var(--bad)' }}>The joining day has passed, but they aren't onboarded yet. This position stays here until they are.</b>
+          : !j.date ? 'This position stays here until a date is set and has come.' : <>This position leaves the Talent Pool on <b>{fmtDate(j.date)} at {T}</b>{j.onboarded ? '.' : ', once they are onboarded.'}</>}</p>
+        {c.hired && c.employeeId && canDecide && <p className="t-mut t-sm" style={{ marginTop: 5 }}>If they turn the offer down, record it on their employee profile: the position opens again here, with everyone else still on it.</p>}
+      </div>
+      <div className={`t-box${more ? ' t-vbox' : ''}`}>
+        <label className="t-sw"><input type="checkbox" role="switch" checked={more} disabled={!canDecide || busy} onChange={(e) => { const on = e.target.checked; go(() => act.more(c, p, on, why)) }} />
+          <span><b>Allow more candidates anyway</b><br /><span className="t-mut t-sm">{more ? 'Candidates can be added. Nobody else can be accepted.' : 'Closed to others while someone is accepted.'}</span></span></label>
+        {more && (canDecide ? <div className="t-jd" style={{ marginTop: 9 }}><input className="t-in" style={{ flex: '1 1 180px' }} maxLength={200} placeholder="Reason (optional)" aria-label="Reason" value={why} onChange={(e) => setWhy(e.target.value)} />
+          {why.trim() !== (j.reason || '') && <button type="button" className="t-btn t-s t-p" disabled={busy} onClick={() => go(() => act.more(c, p, true, why))}>Save the reason</button>}</div>
+          : j.reason && <p className="t-sm" style={{ marginTop: 7 }}>Reason: {j.reason}</p>)}
+      </div>
+    </>
   )
 }
 
@@ -451,7 +510,7 @@ export function AcceptDlg({ c, p, onClose }) {
         {emptied.length > 0 && <li style={{ color: 'var(--warn)' }}><b>{list(emptied)} will need candidates again.</b></li>}
         {m.over(c, p) > 0 && <li className="t-overline"><OverCoin text={overText(c, p, m)} />{overText(c, p, m)}</li>}
         {m.offLevel(c, p) && <li style={{ color: 'var(--warn)' }}>{m.offLevel(c, p)}</li>}
-        <li className="t-mut">They then wait for onboarding, until someone fills in the hiring form.</li>
+        <li className="t-mut">They then wait for onboarding, and this position stays here, closed to others, until they join.</li>
         {backup > 0 && <li>{backup} other candidate{backup > 1 ? 's' : ''} on {posId(p.id)} stay{backup > 1 ? '' : 's'} as backup.</li>}
         {miss.length > 0 && <li className="t-mut">Not passed or not added yet: {miss.join(', ')}. It's preferred, not required.</li>}
       </ul>
@@ -490,7 +549,7 @@ export function PartyDlg({ c, p, left, emptied, onClose }) {
         <Mini c={c} st="acc" d={170} />
         <h2>{c.fullName} got it!</h2><p>{posId(p.id)}, {p.title}, {p.project}</p>
         {left.length > 0 && <p>Left {list(left)}.{emptied.length > 0 && <> <b>{list(emptied)} need{emptied.length > 1 ? '' : 's'} candidates again.</b></>}</p>}
-        <div className="t-act">{hireLink(c, p, true)}<button type="button" className="t-btn" onClick={async () => { if (await act.unaccept(c, p)) onClose() }}>Undo</button><button type="button" className="t-btn" onClick={onClose}>Back to the pool</button></div>
+        <div className="t-act">{hireLink(c, p, true)}<button type="button" className="t-btn" onClick={async () => { if (await act.unaccept(c, p)) onClose() }}>Undo</button><button type="button" className="t-btn" onClick={onClose}>Later</button></div>
       </div>
     </Dlg>
   )

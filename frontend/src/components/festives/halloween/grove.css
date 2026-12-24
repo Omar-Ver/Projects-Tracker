@@ -1,0 +1,95 @@
+/* Book of spells: parchment and leather (dark theme: leather), over the forest clearing.
+   The Halloween look of the whole system, on while <html data-look="grove"> (pages.jsx); data-look-page is "full" on ordinary pages and
+   "frame" where the page has a design of its own. data-lamp=night: the person's theme is dark. Never printed. */
+@media screen {
+  [data-look=grove] { --hl-side: 12 26 28; --hl-card: 44 32 23; --hl-raised: 62 46 33; --hl-line: 92 68 46; }
+
+  /* ---------------------------------------------- behind the page */
+  [data-look=grove][data-look-page=full] body { background: #0a1a20; }
+  [data-look=grove] .hl-sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #0a1a20; }
+  [data-look=grove] .hl-sky i { position: absolute; }
+  /* the picture keeps its shape and its lower right corner, where the lights are */
+  [data-look=grove] .hl-stage { position: absolute; right: 0; bottom: 0; width: max(110vw, 195.6vh); aspect-ratio: 16 / 9; }
+  [data-look=grove] .hl-stage > i { inset: 0; background: 0 0 / 100% 100% no-repeat; }
+  [data-look=grove] .hl-shade { position: absolute; inset: 0; background: linear-gradient(rgba(10, 18, 13, .66), rgba(10, 18, 13, .56) 40%, rgba(10, 18, 13, .3) 70%, transparent 88%); }
+
+  /* ---------------------------------------------- menu and top bar: dark (they carry the class "dark") */
+  [data-look=grove] aside.dark, [data-look=grove] #top-bar.dark, [data-look=grove].dark {
+    --surface-side: var(--hl-side); --surface-page: var(--hl-side); --surface-card: var(--hl-card); --surface-raised: var(--hl-raised);
+    --slate-700: 110 84 60; --slate-800: var(--hl-line); --slate-900: var(--hl-card); --slate-950: 20 13 9;
+    --cyan-300: 255 183 101; --cyan-400: 250 164 74; --rose-300: 255 160 168; --rose-400: 255 140 150;
+  }
+  [data-look=grove] aside.dark { color: #fbf0df; background: linear-gradient(rgba(8, 24, 29, .98), rgba(32, 20, 13, .98)) !important; border-color: rgba(255, 170, 90, .28) !important; }
+  [data-look=grove] #top-bar.dark { color: #fbf0df; }
+  [data-look=grove] #top-bar > header { background: rgba(8, 24, 29, .97); border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  [data-look=grove] aside nav a[aria-current=page] { background: rgba(255, 150, 60, .2); color: #fff; }
+  [data-look=grove] #top-bar > header { position: relative; z-index: 1; }   /* its menus open over the trim */
+
+  /* ---------------------------------------------- what is written straight on the page, not on a card (light theme):
+     the text colours turn light on the page, and back to normal on anything that has a background of its own */
+  [data-look=grove]:not(.dark) {
+    --hl-4: var(--slate-400); --hl-5: var(--slate-500); --hl-6: var(--slate-600); --hl-7: var(--slate-700); --hl-8: var(--slate-800); --hl-9: var(--slate-900);
+    --hl-b5: var(--brand-500); --hl-b6: var(--brand-600); --hl-b7: var(--brand-700); --hl-b8: var(--brand-800);
+  }
+  [data-look=grove][data-look-page=full]:not(.dark) main {
+    color: #fbf0df;
+    --slate-400: 222 208 186; --slate-500: 232 220 200; --slate-600: 240 229 210; --slate-700: 246 238 222; --slate-800: 252 246 234; --slate-900: 255 255 255;
+    --brand-500: 240 196 115; --brand-600: 255 183 101; --brand-700: 248 218 158; --brand-800: 252 232 190;
+  }
+  /* :where: any colour an element sets for itself still wins */
+  :where([data-look=grove][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) {
+    color: rgb(var(--hl-9));
+    --slate-400: var(--hl-4); --slate-500: var(--hl-5); --slate-600: var(--hl-6); --slate-700: var(--hl-7); --slate-800: var(--hl-8); --slate-900: var(--hl-9);
+    --brand-500: var(--hl-b5); --brand-600: var(--hl-b6); --brand-700: var(--hl-b7); --brand-800: var(--hl-b8);
+  }
+
+  /* buttons and links take over the colour around them, so they need it said once more */
+  :is(button, a, input, select, textarea):where([data-look=grove][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) { color: rgb(var(--hl-9)); }
+  [data-look=grove][data-look-page=full]:not(.dark) main [class*="text-cyan-"]:not(.card *, [class^="bg-"], [class*=" bg-"], [class^="bg-"] *, [class*=" bg-"] *) { color: rgb(255, 183, 101); }
+
+  /* ---------------------------------------------- dark theme: the greys and the purple take this world's colours too */
+  [data-look=grove] #top-bar.dark [class*="dark:bg-[#5865f2]"], [data-look=grove].dark .btn-primary { background-color: #5a3a9c; }
+  [data-look=grove] #top-bar.dark [class*="dark:bg-[#5865f2]"]:hover, [data-look=grove].dark .btn-primary:hover { background-color: #6b49b3; }
+  [data-look=grove].dark .btn-secondary { background-color: #4d3827; }
+  [data-look=grove].dark .btn-secondary:hover { background-color: #604731; }
+  [data-look=grove].dark .input { background-color: #1e140d; }
+
+  /* small grey text straight on the page: lighter, over a slightly darker picture */
+  [data-look=grove][data-look-page=full].dark main :is([class*="text-slate-4"], [class*="text-slate-5"], [class*="text-slate-6"]):not(.card *, .input, [class^="bg-"] *, [class*=" bg-"] *) { color: #dccbb2; }
+  [data-look=grove].dark .hl-shade { background: linear-gradient(rgba(10, 16, 12, .76), rgba(10, 16, 12, .66) 40%, rgba(10, 16, 12, .4) 70%, rgba(10, 16, 12, .12) 88%); }
+
+  /* a soft shadow behind what is written straight on the page; see-through notices get a back */
+  [data-look=grove][data-look-page=full] main { text-shadow: 0 1px 6px rgba(14, 8, 4, .85); }
+  :where([data-look=grove][data-look-page=full] main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"])) { text-shadow: none; }
+  [data-look=grove][data-look-page=full].dark main [class*="dark:bg-"][class*="/10"]:not(.card, .card *, button) { background-image: linear-gradient(rgba(44, 32, 23, .94), rgba(44, 32, 23, .94)); }
+
+  /* ---------------------------------------------- the foot of the page: from the menu to the right edge, however wide
+     the screen, and at the bottom of the window when the page is short */
+  [data-look=grove][data-look-page=full] .look-shell { display: flex; flex-direction: column; }
+  [data-look=grove][data-look-page=full] .look-shell > main { width: 100%; min-width: 0; }
+  [data-look=grove] .hl-foot { flex: none; height: 230px; margin-top: auto; pointer-events: none; }
+}
+@media print { [data-look=grove] .hl-sky, [data-look=grove] .hl-valance, [data-look=grove] .hl-foot { display: none !important; } }
+
+
+  @media screen {
+    [data-look=grove] #top-bar .animate-pulse { animation: none; }
+    [data-look=grove] .hl-trim { height: 18px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2796%27%20height%3D%2718%27%20viewBox%3D%270%200%2096%2018%27%3E%3Cpath%20d%3D%27M0%202Q24%207%2048%202T96%202%27%20fill%3D%27none%27%20stroke%3D%27%235a3516%27%20stroke-width%3D%271.500%27%2F%3E%3Cpath%20transform%3D%27translate(10%204)%20rotate(20)%27%20d%3D%27M0%200C5%203%205%208%200%2013C-5%208-5%203%200%200M0%200V12%27%20fill%3D%27%23d9812a%27%20stroke%3D%27%235a2408%27%20stroke-width%3D%27.6%27%2F%3E%3Cpath%20transform%3D%27translate(26%205)%20rotate(-14)%27%20d%3D%27M0%200C5%203%205%208%200%2013C-5%208-5%203%200%200M0%200V12%27%20fill%3D%27%23a8401a%27%20stroke%3D%27%235a2408%27%20stroke-width%3D%27.6%27%2F%3E%3Cpath%20transform%3D%27translate(42%203)%20rotate(30)%27%20d%3D%27M0%200C5%203%205%208%200%2013C-5%208-5%203%200%200M0%200V12%27%20fill%3D%27%23e0a03a%27%20stroke%3D%27%235a2408%27%20stroke-width%3D%27.6%27%2F%3E%3Cpath%20transform%3D%27translate(58%203)%20rotate(-24)%27%20d%3D%27M0%200C5%203%205%208%200%2013C-5%208-5%203%200%200M0%200V12%27%20fill%3D%27%23b4531a%27%20stroke%3D%27%235a2408%27%20stroke-width%3D%27.6%27%2F%3E%3Cpath%20transform%3D%27translate(74%201)%20rotate(12)%27%20d%3D%27M0%200C5%203%205%208%200%2013C-5%208-5%203%200%200M0%200V12%27%20fill%3D%27%23d9812a%27%20stroke%3D%27%235a2408%27%20stroke-width%3D%27.6%27%2F%3E%3Cpath%20transform%3D%27translate(88%202)%20rotate(-30)%27%20d%3D%27M0%200C5%203%205%208%200%2013C-5%208-5%203%200%200M0%200V12%27%20fill%3D%27%238a2f14%27%20stroke%3D%27%235a2408%27%20stroke-width%3D%27.6%27%2F%3E%3C%2Fsvg%3E") 0 0 repeat-x; background-repeat: round no-repeat; filter: drop-shadow(0 3px 3px rgba(0,0,0,.5)); }
+    [data-look=grove] .hl-pic { background-image: url(./grove/page.webp) !important; } [data-look=grove] .hl-foot { height: 250px !important; }
+    [data-look=grove] .hl-shade, [data-look=grove].dark .hl-shade { background: linear-gradient(rgba(6, 15, 19, .72), rgba(6, 15, 19, .6) 45%, rgba(6, 15, 19, .3) 72%, transparent 90%); }
+    [data-look=grove][data-look-page=full] main .card { box-shadow: 0 0 0 1px rgba(214, 140, 66, .6), 0 10px 24px rgba(0, 0, 0, .4); } [data-look=grove][data-look-page=full] main .card::before { background: transparent; }
+    [data-look=grove][data-look-page=full] main .card:not(.absolute, .card .card) { border: 1px solid transparent; border-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2760%27%20height%3D%2760%27%3E%3Cg%20transform%3D%27translate(0%200)%20rotate(0)%27%3E%3Cpath%20d%3D%27M1%2021V5Q1%201%205%201H21C17%205%2012%205%2012%2012%205%2012%205%2017%201%2021Z%27%20fill%3D%27%236b3819%27%20stroke%3D%27%23c98a3f%27%2F%3E%3Ccircle%20cx%3D%276.500%27%20cy%3D%276.500%27%20r%3D%271.700%27%20fill%3D%27%23f0b45e%27%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%27translate(60%200)%20rotate(90)%27%3E%3Cpath%20d%3D%27M1%2021V5Q1%201%205%201H21C17%205%2012%205%2012%2012%205%2012%205%2017%201%2021Z%27%20fill%3D%27%236b3819%27%20stroke%3D%27%23c98a3f%27%2F%3E%3Ccircle%20cx%3D%276.500%27%20cy%3D%276.500%27%20r%3D%271.700%27%20fill%3D%27%23f0b45e%27%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%27translate(60%2060)%20rotate(180)%27%3E%3Cpath%20d%3D%27M1%2021V5Q1%201%205%201H21C17%205%2012%205%2012%2012%205%2012%205%2017%201%2021Z%27%20fill%3D%27%236b3819%27%20stroke%3D%27%23c98a3f%27%2F%3E%3Ccircle%20cx%3D%276.500%27%20cy%3D%276.500%27%20r%3D%271.700%27%20fill%3D%27%23f0b45e%27%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%27translate(0%2060)%20rotate(270)%27%3E%3Cpath%20d%3D%27M1%2021V5Q1%201%205%201H21C17%205%2012%205%2012%2012%205%2012%205%2017%201%2021Z%27%20fill%3D%27%236b3819%27%20stroke%3D%27%23c98a3f%27%2F%3E%3Ccircle%20cx%3D%276.500%27%20cy%3D%276.500%27%20r%3D%271.700%27%20fill%3D%27%23f0b45e%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 24 / 24px / 5px; }
+    [data-look=grove][data-look-page=full] main .card .card { box-shadow: 0 0 0 1px rgb(92,68,46); }
+    [data-look=grove] :is(#top-bar, main) .btn-primary, [data-look=grove] #top-bar.dark [class*="dark:bg-[#5865f2]"] { background-color: #5a3a9c !important; color: #fff !important; }
+    [data-look=grove] :is(#top-bar, main) .btn-primary:hover { background-color: #6b49b3 !important; }
+    [data-look=grove][data-look-page=full] main h1 { font-family: Cinzel, Georgia, serif; font-weight: 600; letter-spacing: 0; }
+    [data-look=grove][data-look-page=full] main .card h2 { font-family: Cinzel, Georgia, serif; font-weight: 600; }
+  }
+[data-look=grove][data-lamp=night] { --hl-card: 40 28 20; }
+  [data-look=grove][data-look-page=full]:not(.dark) main :is([class*="bg-white"], [class*="bg-slate-100"]):not(.card *, .card) { background-color: #f1e2c3; color: #2b1a0e; border-color: #c9a878; } [data-look=grove][data-look-page=full]:not(.dark) main .card .text-slate-300 { color: #8a6c4b; }
+  [data-look=grove][data-look-page=full]:not(.dark) main .btn-secondary { background-color: #fbf3e0 !important; color: #3a2414 !important; border-color: #c9a878 !important; }
+  [data-look=grove][data-look-page=full]:not(.dark) main .card { background-color: #f1e2c3; color: #2b1a0e; }
+  [data-look=grove][data-look-page=full]:not(.dark) main .card :is([class*="bg-white"], [class*="bg-slate-50"], .input) { background-color: #f8eed8; } [data-look=grove][data-look-page=full]:not(.dark) main .card [class*="bg-slate-100"] { background-color: #e6d2ab; }
+  :where([data-look=grove][data-look-page=full]:not(.dark) main .card) { --slate-400: 122 96 72; --slate-500: 104 78 55; --slate-600: 86 62 42; --slate-700: 64 44 28; --slate-800: 48 31 18; --slate-900: 38 23 12; --slate-200: 214 190 150; --slate-300: 196 168 124; --slate-100: 226 206 170; }
+  [data-look=grove][data-look-page=full]:not(.dark) main .card [class*="divide-"] > *, [data-look=grove][data-look-page=full]:not(.dark) main .card [class*="border-slate"] { border-color: #d3b98a; }
+@media screen { [data-look=grove].dark .btn-primary { color: #fff; } }

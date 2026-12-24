@@ -5,8 +5,9 @@ import { api } from '../../api'
 import { useToast } from '../../context'
 import { fmtDate, plainAmount } from '../../format'
 import { PictureBox, useBlobUrl } from '../../components/TakePicture'
-import { AssessBox, Dlg, Mini, assessmentBody, emptyAssessment } from './parts'
-import { Details, LinkedinField, detailsBody, detailsOf, firstError, uploadAll, years } from './dialogs'
+import { AssessBox, Dlg, Mini, assessmentBody, newAssessment } from './parts'
+import { Details, LinkedinField, detailsBody, detailsOf, firstError, notesOf, uploadAll, years } from './dialogs'
+import { phoneProblem } from '../../lib/phone'
 import { colorOf, days, family, passed, posId, usePool } from './model'
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -68,7 +69,7 @@ function CvRow({ v, p, isOpen, setOpen, twin, change, remove, why, picked, pick,
       {v.error && <p className="t-err" role="alert" style={{ marginTop: 8 }}>{v.error}</p>}
       {v.notes.map((n) => <p key={n} className="t-sm" style={{ color: 'var(--warn)', marginTop: 8 }}>{n}</p>)}
       {isOpen && <div className="t-ed">
-        <Details f={v.f} setF={setF} errors={v.errors} missing level={p.seniority} />
+        <Details f={v.f} setF={setF} errors={v.errors} missing level={p.seniority} cvRole={v.cvRole} />
         <div style={{ height: 12 }} />
         <LinkedinField f={v.f} setF={setF} errors={v.errors} note="Check that it is theirs" name={name} onBlob={(b) => change({ picture: b })} />
         <PictureBox src={url} onPick={(b) => change({ picture: b })} onClear={() => change({ picture: null })} hint="Shown on their bubble and profile."><Mini c={{ id: v.color, fullName: name || 'C V', color: colorOf(v.color), pic: url }} d={72} /></PictureBox>
@@ -113,8 +114,8 @@ export default function AddToPositionDlg({ p, files, onClose }) {
   const read = async (v) => {
     try {
       const { cv, known } = await api.upload('/api/talent/read-cv', v.file)
-      const f = detailsOf(cv)
-      change(v.key, { st: known ? 'known' : 'ok', known, f, notes: [...Object.values(cv.conflicts || {}), ...(cv.warnings || [])] })
+      const f = { ...detailsOf(cv), role: p.title }
+      change(v.key, { st: known ? 'known' : 'ok', known, f, cvRole: cv.role || '', notes: notesOf(cv, p.title) })
       if (!known && !f.fullName) setOpened((k) => k ?? v.key)
     } catch (e) {
       // it can still be added by hand
@@ -127,7 +128,7 @@ export default function AddToPositionDlg({ p, files, onClose }) {
     if (ok.length < fs.length) toast.error('Not read', 'A CV must be a PDF or Word (.docx) file up to 10 MB.')
     const fresh = ok.filter((x) => !rows.some((v) => v.file.name === x.name && v.file.size === x.size)).map((file) => {
       const key = ++seq.current
-      return { key, file, color: 1000 + key, st: 'read', f: detailsOf(), notes: [], use: true, tech: emptyAssessment(), hr: emptyAssessment(), techFiles: [], hrFiles: [], picture: null, error: '', errors: {} }
+      return { key, file, color: 1000 + key, st: 'read', f: { ...detailsOf(), role: p.title }, notes: [], use: true, tech: newAssessment(), hr: newAssessment(), techFiles: [], hrFiles: [], picture: null, error: '', errors: {} }
     })
     if (!fresh.length) return
     setWay('cv'); setLeaving(false); setRows((rs) => [...rs, ...fresh])
@@ -163,6 +164,8 @@ export default function AddToPositionDlg({ p, files, onClose }) {
       const miss = ready.filter((v) => !v.tech.result || !v.hr.result)
       if (miss.length) { setWay('cv'); setOpened(miss[0].key); miss.forEach((v) => change(v.key, { error: 'Add both results: the technical interview and HR assessment are mandatory.' })); setError(`${plural(miss.length, 'CV')} still ${miss.length === 1 ? 'needs' : 'need'} both results.`); return }
     }
+    const odd = ready.filter((v) => phoneProblem(v.f.phone))
+    if (odd.length) { setWay('cv'); setOpened(odd[0].key); odd.forEach((v) => change(v.key, { error: `Phone number. ${phoneProblem(v.f.phone)}` })); setError(`${plural(odd.length, 'phone number')} to check.`); return }
     setBusy(true); setError('')
     try {
       const { done, failed, undo } = await act.putMany(chosen, p.id)
@@ -210,7 +213,7 @@ export default function AddToPositionDlg({ p, files, onClose }) {
               <button type="button" className="t-btn" onClick={() => open('add', { pre: [p.id], linkedin: true })}><Link2 className="t-i" />Start from LinkedIn</button>
               <input ref={input} type="file" hidden multiple accept=".pdf,.docx" onChange={(e) => { if (e.target.files.length) take([...e.target.files]); e.target.value = '' }} /></div>
             <ul>{rows.map((v, i) => <CvRow key={v.key} v={v} p={p} isOpen={opened === v.key} setOpen={(on) => setOpened(on ? v.key : null)} twin={v.st === 'ok' && twinOf(v, i)?.f.fullName.trim()} change={(x) => { setError(''); setLeaving(false); change(v.key, x) }} remove={() => { setError(''); setLeaving(false); setRows((rs) => rs.filter((x) => x.key !== v.key)) }} why={why} picked={!!v.known && picked.includes(v.known.id)} pick={pick} mandatory={m.rules.mandatory} />)}</ul>
-            {rows.some((v) => v.st === 'ok') && !m.rules.mandatory && <p className="t-mut t-sm" style={{ marginTop: 10 }}>Interview and HR results can be added now in Edit details, or later from their profile.</p>}
+            {rows.some((v) => v.st === 'ok') && <p className="t-mut t-sm" style={{ marginTop: 10 }}>The interview and HR results start as passed, 4 of 5. Change them in Edit details if they are not.</p>}
           </> : <>
             <input className="t-in" type="search" style={{ width: '100%' }} placeholder="Search a name, title or skill" aria-label="Search the pipeline" value={q} onChange={(e) => setQ(e.target.value)} />
             {match.length > 0 && <><p className="t-sec">Matches {family(p.title)} ({match.length})<button type="button" className="t-lk t-sm" onClick={() => { setLeaving(false); setPicked((x) => (every ? x.filter((id) => !match.some((c) => c.id === id)) : [...new Set([...x, ...match.map((c) => c.id)])])) }}>{every ? 'Clear these' : `Select all ${match.length}`}</button></p><ul>{match.map(row)}</ul></>}

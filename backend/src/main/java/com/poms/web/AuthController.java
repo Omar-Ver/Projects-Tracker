@@ -119,9 +119,13 @@ public class AuthController {
         return users.me(auth);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.poms.service.ClockService clock;
+
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(HttpServletRequest request, HttpServletResponse response, Authentication auth) {
+        if (auth != null) clock.reset(auth.getName());   // a simulated date ends with the sign-in
         new SecurityContextLogoutHandler().logout(request, response, auth);
     }
 

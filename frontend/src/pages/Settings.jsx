@@ -6,7 +6,9 @@ import { useAuth, useSettings, useSystem, useToast } from '../context'
 import { PALETTES, applyBrand, swatch } from '../brand'
 import { Field, PageHeader, Spinner, Tabs, Toggle, CardSkeleton, TableSkeleton } from '../components/ui'
 import ImportPanel from '../components/ImportPanel'
+import ServerSpeed from '../components/ServerSpeed'
 import { FESTIVES } from '../components/festives'
+import { useLooks } from '../components/festives/looks'
 
 // Users and roles live in Administration -> Users & Roles (pages/Administration.jsx).
 const TABS = [
@@ -37,6 +39,7 @@ export default function Admin() {
         <Tabs active={tab} onChange={setTab} tabs={TABS.map((t) => ({ key: t.key, label: t.label }))} />
       </div>
       {['company', 'regional', 'access'].includes(tab) && <PreferencesForm tab={tab} />}
+      {tab === 'access' && <ServerSpeed />}
       {tab === 'season' && <SeasonTab />}
       {tab === 'import' && <ImportPanel />}
     </div>
@@ -235,14 +238,16 @@ function AccessTab({ f, set, errors }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="A position waits too long after (days)" error={errors.talentPositionDays} hint="Counted while it is open, without the days on hold.">{day('talentPositionDays')}</Field>
         <Field label="A candidate waits too long after (days)" error={errors.talentCandidateDays} hint="Counted from the day they were put on the position.">{day('talentCandidateDays')}</Field>
+        <Field label="On the joining day, leave the Talent Pool at" error={errors.talentVanishTime} hint="An accepted candidate's position stays there until this time on the day they join.">
+          <input type="time" required className="input" value={f.talentVanishTime ?? '09:00'} onChange={(e) => set('talentVanishTime', e.target.value)} /></Field>
       </div>
     </Section>
-    <Section title="System date simulator" description="Lets an administrator move “today” to test resignations and invoices. Turn it off for real use.">
+    <Section title="System date simulator" description="Lets administrators, and whoever has the permission, look at the app as of another day, to see resignations, salaries and invoices coming. Only they see that date, and nothing is saved meanwhile.">
       <Toggle checked={f.dateSimulationEnabled} disabled={!f.dateSimulationAllowedByServer}
         onChange={(v) => set('dateSimulationEnabled', v)}
         label="Show the System Date simulator"
         description={f.dateSimulationAllowedByServer
-          ? 'When turned off, the date goes back to the real calendar date for everyone.'
+          ? 'When turned off, whoever is looking at another day is back on the real date.'
           : 'Disabled on this server (ALLOW_DATE_SIMULATION=false).'} />
       {errors.dateSimulationEnabled && <p className="text-xs text-rose-600">{errors.dateSimulationEnabled}</p>}
     </Section>
@@ -255,9 +260,10 @@ function AccessTab({ f, set, errors }) {
 
 const fmtDay = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 
-/** The festive designs of users' own profile pages (Christmas, Ramadan, …): each off, on every year, or between two dates. */
+/** The festive designs of users' own profile pages, and of the whole system: each off, on every year, or between two dates. */
 function SeasonTab() {
   const toast = useToast()
+  const { reload } = useLooks()
   const [list, setList] = useState(null)
   const load = () => api.get('/api/settings/festives').then(setList).catch((e) => toast.error('Could not load the festive designs', errorText(e)))
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -267,11 +273,11 @@ function SeasonTab() {
     <div className="space-y-5">
       <p className="flex items-start gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
         <Info className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>Each design dresses up users' own profile pages only; nothing else in the app changes. Today (the app's date is {fmtDay(list[0]?.today)}) profile pages show{' '}
-          <b>{shown ? shown.title : 'no festive design'}</b>. If two are on the same day, a scheduled one wins over a yearly one.
-          People can switch the look off for themselves, and those who ask their device for less motion see it still.</span>
+        <span>Each design dresses up users' own profile pages. It also dresses the whole system: a winter night at Christmas, a mosque courtyard in Ramadan, a wizarding world at Halloween. What cards and tables say stays as it is. Today (the app's date is {fmtDay(list[0]?.today)}) the design is{' '}
+          <b>{shown ? shown.title : 'none'}</b>. If two are on the same day, a scheduled one wins over a yearly one.
+          Everyone can switch it off for themselves (or, at Halloween, pick one of three) with the faint icon in the top bar (the system) and on their profile (the profile), and those who ask their device for less motion see it still.</span>
       </p>
-      {list.map((d) => <FestiveCard key={d.key} d={d} onSaved={load} />)}
+      {list.map((d) => <FestiveCard key={d.key} d={d} onSaved={() => { load(); reload() }} />)}
     </div>
   )
 }
@@ -285,7 +291,7 @@ function FestiveCard({ d, onSaved }) {
   const [saving, setSaving] = useState(false)
   const dirty = f.mode !== d.mode || (f.mode === 'SCHEDULED' && (f.from !== d.from || f.to !== d.to))
   const modes = [
-    ['OFF', 'Off', 'Profile pages never wear it.'],
+    ['OFF', 'Off', 'It never shows.'],
     [d.yearlyMode, d.yearlyLabel, `${d.yearlyHint} Next: ${fmtDay(d.yearlyFrom)} to ${fmtDay(d.yearlyTo)}.`],
     ['SCHEDULED', 'Scheduled', 'On between two days you pick (both included).'],
   ]
@@ -294,7 +300,7 @@ function FestiveCard({ d, onSaved }) {
     try {
       const r = await api.put(`/api/settings/festives/${d.key}`, f.mode === 'SCHEDULED' ? f : { mode: f.mode })
       setErrors({})
-      toast.success(`${d.title} design saved`, r.activeNow ? 'It is on from today.' : r.mode === 'OFF' ? 'It is off.' : 'Profile pages will wear it when its days come.')
+      toast.success(`${d.title} design saved`, r.activeNow ? 'It is on from today.' : r.mode === 'OFF' ? 'It is off.' : 'It will show when its days come.')
       onSaved()
     } catch (e) { setErrors(e.fieldErrors || {}); toast.error('Could not save', errorText(e)) } finally { setSaving(false) }
   }

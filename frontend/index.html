@@ -10,9 +10,8 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#0b1a3a" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&family=Manrope:wght@700&display=swap" rel="stylesheet" />
+    <!-- the main font, asked for at once (the others when something uses them: src/fonts/fonts.css) -->
+    <link rel="preload" href="/src/fonts/inter.woff2" as="font" type="font/woff2" crossorigin />
     <script>
       // Apply the saved theme before first paint (no flash).
       try {

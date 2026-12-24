@@ -261,7 +261,7 @@ projects ─┐
           └─< purchase_orders ─< po_line_items ─< po_assignments >─ employees
                                       │                                │
                                       └──────< vacant_positions >──────┘ (vacated_by / filled_by)
-invoices ─< invoice_lines     system_settings (company settings, simulated date)
+invoices ─< invoice_lines     system_settings (company settings)
 app_users (sign-in, roles)    audit_log (activity log)
 ```
 
@@ -274,7 +274,7 @@ app_users (sign-in, roles)    audit_log (activity log)
 | `invoices` / `invoice_lines` | An immutable snapshot of an issued monthly invoice, numbered `<prefix>YYYYMM-###`. |
 | `app_users` | Sign-in accounts: username, BCrypt password hash, role, enabled, must-change-password, last sign-in. |
 | `audit_log` | The activity log. |
-| `system_settings` | Key/value company settings, and the simulated date. |
+| `system_settings` | Key/value company settings. |
 
 Fields and tables I added beyond the original brief:
 - the normalized email and phone columns
@@ -310,7 +310,7 @@ Searchable directory, plus a profile page showing the current active PO and the 
   - **No** releases the slot after the LWD.
 - The **daily job** moves people to **Resigned** once today is after their LWD, and closes their assignment on the LWD. It runs on its schedule (cron), at startup, and lazily on the first API call of each day.
 - Removing the LWD returns the employee to Hired and cancels their open vacancy.
-- The **System Date** control (administrators, when enabled in Settings) simulates the daily job. Move the date and the job re-runs immediately; moving it back undoes the transitions.
+- The **System Date** control (administrators, when enabled in Settings) shows the app as of another day, with what the daily job will have done by then. Only the person who moved it sees that date; nothing is saved, and their changes are refused until they go back to today.
 
 ### Module D: Dashboard
 Filters select line items: free text, PO #, project, line item, employee ID, and status (including *Open vacancy*). **Every KPI, project row, PO row and total is recalculated** from that selection on the server. Totals are shown in the POs' own currency; when POs with different currencies are combined, a note explains that no exchange-rate conversion is applied.

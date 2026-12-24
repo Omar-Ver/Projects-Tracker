@@ -135,15 +135,24 @@ public class ResumeParserService {
         return m.find() ? m.group().trim() : null;
     }
 
-    private static String findPhone(String text) {
+    private static final Pattern PHONE_LABEL = Pattern.compile("(?iu)(phone|mobile|\\bmob\\b|\\btel|cell|contact|whats\\s?app|call|هاتف|موبايل|جوال|تليفون)[^\\n]{0,20}$");
+
+    /** The first number whose country is known; else one that is called a phone, or is written like a local one. */
+    static String findPhone(String text) {
         Matcher m = PHONE.matcher(text);
+        String local = null;
         while (m.find()) {
             String candidate = m.group(1).trim();
             int digits = candidate.replaceAll("\\D", "").length();
             // skip date ranges like 2019 - 2023 and other short numbers
-            if (digits >= 8 && digits <= 15 && !candidate.matches(".*\\b(19|20)\\d{2}\\s*[-–]\\s*(19|20)\\d{2}.*")) return candidate;
+            if (digits >= 8 && digits <= 15 && !candidate.matches(".*\\b(19|20)\\d{2}\\s*[-–]\\s*(19|20)\\d{2}.*")) {
+                String known = Phones.canonical(candidate);
+                if (known != null) return known;
+                boolean called = PHONE_LABEL.matcher(text.substring(Math.max(0, m.start() - 40), m.start())).find();
+                if (local == null && (called || digits >= 9 && candidate.matches("[(0].*"))) local = candidate;
+            }
         }
-        return null;
+        return local;
     }
 
     private static String extractName(String text, List<String> lines, String email) {

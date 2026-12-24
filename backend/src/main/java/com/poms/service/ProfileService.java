@@ -60,6 +60,72 @@ public class ProfileService {
                 u.getExtraPermissionSet().stream().map(UserService::info).toList(), u.getLoginName());
     }
 
+    /** The festive design on today (null: none), where this user switched a design off this season ("system:christmas"), and whether
+     *  to show them its guide: once for each design. styles: the ones they picked, "system:halloween" to "road". */
+    public record FestiveDto(String key, List<String> off, boolean guide, Map<String, String> styles) {}
+    public record FestiveSeen(String key) {}
+    /** style: null to leave it as it is. */
+    public record FestiveChoice(String where, String key, boolean on, String style) {}
+
+    @Transactional(readOnly = true)
+    public FestiveDto festive(String username) { return festive(user(username)); }
+
+    private FestiveDto festive(AppUser u) {
+        String now = "-" + season.seasonYear();
+        String key = season.shownKey();
+        return new FestiveDto(key, festiveOff(u).stream().filter(x -> x.endsWith(now)).map(x -> x.substring(0, x.length() - now.length())).toList(),
+                key != null && !festiveSeen(u).contains(key), festiveStyles(u));
+    }
+
+    /** This user has seen the guide to a design (which icon turns it on and off): never shown to them again. */
+    @Transactional
+    public FestiveDto seenFestive(String username, FestiveSeen s) {
+        AppUser u = user(username);
+        Set<String> seen = new TreeSet<>(festiveSeen(u));
+        seen.add(SeasonThemeService.Festive.of(s.key()).key);
+        u.setFestiveSeen(String.join(",", seen));
+        return festive(u);
+    }
+
+    private static List<String> festiveSeen(AppUser u) {
+        return u.getFestiveSeen() == null || u.getFestiveSeen().isBlank() ? List.of() : List.of(u.getFestiveSeen().split(","));
+    }
+
+    /** Switches a design on or off for this user only, on the whole system or on their profile. Next season it is on again. */
+    @Transactional
+    public FestiveDto setFestive(String username, FestiveChoice c) {
+        if (!List.of("system", "profile").contains(Objects.requireNonNullElse(c.where(), "")))
+            throw ApiException.rule("Pick the system or the profile.", Map.of("where", "Unknown choice."));
+        AppUser u = user(username);
+        SeasonThemeService.Festive design = SeasonThemeService.Festive.of(c.key());
+        if (c.style() != null) {
+            if (!design.styles.contains(c.style())) throw ApiException.rule("Pick one of the " + design.title + " designs.", Map.of("style", "Unknown choice."));
+            Map<String, String> styles = festiveStyles(u);
+            styles.put(c.where() + ":" + design.key, c.style());
+            u.setFestiveStyle(styles.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue()).collect(java.util.stream.Collectors.joining(",")));
+        }
+        String now = "-" + season.seasonYear(), entry = c.where() + ":" + design.key + now;
+        Set<String> off = new TreeSet<>(festiveOff(u));
+        off.removeIf(x -> !x.endsWith(now));   // earlier seasons are over
+        if (c.on()) off.remove(entry); else off.add(entry);
+        u.setFestiveOff(off.isEmpty() ? null : String.join(",", off));
+        return festive(u);
+    }
+
+    /** What they picked: "system:halloween" to "road". */
+    private static Map<String, String> festiveStyles(AppUser u) {
+        Map<String, String> out = new java.util.TreeMap<>();
+        if (u.getFestiveStyle() != null) for (String x : u.getFestiveStyle().split(",")) {
+            int i = x.lastIndexOf(':');
+            if (i > 0) out.put(x.substring(0, i), x.substring(i + 1));
+        }
+        return out;
+    }
+
+    private static List<String> festiveOff(AppUser u) {
+        return u.getFestiveOff() == null || u.getFestiveOff().isBlank() ? List.of() : List.of(u.getFestiveOff().split(","));
+    }
+
     /** The id of the user's profile picture, for the top bar (null: none). */
     @Transactional(readOnly = true)
     public Long avatarId(String username) {

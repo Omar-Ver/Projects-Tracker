@@ -32,6 +32,8 @@ public class SettingsService {
     static final String TALENT_MANDATORY = "talent.assessments_mandatory";
     static final String TALENT_POSITION_DAYS = "talent.position_days";
     static final String TALENT_CANDIDATE_DAYS = "talent.candidate_days";
+    /** The time on someone's joining day at which their globe leaves the Talent Pool. */
+    static final String TALENT_VANISH_TIME = "talent.vanish_time";
     /** Read directly by ClockService as well. */
     public static final String DATE_SIMULATION = "system.date_simulation";
 
@@ -67,13 +69,13 @@ public class SettingsService {
                 props.allowDateSimulation(),
                 BRAND_COLORS, LOCALES,
                 s.getOrDefault(LEGAL_NAME, ""),
-                "true".equals(s.get(TALENT_MANDATORY)), number(s.get(TALENT_POSITION_DAYS), 30), number(s.get(TALENT_CANDIDATE_DAYS), 7));
+                "true".equals(s.get(TALENT_MANDATORY)), number(s.get(TALENT_POSITION_DAYS), 30), number(s.get(TALENT_CANDIDATE_DAYS), 7), s.getOrDefault(TALENT_VANISH_TIME, "09:00"));
     }
 
     @Transactional(readOnly = true)
-    public PublicSettings publicSettings() {
+    public PublicSettings publicSettings(String festive) {
         SettingsDto s = get();
-        return new PublicSettings(s.companyName(), s.logoDataUrl(), s.brandColor());
+        return new PublicSettings(s.companyName(), s.logoDataUrl(), s.brandColor(), festive == null ? "" : festive);
     }
 
     public String currency() { return get().currency(); }
@@ -115,6 +117,7 @@ public class SettingsService {
         if (u.talentMandatory() != null) next.put(TALENT_MANDATORY, String.valueOf(u.talentMandatory()));
         if (u.talentPositionDays() != null) next.put(TALENT_POSITION_DAYS, String.valueOf(u.talentPositionDays()));
         if (u.talentCandidateDays() != null) next.put(TALENT_CANDIDATE_DAYS, String.valueOf(u.talentCandidateDays()));
+        if (u.talentVanishTime() != null) next.put(TALENT_VANISH_TIME, u.talentVanishTime());
 
         Map<String, String> before = all();
         List<String> changed = new ArrayList<>();
@@ -126,7 +129,7 @@ public class SettingsService {
                 changed.add(k.equals(COMPANY_LOGO) ? "company.logo" : k + "=" + abbreviate(v));
             }
         });
-        if (!u.dateSimulationEnabled()) clock.reset();
+        if (!u.dateSimulationEnabled()) clock.resetEveryone();
         if (!changed.isEmpty()) audit.record("SETTINGS_UPDATED", "Settings", null, String.join("; ", changed));
         return get();
     }

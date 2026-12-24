@@ -72,7 +72,7 @@ public enum Permission {
     DELETE(Kind.CHANGE, Area.ADMIN, "Delete Records", "Permanently delete records in the areas they may change"),
     EXPORT_EXCEL(Kind.CHANGE, Area.ADMIN, "Excel exports", "Download Excel sheets of employees, vacant positions and upcoming renewals (all, by project or the selected rows)"),
     AUDIT(Kind.CHANGE, Area.ADMIN, "Audit Log", "View the global audit log"),
-    SIMULATE_DATE(Kind.CHANGE, Area.ADMIN, "Simulate the system date", "Move the system date and run the daily job from the top bar, while the simulator is on (Settings). The date changes for everyone"),
+    SIMULATE_DATE(Kind.CHANGE, Area.ADMIN, "Simulate the system date", "Look at the app as of another day from the top bar, while the simulator is on (Settings). Only they see that date, and they can't save changes meanwhile"),
     DELEGATE(Kind.CHANGE, Area.ADMIN, "Delegate my permissions", "From their own profile, lend some of their permissions to another user for a period (e.g. while on leave). What that user does with them is recorded as on their behalf"),
     USER_TITLES(Kind.CHANGE, Area.ADMIN, "Users' titles", "Set the title of any user (e.g. Senior Recruiter). A title is only a label: it is separate from the role and gives no access"),
     OWN_TITLE(Kind.CHANGE, Area.ADMIN, "Own profile title", "Change their own title on their profile page"),
@@ -105,6 +105,7 @@ public enum Permission {
     SEE_CHANGE_HISTORY(Kind.FIELD, "Change history", "The change history of a candidate's profile: who changed what, and when"),
     SEE_PROFILE_UPDATES(Kind.FIELD, "Profile updates", "The \"Profile updates\" card on a candidate's profile: the latest change to each field"),
     SEE_FILES(Kind.FIELD, "Files & CVs on profiles", "The Files card on a candidate's profile (CVs, offers, e-mails): open, preview and download them. Off unless ticked for someone; attaching files needs \"Files & CVs\" too"),
+    SEE_TALENT_FAREWELL(Kind.FIELD, "Talent Pool: joining animation", "See, once, a position's bubble vanish on the day its candidate joins. Without it the bubble is simply gone. Needs Talent Pool; off unless ticked for someone"),
     SEE_UPDATE_TAGS(Kind.FIELD, "Who updated a field", "The small \"updated by … on …\" tag next to a field after someone changes it. Off unless ticked for someone"),
     SEE_NET_REVENUE(Kind.FIELD, "Net revenue & margin", "Dashboard cards: the month's revenue after salaries and the margin over the whole PO period. Off unless ticked for someone"),
     SEE_NET_REVENUE_PEOPLE(Kind.FIELD, "Net revenue per person", "On the net revenue card, open each person's unit price, salary and margin. Needs Net revenue & margin; off unless ticked for someone"),
@@ -144,7 +145,7 @@ public enum Permission {
             case PO_PRICES, RATE_PAST -> EnumSet.of(SEE_UNIT_PRICE);
             case EMPLOYEE_FILES -> EnumSet.of(SEE_FILES);
             case CLIENT_ACCESS -> EnumSet.of(SEE_PROJECTS);
-            case TALENT_EDIT, TALENT_DECIDE -> EnumSet.of(SEE_TALENT);
+            case TALENT_EDIT, TALENT_DECIDE, SEE_TALENT_FAREWELL -> EnumSet.of(SEE_TALENT);
             case REVENUE_TARGET -> EnumSet.of(SEE_DASH_SUMMARY);
             default -> EnumSet.noneOf(Permission.class);
         };
@@ -187,7 +188,7 @@ public enum Permission {
         Set<Permission> out = EnumSet.noneOf(Permission.class);
         // net revenue and its per-person detail are only for the people they are ticked for, never part of a preset
         // nor are the "updated by" tags, the files on profiles or the Talent Pool, which are for the specific people they are ticked for
-        for (Permission p : values()) if (p.kind != Kind.CHANGE && p != SEE_NET_REVENUE && p != SEE_NET_REVENUE_PEOPLE && p != SEE_UPDATE_TAGS && p != SEE_FILES && p != SEE_TALENT) out.add(p);
+        for (Permission p : values()) if (p.kind != Kind.CHANGE && p != SEE_NET_REVENUE && p != SEE_NET_REVENUE_PEOPLE && p != SEE_UPDATE_TAGS && p != SEE_FILES && p != SEE_TALENT && p != SEE_TALENT_FAREWELL) out.add(p);
         return out;
     }
 }

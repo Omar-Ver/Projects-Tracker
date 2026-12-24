@@ -54,7 +54,7 @@ public class ActionService {
 
     /** An open position opened before its PO arrived: needs a PO line before anyone can be hired and billed on it. */
     public record NoPoItem(Long vacancyId, String role, Long projectId, String projectName, LocalDate availableFrom,
-                           LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, String notes,
+                           LocalDate openedOn, long daysWaiting, BigDecimal monthlyRate, BigDecimal positionBudget, String notes,
                            /* filled before the PO arrived: who works there unbilled until the PO line is assigned */
                            String filledByEmployeeId, String filledByName, Long filledByPk, LocalDate filledAt) {}
 
@@ -375,15 +375,18 @@ public class ActionService {
     /** Open positions still waiting for a PO, longest waiting first. */
     private List<NoPoItem> noPo(LocalDate today) {
         List<NoPoItem> out = new ArrayList<>();
+        Set<Long> onPo = new HashSet<>();
+        for (PoAssignment a : assignments.findAllWithDetails()) if (a.isActive()) onPo.add(a.getEmployee().getId());
         for (VacantPosition v : vacancies.findAllWithDetails()) {
             if (v.hasPo()) continue;
             // live, or filled before the PO arrived while the person still has no PO line
             Employee by = v.getStatus() == VacancyStatus.FILLED ? v.getFilledBy() : null;
-            if (!v.getStatus().isLive() && (by == null || assignments.findFirstByEmployeeIdAndActiveTrue(by.getId()).isPresent())) continue;
+            if (!v.getStatus().isLive() && (by == null || onPo.contains(by.getId()))) continue;
             Project p = v.effectiveProject();
             LocalDate opened = v.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toLocalDate();
             out.add(new NoPoItem(v.getId(), v.getRole(), p == null ? null : p.getId(), p == null ? null : p.getName(),
-                    v.getAvailableFrom(), opened, Math.max(0, ChronoUnit.DAYS.between(opened, today)), v.getMonthlyRate(), v.getNotes(),
+                    v.getAvailableFrom(), opened, Math.max(0, ChronoUnit.DAYS.between(opened, today)), v.getMonthlyRate(),
+                    Access.seesBudget() ? v.getPositionBudget() : null, v.getNotes(),
                     by == null ? null : by.getEmployeeId(), by == null ? null : by.getFullName(), by == null ? null : by.getId(),
                     by == null ? null : ProRata.max(v.getFilledAt(), by.getHireDate())));
         }

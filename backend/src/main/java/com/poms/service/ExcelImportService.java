@@ -590,8 +590,8 @@ public class ExcelImportService {
         if (s == null) return null;
         String digits = s.replaceAll("\\D", "");
         if (digits.length() < 7) return null;
-        if (!s.startsWith("+") && digits.length() == 10 && digits.startsWith("1")) return "0" + digits;
-        return s;
+        if (!s.startsWith("+") && digits.length() == 10 && digits.startsWith("1")) return Phones.orAsIs("0" + digits);
+        return Phones.orAsIs(s);
     }
 
     private static String mostFrequent(List<String> values, String fallback) {

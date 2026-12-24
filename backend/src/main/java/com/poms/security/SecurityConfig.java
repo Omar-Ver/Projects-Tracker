@@ -74,7 +74,7 @@ public class SecurityConfig {
             .headers(h -> h
                     .frameOptions(f -> f.sameOrigin())
                     // no other site may show the app in a frame, change where its links lead, or receive its forms.
-                    // Scripts, fonts and files are not limited here: that needs its own testing (inline theme script, Google Fonts, workers)
+                    // Scripts, fonts and files are not limited here: that needs its own testing (inline theme script, workers)
                     .contentSecurityPolicy(c -> c.policyDirectives("frame-ancestors 'self'; base-uri 'self'; form-action 'self'"))
                     .referrerPolicy(r -> r.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)))
             .authorizeHttpRequests(a -> a
@@ -95,6 +95,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/dashboard/alerts/**").authenticated()
                     .requestMatchers(HttpMethod.PUT, "/api/dashboard/target").hasAnyAuthority("PERM_REVENUE_TARGET", "PERM_ADMIN")
                     // administration
+                    .requestMatchers("/api/system/speed").hasAuthority("PERM_ADMIN")
                     .requestMatchers(HttpMethod.GET, "/api/system/**").authenticated()
                     // moving the system date / running the daily job: administrators, or whoever was given the simulator
                     .requestMatchers("/api/system/**").hasAnyAuthority("PERM_ADMIN", "PERM_SIMULATE_DATE")
@@ -134,6 +135,7 @@ public class SecurityConfig {
                     // the Talent Pool: starting the hiring form from it, deciding, then adding and assessing; seeing it is needed for all of them
                     .requestMatchers(HttpMethod.GET, "/api/talent/hire/*").hasAnyAuthority("PERM_EMPLOYEES_FILL", "PERM_ADMIN")
                     .requestMatchers("/api/talent/tables", "/api/talent/tables/*").hasAnyAuthority("PERM_SEE_TALENT", "PERM_ADMIN")
+                    .requestMatchers(HttpMethod.POST, "/api/talent/farewells/seen").hasAnyAuthority("PERM_SEE_TALENT", "PERM_ADMIN")
                     .requestMatchers("/api/talent/candidates/*/decision/**").access(adminOr("SEE_TALENT", "TALENT_DECIDE"))
                     .requestMatchers(HttpMethod.DELETE, "/api/talent/candidates/*").access(adminOr("SEE_TALENT", "TALENT_DECIDE"))
                     .requestMatchers(HttpMethod.GET, "/api/talent", "/api/talent/**").hasAnyAuthority("PERM_SEE_TALENT", "PERM_ADMIN")

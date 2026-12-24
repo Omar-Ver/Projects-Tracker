@@ -55,6 +55,9 @@ class TalentPoolIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        // whoever joins today has left the pool, whatever the time of day the tests run at
+        if (jdbc.update("UPDATE system_settings SET setting_value = '00:00' WHERE setting_key = 'talent.vanish_time'") == 0)
+            jdbc.update("INSERT INTO system_settings (setting_key, setting_value) VALUES ('talent.vanish_time', '00:00')");
         if (!users.existsByUsername("t-admin")) {
             AppUser u = new AppUser("t-admin", "QA", encoder.encode("qa-pass-123"), UserRole.ADMIN);
             u.setMustChangePassword(false);
@@ -242,7 +245,7 @@ class TalentPoolIntegrationTest {
         long v = position("Orion Data Platform", "Date later"), id = add("Yousef Quill", v);
         call(lead, post(c(id, "/decision/accept/" + v)), null, 200);
         call(hirer, post("/api/employees"), hireBody(call(hirer, get("/api/talent/hire/" + id), null, 200), null, true), 201);
-        assertThat(find(lead, id)).isNull();
+        assertThat(find(lead, id).get("hired").asBoolean()).isTrue();   // stays in the pool until they join
         // a replacement on a PO line (demo data: Priya's), once with a start inside the PO and once after it ends
         long onPo = 0;
         for (JsonNode x : call(admin, get("/api/vacancies").param("status", "OPEN"), null, 200)) if ("EMP-1003".equals(x.path("vacatedByEmployeeId").asText())) onPo = x.get("id").asLong();
@@ -251,7 +254,7 @@ class TalentPoolIntegrationTest {
         JsonNode pre = call(hirer, get("/api/talent/hire/" + r), null, 200);
         JsonNode e = call(hirer, post("/api/employees"), hireBody(pre, clock.today().plusYears(4).toString(), false), 201);
         assertThat(e.get("status").asText()).isNotBlank();
-        assertThat(find(lead, r)).isNull();
+        assertThat(find(lead, r).get("hired").asBoolean()).isTrue();
         assertThat(jdbc.queryForObject("SELECT status FROM vacant_positions WHERE id = ?", String.class, onPo)).isEqualTo("FILLED");
     }
 
@@ -355,9 +358,9 @@ class TalentPoolIntegrationTest {
         Map<String, Object> again = person("Reem Again", v);
         again.put("email", jdbc.queryForObject("SELECT email FROM talent_candidates WHERE id = ?", String.class, id));
         assertThat(call(recruiter, post("/api/talent/candidates"), again, 409).toString()).contains("Restore them");
-        call(admin, put("/api/system/date"), Map.of("date", LocalDate.now().plusDays(60).toString()), 200);
+        TestDate.set(clock, LocalDate.now().plusDays(60));
         talent.purgeDiscarded();
-        call(admin, delete("/api/system/date"), null, 200);
+        TestDate.reset(clock);
         assertThat(find(lead, id)).isNotNull();
         call(recruiter, post(c(kept, "/restore")), null, 200);
         jdbc.update("UPDATE talent_candidates SET discarded_at = ? WHERE id = ?", Timestamp.from(Instant.now().minus(31, ChronoUnit.DAYS)), id);

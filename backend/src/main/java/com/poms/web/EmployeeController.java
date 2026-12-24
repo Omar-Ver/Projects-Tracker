@@ -202,6 +202,10 @@ public class EmployeeController {
     @Operation(summary = "Set or clear the temporary unit price of someone working without a PO (shown on the invoice draft, never invoiced)")
     public void temporaryPrice(@PathVariable Long id, @Valid @RequestBody TemporaryPriceRequest req) { waitingForPo.setPrice(id, req.monthlyRate()); }
 
+    @PutMapping("/vacancies/{id}/budget")
+    @Operation(summary = "Set the budget of an open position, also before its PO arrives")
+    public VacancyDto vacancyBudget(@PathVariable Long id, @Valid @RequestBody com.poms.web.dto.EmployeeDtos.VacancyBudgetRequest req) { return service.setVacancyBudget(id, req.positionBudget()); }
+
     @PutMapping("/vacancies/{id}/team")
     @Operation(summary = "Set or clear the team of a vacant position")
     public VacancyDto vacancyTeam(@PathVariable Long id, @Valid @RequestBody VacancyTeamRequest req) { return service.setVacancyTeam(id, req.team()); }

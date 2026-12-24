@@ -131,7 +131,7 @@ class ExcelImportIntegrationTest {
         assertThat(c.get("resigned").asInt()).isEqualTo(1);
         assertThat(c.get("vacant").asInt()).isEqualTo(3); // incl. Gamma's Analyst, kept as "PO missing"
         String warnings = preview.get("warnings").toString();
-        assertThat(warnings).contains("Zombie").contains("Test Person Two has status").contains("but a last working day of 2025-08-11 (already passed)").contains("has no PO / line").contains("NEW-R6").contains("Phone 01011111111 is used by another employee");
+        assertThat(warnings).contains("Zombie").contains("Test Person Two has status").contains("but a last working day of 2025-08-11 (already passed)").contains("has no PO / line").contains("NEW-R6").contains("Phone +20 1011111111 is used by another employee");
         assertThat(fetch("/api/employees").size()).isEqualTo(before);
 
         // ---- replace needs the typed confirmation
@@ -156,7 +156,7 @@ class ExcelImportIntegrationTest {
         assertThat(found.get(0).get("employeeId").asText()).isEqualTo("5001");
 
         JsonNode one = employee("5001");
-        assertThat(one.get("phone").asText()).isEqualTo("01011111111");
+        assertThat(one.get("phone").asText()).isEqualTo("+20 1011111111");
         assertThat(one.get("positionBudget").decimalValue()).isEqualByComparingTo("28000");
         assertThat(one.get("monthlySalary").decimalValue()).isEqualByComparingTo("30000");
         assertThat(one.get("shortName").asText()).isEqualTo("One");

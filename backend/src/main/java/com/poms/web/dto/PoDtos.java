@@ -138,7 +138,10 @@ public final class PoDtos {
     public record LineVacancy(Long id, String role, String vacatedByEmployeeId, String vacatedByName, LocalDate availableFrom) {}
 
     /** Put a "PO missing" position on a PO line once the PO arrives. monthlyRate defaults to the line's rate. */
-    public record VacancyPoRequest(@NotNull(message = "Choose the PO line") Long lineItemId, @PositiveOrZero BigDecimal monthlyRate) {}
+    /** positionBudget: a new budget for the position; null keeps the one it has (the line's when it has none). */
+    public record VacancyPoRequest(@NotNull(message = "Choose the PO line") Long lineItemId, @PositiveOrZero BigDecimal monthlyRate,
+                                   @PositiveOrZero(message = "The budget can't be below 0")
+                                   @jakarta.validation.constraints.Digits(integer = 12, fraction = 2, message = "Enter an amount with at most 2 decimals") BigDecimal positionBudget) {}
 
     public record VacancyRateRequest(@NotNull(message = "Monthly rate is required") @PositiveOrZero BigDecimal monthlyRate) {}
 

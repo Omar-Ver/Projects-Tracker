@@ -31,7 +31,7 @@ class InvoicePdfServiceTest {
     static byte[] render(List<InvoiceLineDto> lines, String currency, String number) {
         SettingsService settings = mock(SettingsService.class);
         when(settings.get()).thenReturn(new SettingsDto("Advansys ESC", "12 Example Street\nCairo", null, null, "EGP", "en-US", "EMP-", "INV-",
-                "Thank you", false, false, List.of(), List.of(), null, true, 14, 7));
+                "Thank you", false, false, List.of(), List.of(), null, true, 14, 7, "09:00"));
         ProjectRepository projects = mock(ProjectRepository.class);
         when(projects.findAll()).thenReturn(List.of(new com.poms.domain.Project("Market Place", "Vodafone Egypt", null)));
         PurchaseOrderRepository orders = mock(PurchaseOrderRepository.class);

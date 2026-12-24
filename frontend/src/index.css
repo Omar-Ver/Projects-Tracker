@@ -87,6 +87,19 @@
       dark:focus:border-[#5865f2]/70 dark:focus:ring-[#5865f2]/20;
   }
   /* drop-downs draw their own arrow, inside the box with the same inner spacing as the text */
+  /* a phone number: the country code, then the number, in one box (PhoneInput.jsx) */
+  .ph { display: flex; align-items: stretch; padding: 0 !important; overflow: hidden; }
+  .ph > input { flex: 1 1 0; min-width: 0; width: 0; border: 0; background: transparent; color: inherit; font: inherit; padding: 0 0.7rem; outline: none; }
+  .ph.input:not(.h-8) > input { min-height: 2.25rem; }
+  .ph > input::placeholder { color: currentColor; opacity: 0.5; }
+  .ph-cc { position: relative; display: inline-flex; flex: none; align-items: center; gap: 0.2rem; padding: 0 0.45rem 0 0.7rem; border-right: 1px solid rgb(128 140 155 / 0.3); font-variant-numeric: tabular-nums; }
+  .ph-cc > svg { opacity: 0.6; }
+  .ph-cc > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; color: #0f172a; background: #fff; }
+  .ph-cc:focus-within { background: rgb(99 102 241 / 0.14); }
+  .ph.input:focus-within { @apply border-indigo-500 ring-2 ring-indigo-500/20; }
+  .ph.input[data-invalid] { @apply border-rose-500; }
+  .ph:has(> input:disabled) { opacity: 0.6; }
+  .dark .ph-cc > select { color: #e2e8f0; background: #1e1f22; }
   select.input {
     appearance: none; -webkit-appearance: none;
     padding-right: 2.25rem;
@@ -219,49 +232,14 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .checkerboard { background: repeating-conic-gradient(#e7ebf2 0 25%, #ffffff 0 50%) 0 0 / 18px 18px; }
 
 /* The festive profile designs (components/festives), what they share. Warm, slow, and still for people who ask for less motion. */
-.festive-bulb { box-shadow: 0 0 6px 2px currentColor, 0 0 14px 4px color-mix(in srgb, currentColor 45%, transparent); animation: festive-twinkle 2.4s ease-in-out infinite; will-change: opacity; }
 .festive-ornament { transform-origin: 50% 0; animation: festive-sway 5s ease-in-out infinite; }
 .festive-ornament:hover, .festive-ornament:focus-within { animation-play-state: paused; }
 .festive-glow { text-shadow: 0 0 18px rgba(255, 214, 140, .45), 0 2px 0 rgba(0, 0, 0, .35); }
 .festive-depth-2 { transform: translateZ(48px); }
 @keyframes festive-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-@keyframes festive-swing { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
 @keyframes festive-sway { 0%, 100% { transform: rotate(-3deg) rotateY(-10deg); } 50% { transform: rotate(3deg) rotateY(10deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .festive-bulb, .festive-ornament { animation: none !important; }
-}
-
-/* The Ramadan profile design (components/festives/Ramadan.jsx): layered depth, 3D lanterns, candlelight. */
-.ramadan-glass { background: rgba(34, 14, 60, .84); border: 1px solid rgba(255, 214, 150, .16); box-shadow: 0 20px 60px rgba(10, 2, 24, .55), inset 0 1px 0 rgba(255, 230, 180, .1); color: #f6eefb; }
-.ramadan-layer { position: absolute; inset: 0; }
-.ramadan-moon-glow { background: radial-gradient(circle, rgba(255, 214, 150, .35) 0%, rgba(255, 170, 110, .12) 35%, transparent 65%); }
-.ramadan-flicker { transform-box: fill-box; transform-origin: center; animation: ramadan-flicker 2.2s ease-in-out infinite; }
-.ramadan-flame { transform-box: fill-box; transform-origin: 50% 100%; animation: ramadan-flame 1.3s ease-in-out infinite; filter: drop-shadow(0 0 6px #ffb347); }
-.ramadan-swing { transform-origin: 50% 0; animation: festive-swing 6s ease-in-out infinite; }
-.ramadan-dangle { transform-origin: 50% 0; animation: festive-swing 3.5s ease-in-out infinite; }
-/* the lantern: --s is its width; six panels on a turning hexagon (apothem s/2, so each panel is 0.577 s wide) */
-.ramadan-lantern { --s: 36px; position: relative; width: var(--s); height: calc(var(--s) * 1.75); margin: 0 auto; perspective: calc(var(--s) * 14); }
-.ramadan-lantern-halo { position: absolute; left: 50%; top: 55%; width: calc(var(--s) * 3.4); height: calc(var(--s) * 3.4); transform: translate(-50%, -50%); border-radius: 9999px;
-  background: radial-gradient(circle, rgba(255, 200, 110, .45) 0%, rgba(255, 170, 80, .15) 40%, transparent 70%); animation: ramadan-flicker 2.6s ease-in-out infinite; }
-.ramadan-lantern-ring { position: absolute; left: 50%; top: 0; width: calc(var(--s) * .26); height: calc(var(--s) * .26); transform: translateX(-50%); border: 2px solid #c9934f; border-radius: 9999px; }
-.ramadan-lantern-cap { position: absolute; left: 50%; top: calc(var(--s) * .2); width: calc(var(--s) * .95); height: calc(var(--s) * .38); transform: translateX(-50%); z-index: 2;
-  clip-path: polygon(50% 0, 78% 45%, 100% 100%, 0 100%, 22% 45%); background: linear-gradient(90deg, #6b4217, #e0aa5c 45%, #8a5a22 70%, #4a2c0c); }
-.ramadan-lantern-base { position: absolute; left: 50%; bottom: 0; width: calc(var(--s) * .9); height: calc(var(--s) * .26); transform: translateX(-50%); z-index: 2;
-  clip-path: polygon(0 0, 100% 0, 78% 100%, 22% 100%); background: linear-gradient(90deg, #6b4217, #e0aa5c 45%, #8a5a22 70%, #4a2c0c); }
-.ramadan-lantern-spin { position: absolute; inset: 0; transform-style: preserve-3d; animation: ramadan-spin 16s linear infinite; }
-.ramadan-lantern-face { position: absolute; left: 50%; top: calc(var(--s) * .55); width: calc(var(--s) * .577); height: calc(var(--s) * .95); margin-left: calc(var(--s) * -.2885);
-  transform: rotateY(var(--a)) translateZ(calc(var(--s) * .5)); border: 2px solid #8a5a22; border-radius: 45% 45% 3px 3px / 28% 28% 3px 3px;
-  background: radial-gradient(ellipse at 50% 70%, rgba(255, 236, 170, .75), rgba(255, 170, 70, .55) 55%, rgba(190, 90, 40, .55));
-  box-shadow: inset 0 0 0 2px rgba(80, 40, 10, .45), inset 0 0 10px rgba(255, 210, 120, .6); }
-.ramadan-lantern-flame { position: absolute; left: 50%; top: calc(var(--s) * .9); width: calc(var(--s) * .22); height: calc(var(--s) * .34); margin-left: calc(var(--s) * -.11);
-  border-radius: 50% 50% 45% 45% / 65% 65% 35% 35%; background: radial-gradient(circle at 50% 70%, #fffbe6, #ffd27a 45%, #ff9f43);
-  box-shadow: 0 0 calc(var(--s) * .4) calc(var(--s) * .15) rgba(255, 190, 90, .8); animation: ramadan-flame 1.3s ease-in-out infinite; }
-@keyframes ramadan-spin { from { transform: rotateY(0deg); } to { transform: rotateY(360deg); } }
-@keyframes ramadan-flicker { 0%, 100% { opacity: 1; transform: scale(1); } 40% { opacity: .78; transform: scale(.96); } 70% { opacity: .92; transform: scale(1.03); } }
-@keyframes ramadan-flame { 0%, 100% { transform: scaleY(1) skewX(0deg); } 30% { transform: scaleY(1.12) skewX(-3deg); } 65% { transform: scaleY(.92) skewX(3deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .ramadan-swing, .ramadan-dangle, .ramadan-lantern-spin, .ramadan-lantern-halo, .ramadan-lantern-flame, .ramadan-flicker, .ramadan-flame { animation: none !important; }
-  .ramadan-lantern-spin { transform: rotateY(20deg); }
+  .festive-ornament { animation: none !important; }
 }
 
 /* The Christmas scene's tree (components/festives/ChristmasTree.jsx), bottom right of wide screens; the profile
@@ -289,7 +267,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @keyframes festive-tree-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .82; } }
 @keyframes festive-tree-deer { 0% { opacity: 0; } 14% { opacity: .55; } 22% { opacity: .1; } 34% { opacity: .85; } 44% { opacity: .4; } 60%, 100% { opacity: 1; } }
 /* On festive profile pages the top bar sits over moving snow: no live blur behind it (it would be redone every frame). */
-html:has(.festive-scene) header.sticky, html:has(.ramadan-scene) header.sticky { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:has(.festive-scene) header.sticky { -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* Phones: a table marked .table-stack becomes one card per row, each value under its column name
    (the names are copied from the header by src/lib/tableStack.js). Wider screens keep the table. */

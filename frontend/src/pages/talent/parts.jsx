@@ -1,7 +1,8 @@
 // The pieces the Talent Pool is drawn with: bubbles, globes, its pop-up frame, and the fields its forms share.
 import { memo, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileText, Mail, Plus, X } from 'lucide-react'
+import { FileText, Lock, Mail, Plus, X } from 'lucide-react'
+import { useSystem } from '../../context'
 import { useScrollLock } from '../../components/ui'
 import { useToast } from '../../context'
 import { fmtDate, plainAmount } from '../../format'
@@ -45,14 +46,36 @@ export const Mini = ({ c, st, d, as = 'span', ...rest }) => <span className="t-m
 
 const radius = (R, n) => Math.max(R * 0.17, Math.min(R * 0.31, (R * 0.6) / Math.sqrt(Math.max(1, n))))
 
-export function Tags({ p, short, style }) {
+/** Sun 3 Jan, in 11 days. The year only when it isn't this one's or the next few months'. */
+export function joinDay(p, today) {
+  const { date } = p.joining, d = new Date(`${date}T12:00:00`), n = Math.round((d - (today ? new Date(`${today}T12:00:00`) : new Date().setHours(12, 0, 0, 0))) / 864e5)
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(Math.abs(n) > 300 ? { year: 'numeric' } : {}) }).replace(',', '')}${n === 0 ? ', today' : n === 1 ? ', tomorrow' : n > 1 && n < 100 ? `, in ${n} days` : ''}`
+}
+function JoinTags({ p, style }) {
   const { m } = usePool()
-  const acc = m.accepted(p), need = m.needs(p), late = m.lateP(p), pipe = need ? m.inPipe(p).length : 0
+  const { date } = useSystem()
+  const j = p.joining || {}
+  if (j.gone) return <div className="t-tags" style={style}><span className="t-tag t-gold">Joined</span></div>
   return (
     <div className="t-tags" style={style}>
-      {acc ? <span className="t-tag t-k">Waiting for onboarding</span> : p.onHold ? <span className="t-tag">On hold</span> : need ? <span className="t-tag t-w">Needs candidates</span> : <span className="t-tag t-k">{m.on(p, 'in').length} in the running</span>}
+      <span className={cx('t-tag', m.more(p) ? 't-vio' : 't-gold')}>{m.more(p) ? 'Accepted, open to more' : 'Accepted'}</span>
+      {m.joinLate(p) ? <span className="t-tag t-x">Joining day passed, not onboarded yet</span> : <>
+        <span className="t-tag">{j.onboarded ? 'Waiting to join' : 'Waiting for onboarding'}</span>
+        {j.date ? <span className="t-tag">Joins {joinDay(p, date?.systemDate)}</span> : <span className="t-tag t-w">No joining date yet</span>}</>}
+      {p.onHold && <span className="t-tag">On hold</span>}
+    </div>
+  )
+}
+
+export function Tags({ p, short, style }) {
+  const { m } = usePool()
+  if (m.accepted(p)) return <JoinTags p={p} style={style} />
+  const need = m.needs(p), late = m.lateP(p), pipe = need ? m.inPipe(p).length : 0
+  return (
+    <div className="t-tags" style={style}>
+      {p.onHold ? <span className="t-tag">On hold</span> : need ? <span className="t-tag t-w">Needs candidates</span> : <span className="t-tag t-k">{m.on(p, 'in').length} in the running</span>}
       {p.seniority && <span className="t-tag" title="Seniority">{p.seniority}</span>}
-      {!acc && (!short || late) && <span className={cx('t-tag', late && 't-w')}>Open {days(p.daysOpen)}</span>}
+      {(!short || late) && <span className={cx('t-tag', late && 't-w')}>Open {days(p.daysOpen)}</span>}
       {!short && <span className="t-tag">{p.replacement ? 'Replacement' : 'New vacancy'}</span>}
       {!short && pipe > 0 && <span className="t-tag t-k">{pipe} in the pipeline</span>}
       {!short && p.poMissing && <span className="t-tag">No PO yet</span>}
@@ -64,24 +87,26 @@ export function Tags({ p, short, style }) {
 /** A position. big: inside its own pop-up, with the rejected always shown. */
 export function Globe({ p, i = 0, R = 92, big }) {
   const { m, canEdit, showRej, att, born, openPosition, add, openCard } = usePool()
-  const acc = m.accepted(p), need = m.needs(p)
+  const acc = m.accepted(p), need = m.needs(p), more = m.more(p), gone = p.joining?.gone
   const people = m.people.filter((c) => ['acc', 'in'].includes(m.st(c, p)) || (m.st(c, p) === 'rej' && (showRej || big)))
   const r = radius(R, people.length)
   const Back = big ? 'div' : 'button'
   return (
-    <div className={cx('t-g', need && 't-need', p.onHold && 't-ice', acc && 't-done')} style={{ '--h': m.hue(p.project), '--n': i }} data-p={big ? undefined : p.id}>
+    <div className={cx('t-g', need && 't-need', p.onHold && 't-ice', acc && (more ? 't-more' : 't-done'), m.joinLate(p) && 't-jlate')} style={{ ...(acc ? {} : { '--h': m.hue(p.project) }), '--n': i }} data-p={big ? undefined : p.id}>
       <div className="t-orb">
-        <Back className="t-back" {...(big ? {} : { type: 'button', onClick: () => openPosition(p.id), 'aria-label': `Open ${posId(p.id)}, ${p.title}` })} />
+        <Back className="t-back" {...(big ? {} : { type: 'button', onClick: () => !gone && openPosition(p.id), 'aria-label': `Open ${posId(p.id)}, ${p.title}${acc ? (more ? ', accepted, open to more' : ', accepted') : ''}` })} />
+        {more && <div className="t-hoop" />}
         <div className="t-floor" />
         {people.map((c) => {
           const st = m.st(c, p)
           return <Bubble key={c.id} c={c} st={st} d={Math.round(2 * r * (st === 'rej' ? 0.8 : 1))} bodyKey={`${p.id}-${c.id}${big ? 'z' : ''}`} born={!!born?.includes(c.id)}
             count={m.running(c).length} late={m.lateC(c, p) ? c.apps[p.id].days : 0} over={m.over(c, p) ? overText(c, p, m) : undefined} fade={!big && !!att && att !== 'need' && !m.hit(c, p, att) && !(att === 'late' && m.lateP(p))}
-            onClick={(e) => openCard(c.id, p.id, e.currentTarget, big)} />
+            onClick={(e) => !gone && openCard(c.id, p.id, e.currentTarget, big)} />
         })}
         {need && canEdit && <button type="button" className="t-addb" onClick={() => add([p.id])}><Plus className="t-i" />Needs<br />candidates</button>}
         <div className="t-glass" />{p.onHold && <div className="t-frost" />}
-        {!big && canEdit && !p.onHold && !acc && !need && <button type="button" className="t-plus" onClick={() => add([p.id])} aria-label={`Add a candidate to ${posId(p.id)}`} title="Add a candidate here"><Plus className="t-i" /></button>}
+        {!big && acc && !more && !gone && <span className="t-lock" title="Accepted: closed to other candidates"><Lock className="t-i" /></span>}
+        {!big && canEdit && !p.onHold && !m.closed(p) && !need && <button type="button" className="t-plus" onClick={() => add([p.id])} aria-label={`Add a candidate to ${posId(p.id)}`} title="Add a candidate here"><Plus className="t-i" /></button>}
       </div>
       <div className="t-base" />
       {!big && <div className="t-plq"><b>{posId(p.id)}{p.team && <span className="t-team" title={`Team: ${p.team}`}>{p.team}</span>}</b><p className="t-t">{p.title}</p><Tags p={p} short={R < 80} /></div>}
@@ -141,7 +166,7 @@ export function Picker({ c, value, onChange, suggested = [], salary }) {
             <h4 style={{ '--h': m.hue(pr) }}>{pr}</h4>
             {ps.map((p) => {
               const st = c && m.st(c, p)
-              const no = p.onHold ? 'On hold' : m.accepted(p) ? 'Accepted' : st === 'in' ? 'Already on it' : st === 'rej' && !canDecide ? 'Rejected before' : ''
+              const no = p.onHold ? 'On hold' : m.closed(p) ? 'Accepted' : st === 'in' ? 'Already on it' : st === 'rej' && !canDecide ? 'Rejected before' : ''
               return (
                 <label key={p.id} style={no ? { opacity: 0.6 } : undefined}>
                   <input type="checkbox" disabled={!!no} checked={value.includes(p.id)} onChange={(e) => onChange(e.target.checked ? [...value, p.id] : value.filter((x) => x !== p.id))} />
@@ -160,6 +185,8 @@ export function Picker({ c, value, onChange, suggested = [], salary }) {
 
 export const ATTACH = '.pdf,.doc,.docx,.png,.jpg,.jpeg,.msg,.eml'
 export const emptyAssessment = (a) => ({ result: a?.result || '', score: a?.score || 4, notes: a?.notes || '' })
+/** Someone being added: both results start as passed. */
+export const newAssessment = () => ({ ...emptyAssessment(), result: 'PASSED' })
 export const assessmentBody = (a) => (a.result ? { result: a.result, score: Number(a.score), notes: a.notes.trim() || null } : null)
 
 /** One assessment with its files. files: {id?, fileName, file?}: stored ones have an id, new ones the file itself. */

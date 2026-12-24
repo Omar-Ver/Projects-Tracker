@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, CalendarRange, Handshake, LogOut, Plus, UserCheck } from 'lucide-react'
 import { api, errorText } from '../api'
+import { every } from '../lib/every'
 import { useAuth, useSystem, useToast } from '../context'
 import { addDays, fmtDate, fmtDateTime } from '../format'
 import { ConfirmDialog, Field, Modal, TableSkeleton, SectionSkeleton } from './ui'
@@ -42,9 +43,9 @@ function useMine() {
   const load = useCallback(() => (user ? api.get('/api/me/delegations').then(setMine).catch(() => {}) : Promise.resolve()), [user])
   useEffect(() => { load() }, [load, version])
   useEffect(() => {
-    const t = setInterval(load, 60000)
+    const stop = every(60000, load)
     window.addEventListener('focus', load)
-    return () => { clearInterval(t); window.removeEventListener('focus', load) }
+    return () => { stop(); window.removeEventListener('focus', load) }
   }, [load])
   return [mine, setMine, load]
 }

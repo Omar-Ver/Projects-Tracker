@@ -222,7 +222,7 @@ export default function EmployeeProfile() {
       ) : (
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <IdCard className="h-5 w-5 shrink-0" />
-          <p className="min-w-0 flex-1">Joined on <b>{fmtDate(emp.hireDate)}</b> with a temporary Employee ID (<span className="font-mono">{emp.employeeId}</span>). Replace it with the HR code they were given.</p>
+          <p className="min-w-[14rem] flex-1">Joined on <b>{fmtDate(emp.hireDate)}</b> with a temporary Employee ID (<span className="font-mono">{emp.employeeId}</span>). Replace it with the HR code they were given.</p>
           {can.edit.nameId && <div className="flex gap-2">
             <button className="btn-primary" onClick={() => { setFocusId(true); setEditOpen(true) }}>Set Employee ID</button>
             <button className="btn-secondary" onClick={keepId} title="This ID is the real one">Keep this ID</button>
@@ -253,7 +253,7 @@ export default function EmployeeProfile() {
       {missingLwd && (
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300/70 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <CalendarX2 className="h-5 w-5 shrink-0" />
-          <p className="min-w-0 flex-1"><b>{emp.fullName} has resigned, but the last working day isn't set.</b> Set it in the Resignation panel: until then they
+          <p className="min-w-[14rem] flex-1"><b>{emp.fullName} has resigned, but the last working day isn't set.</b> Set it in the Resignation panel: until then they
             stay on their PO line and are billed as usual{emp.resignationReason ? <> · reason: {emp.resignationReason}</> : null}.</p>
           {can.emp.resign && <button className="btn-primary" onClick={() => document.getElementById('lwd-input')?.focus()}>Set last working day</button>}
         </div>
@@ -266,7 +266,7 @@ export default function EmployeeProfile() {
         </div>
       )}
       {profileTab === 'overview' ? (
-      <div className="grid gap-7 lg:grid-cols-3">
+      <div className="grid gap-7 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="space-y-7 lg:col-span-2">
           {/* Current PO (a permission of its own) */}
           {can.see.activePo && <section className="card p-5">

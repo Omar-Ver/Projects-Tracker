@@ -6,13 +6,14 @@ import {
   Pin, Gift, ChevronsLeft, Search, ClipboardList, UserRoundCog, Briefcase, History, UserCog, BarChart3, Orbit,
 } from 'lucide-react'
 import { useAuth, useTheme } from './context'
-import SystemDateBar from './components/SystemDateBar'
+import SystemDateBar, { SimulatedBar } from './components/SystemDateBar'
 import { NotificationBell } from './components/NotificationBell'
 import LwdReminders from './components/LwdReminders'
 import HireDateReminders from './components/HireDateReminders'
 import { ActingBar } from './components/Delegation'
 import BrandMark from './components/BrandMark'
 import { Spinner, PageSkeleton } from './components/ui'
+import { LooksProvider, LookToggle, useLooks } from './components/festives/looks'
 import Login from './pages/Login'
 
 // Each page's code downloads only when it is first opened. After an update the old page files are
@@ -22,6 +23,37 @@ import Login from './pages/Login'
 const CommandPalette = lazy(() => import('./components/CommandPalette'))
 const ChangePasswordModal = lazy(() => import('./components/ChangePassword'), 'ChangePasswordModal')
 const ForcePasswordChange = lazy(() => import('./components/ChangePassword'), 'ForcePasswordChange')
+// the festive looks of the whole system: what is behind the pages, under the top bar and below each page.
+// Downloaded only while they are on
+const SYSTEM_LOOKS = {
+  christmas: {
+    Behind: lazy(() => import('./components/festives/WinterNight')),
+    Bar: lazy(() => import('./components/festives/WinterNight'), 'StringLights'),
+    Foot: lazy(() => import('./components/festives/WinterNight'), 'SnowyFoot'),
+  },
+  ramadan: {
+    Behind: lazy(() => import('./components/festives/Courtyard')),
+    Bar: lazy(() => import('./components/festives/Courtyard'), 'Valance'),
+    Foot: lazy(() => import('./components/festives/Courtyard'), 'CourtyardFoot'),
+  },
+  // Halloween has three, and each person picks theirs
+  'halloween:grove': {
+    Behind: lazy(() => import('./components/festives/halloween/Grove')),
+    Bar: lazy(() => import('./components/festives/halloween/Grove'), 'Trim'),
+    Foot: lazy(() => import('./components/festives/halloween/Grove'), 'HalloweenFoot'),
+  },
+  'halloween:road': {
+    Behind: lazy(() => import('./components/festives/halloween/Road')),
+    Bar: lazy(() => import('./components/festives/halloween/Road'), 'Trim'),
+    Foot: lazy(() => import('./components/festives/halloween/Road'), 'HalloweenFoot'),
+  },
+  'halloween:lake': {
+    Behind: lazy(() => import('./components/festives/halloween/Lake')),
+    Bar: lazy(() => import('./components/festives/halloween/Lake'), 'Trim'),
+    Foot: lazy(() => import('./components/festives/halloween/Lake'), 'HalloweenFoot'),
+  },
+}
+const FestiveGuide = lazy(() => import('./components/festives/FestiveGuide'))   // shown once
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Clients = lazy(() => import('./pages/Clients'))
 const ClientPage = lazy(() => import('./pages/ClientPage'))
@@ -80,7 +112,7 @@ export default function App() {
   if (loading) return <div className="flex min-h-screen items-center justify-center"><Spinner className="h-6 w-6 text-indigo-500" /></div>
   if (!user) return <Login />
   if (user.mustChangePassword) return <Suspense fallback={null}><ForcePasswordChange /></Suspense>
-  return <Shell />
+  return <LooksProvider><Shell /></LooksProvider>
 }
 
 /** Remembered per browser; storage can be unavailable (private mode), so every access is guarded. */
@@ -105,6 +137,11 @@ function Shell() {
   useScrollTopOnNavigate()
   const { dark, toggle } = useTheme()
   const { can } = useAuth()
+  const { pathname } = useLocation()
+  const looks = useLooks()
+  const look = looks.isOn('system', looks.systemKey) ? SYSTEM_LOOKS[[looks.systemKey, looks.styleOf('system', looks.systemKey)].filter(Boolean).join(':')] : null
+  const [night, setNight] = useState(false)   // the look has downloaded and is on
+  const scenery = !!look && !['/profile', '/talent'].includes(pathname)   // those two have a design of their own
   const [open, setOpen] = useState(false)          // phone / tablet drawer
   const [pinned, setPinned] = usePinnedSidebar()   // desktop: pinned open, or minimized to icons
   const [peek, setPeek] = useState(false)          // desktop: minimized rail expanded while hovered
@@ -139,7 +176,8 @@ function Shell() {
   const iconBtn = 'inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 transition hover:border-cyan-400/40 hover:bg-cyan-400/10 hover:text-cyan-600 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 dark:border-white/[.14] dark:bg-white/[.05] dark:text-slate-200 dark:hover:text-cyan-200'
 
   return (
-    <div className={`relative min-h-screen font-sans antialiased transition-[padding] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${pinned ? 'lg:pl-[252px]' : 'lg:pl-[76px]'}`}>
+    <div className={`look-shell relative min-h-screen font-sans antialiased transition-[padding] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] ${pinned ? 'lg:pl-[252px]' : 'lg:pl-[76px]'}`}>
+      {look && <Suspense fallback={null}><look.Behind full={scenery} onShown={setNight} /></Suspense>}
       {/* Sidebar: fixed; minimizing pushes the workspace (padding above) rather than covering it.
           Opening / minimizing only animates the width: nothing inside moves (icons keep their place, section titles
           keep their height), the text just fades, so the rail slides open smoothly instead of reflowing. */}
@@ -148,7 +186,7 @@ function Shell() {
         onMouseLeave={leave}
         className={`fixed inset-y-0 left-0 z-40 flex w-[252px] flex-col overflow-hidden border-r border-slate-200 bg-white dark:border-white/[.08] dark:bg-surface-side transition-[width,transform,box-shadow] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] will-change-[width] print:hidden lg:translate-x-0 ${
           open ? 'translate-x-0' : '-translate-x-full'
-        } ${expanded ? 'lg:w-[252px]' : 'lg:w-[76px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-black/60' : ''}`}
+        } ${expanded ? 'lg:w-[252px]' : 'lg:w-[76px]'} ${peek && !pinned ? 'lg:shadow-2xl lg:shadow-black/60' : ''} ${night ? 'dark' : ''}`}
       >
         <div className="flex h-[68px] shrink-0 items-center gap-3 border-b border-slate-200 px-5 dark:border-white/[.08]">
           <BrandMark subtitle="Workforce · POs · Invoices" onDark compact={compact} />
@@ -206,13 +244,14 @@ function Shell() {
       {open && <div className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       {/* Utility strip, and under it "Acting for …" while someone uses a delegation (both stay on screen) */}
-      <div id="top-bar" className="sticky top-0 z-30 print:hidden">
+      <div id="top-bar" className={`sticky top-0 z-30 print:hidden ${night ? 'dark' : ''}`}>
       <header className="flex min-h-[68px] items-center justify-between gap-2 border-b border-slate-200 bg-white/85 px-3 py-3 sm:gap-3 sm:px-4 backdrop-blur-xl dark:border-white/[.08] dark:bg-surface-side/95 print:hidden sm:px-6">
         <div className="flex min-w-0 items-center gap-2">
           <button onClick={() => setOpen(true)} className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-[#4e5058]/30 lg:hidden" aria-label="Open menu"><Menu size={20} /></button>
           <SystemDateBar />
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {looks.systemKey && <LookToggle where="system" design={looks.systemKey} className="text-slate-700 dark:text-slate-100" />}
           <button onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Control+K Meta+K"
             className="hidden h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-600 transition hover:border-cyan-300/30 hover:text-slate-800 dark:border-white/[.09] dark:bg-white/[.035] dark:hover:text-slate-200 2xl:flex">
             <Search size={16} /> Search anything <kbd className="ml-3 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[11px] text-slate-500 dark:border-white/10 dark:bg-black/20 dark:text-slate-400">{IS_MAC ? '⌘ K' : 'Ctrl K'}</kbd>
@@ -227,7 +266,9 @@ function Shell() {
           <UserMenu />
         </div>
       </header>
+      <SimulatedBar />
       <ActingBar />
+      {look && <Suspense fallback={null}><look.Bar /></Suspense>}
       </div>
       {paletteOpen && <Suspense fallback={null}><CommandPalette open onClose={() => setPaletteOpen(false)} groups={groups} /></Suspense>}
 
@@ -266,6 +307,8 @@ function Shell() {
           <span>Advansys ESC · Workforce &amp; Purchase Order Management</span>
         </footer>
       </main>
+      {scenery && <Suspense fallback={null}><look.Foot /></Suspense>}
+      {looks.guide && !open && <Suspense fallback={null}><FestiveGuide /></Suspense>}
     </div>
   )
 }
@@ -284,7 +327,7 @@ function UserMenu() {
   const initials = user.fullName.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()
   return (
     <div className="relative" ref={ref}>
-      <button className="ml-1 flex items-center gap-2 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-[#4e5058]/30" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
+      <button id="user-menu" className="ml-1 flex items-center gap-2 rounded-xl px-1.5 py-1 transition hover:bg-slate-100 dark:hover:bg-[#4e5058]/30" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
         {user.avatarId
           ? <img src={`/api/me/images/${user.avatarId}`} alt="" className="h-10 w-10 rounded-full border border-cyan-300/15 object-cover" />
           : <span className="grid h-10 w-10 place-items-center rounded-full border border-cyan-300/15 bg-gradient-to-br from-[#183c60] to-[#10233c] text-sm font-bold text-cyan-50">{initials}</span>}

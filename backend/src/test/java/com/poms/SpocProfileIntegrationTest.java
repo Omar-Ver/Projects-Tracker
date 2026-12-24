@@ -25,6 +25,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** SPOC profiles: linked to POs by name, renames and emails carried to the POs, access by permission. */
@@ -122,7 +123,9 @@ class SpocProfileIntegrationTest {
                 .andExpect(status().isForbidden());
         // PMO edits POs but has no "Delete Records": can edit, cannot delete
         as("qa-spoc-pmo").perform(put("/api/spocs/" + id).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Perm Check\",\"phone\":\"123\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().is(422));   // not a phone number
+        as("qa-spoc-pmo").perform(put("/api/spocs/" + id).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Perm Check\",\"phone\":\"0100 000 0001\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("+20 1000000001"));
         as("qa-spoc-pmo").perform(delete("/api/spocs/" + id)).andExpect(status().isForbidden());
     }
 }

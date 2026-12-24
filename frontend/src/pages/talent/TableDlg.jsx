@@ -9,7 +9,9 @@ import { Dlg, resultText } from './parts'
 import SavedTables from './SavedTables'
 import { posId, usePool } from './model'
 
-const STATUS = { in: 'In the running', acc: 'Accepted, waiting for onboarding', rej: 'Rejected', pipe: 'In the pipeline' }
+const STATUS = { in: 'In the running', acc: 'Accepted, waiting for onboarding', join: 'Accepted, waiting to join', rej: 'Rejected', pipe: 'In the pipeline' }
+/** Accepted: before and after the hiring form. */
+const stateOf = (st, c) => (st === 'acc' && c.hired ? 'join' : st)
 const DEFAULTS = ['name', 'role', 'project', 'team', 'position', 'status']
 const KEPT = 'poms:talent-table'
 const kept = () => { try { return JSON.parse(localStorage.getItem(KEPT)) || {} } catch { return {} } }
@@ -43,7 +45,7 @@ const columnsFor = (m, salaries, dates) => [
   ['name', 'Candidate', ({ c }) => c.fullName], ['role', 'Job title', ({ c }) => c.role], ['level', 'Seniority', ({ c, p }) => m.level(c, p)],
   ['project', 'Project', ({ p }) => p?.project], ['client', 'Client', ({ p }) => p?.client], ['team', 'Team', ({ p }) => p?.team],
   ['position', 'Position', ({ p }) => p?.title], ['id', 'Position ID', ({ p }) => p && posId(p.id)],
-  ['status', 'Status', ({ st }) => STATUS[st]], ['clientStatus', 'Client status', ({ c, p }) => p && c.apps[p.id].client],
+  ['status', 'Status', ({ st, c }) => STATUS[stateOf(st, c)]], ['clientStatus', 'Client status', ({ c, p }) => p && c.apps[p.id].client],
   ['years', 'Years of experience', ({ c }) => c.experienceYears], ['skills', 'Skills', ({ c }) => c.skills.join(', ')],
   ['tech', 'Technical interview', ({ c }) => c.tech && resultText(c.tech)], ['techScore', 'Interview score (of 5)', ({ c }) => c.tech?.score],
   ['hr', 'HR assessment', ({ c }) => c.hr && resultText(c.hr)], ['from', 'Available from', ({ c }) => dateText(c.availableFrom, dates)],
@@ -102,7 +104,7 @@ function TableWindow({ ids, pipe, onClose, saved, reload }) {
   const clients = [...new Set([client, ...base.map((p) => p.client)].filter(Boolean))].sort(), projects = [...new Set([project, ...base.filter((p) => !client || p.client === client).map((p) => p.project)].filter(Boolean))].sort()
   const rows = [
     ...base.filter((p) => (!client || p.client === client) && (!project || p.project === project))
-      .flatMap((p) => m.people.filter((c) => show.has(m.st(c, p))).map((c) => ({ key: `${c.id}-${p.id}`, c, p, st: m.st(c, p) }))),
+      .flatMap((p) => m.people.filter((c) => show.has(stateOf(m.st(c, p), c))).map((c) => ({ key: `${c.id}-${p.id}`, c, p, st: m.st(c, p) }))),
     // whoever waits in the pipeline is on no project
     ...(show.has('pipe') && !client && !project ? m.free.map((c) => ({ key: `${c.id}-`, c, p: null, st: 'pipe' })) : []),
   ].filter((r) => !gone.has(r.key)).sort((a, b) => !a.p - !b.p || (a.p?.project || '').localeCompare(b.p?.project || '') || (a.p?.id || 0) - (b.p?.id || 0) || a.c.fullName.localeCompare(b.c.fullName))

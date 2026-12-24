@@ -22,12 +22,16 @@ export const isEmailFile = (n) => /\.(msg|eml)$/i.test(n)
 export const list = (ids) => ids.map(posId).join(', ')
 const ST = { IN: 'in', REJECTED: 'rej', ACCEPTED: 'acc' }
 
-export function makeModel(board) {
-  const positions = board.positions.map((p) => ({ ...p, title: p.title || 'Position', project: p.project || 'No project' }))
+/** playing: positions whose farewell is on screen; the other ones that are gone are left out. */
+export function makeModel(board, playing = []) {
+  const positions = board.positions.filter((p) => !p.joining?.gone || playing.includes(p.id)).map((p) => ({ ...p, title: p.title || 'Position', project: p.project || 'No project' }))
   const byPos = new Map(positions.map((p) => [p.id, p]))
   const names = [...new Set(positions.map((p) => p.project))].sort((a, b) => a.localeCompare(b))
   const hue = (project) => HUES[Math.max(0, names.indexOf(project)) % HUES.length]
-  const people = board.candidates.map((c) => ({
+  const shows = new Set(positions.map((p) => p.id)), gone = new Set(board.positions.filter((p) => p.joining?.gone).map((p) => p.id))
+  // on a position that is gone only the one who joined is left; the others are free again
+  const people = board.candidates.map((c) => ({ ...c, applications: c.applications.filter((a) => !gone.has(a.vacancyId) || (shows.has(a.vacancyId) && a.status === 'ACCEPTED')) }))
+    .filter((c) => !c.hired || c.applications.length).map((c) => ({
     ...c, disc: c.discardedDaysLeft != null, color: colorOf(c.id),
     apps: Object.fromEntries(c.applications.map((a) => [a.vacancyId, { st: ST[a.status], reason: a.reason, days: a.daysWaiting, client: a.clientStatus, on: a.assignedOn, until: a.until }])),
     pic: c.pictureAt ? `/api/talent/candidates/${c.id}/picture?v=${Date.parse(c.pictureAt)}` : null,
@@ -37,6 +41,10 @@ export function makeModel(board) {
   const st = (c, p) => c.apps[p.id]?.st
   const on = (p, ...s) => people.filter((c) => s.includes(st(c, p)))
   const accepted = (p) => on(p, 'acc')[0]
+  // someone is accepted: closed to others, unless the exception was made. Until they join they stay here
+  const more = (p) => !!accepted(p) && !!p.joining?.more
+  const closed = (p) => !!accepted(p) && !p.joining?.more
+  const joinLate = (p) => !!p.joining && !p.joining.onboarded && p.joining.vanishIn != null && p.joining.vanishIn <= 0
   const running = (c) => Object.keys(c.apps).map(Number).filter((k) => c.apps[k].st === 'in')
   const hiredFor = (c) => { const k = Object.keys(c.apps).find((x) => c.apps[x].st === 'acc'); return k ? Number(k) : null }
   const needs = (p) => !p.onHold && !accepted(p) && !on(p, 'in').length
@@ -52,17 +60,18 @@ export function makeModel(board) {
   const level = (c, p) => c.seniority || p?.seniority || ''
   const levelOf = (ids) => [...new Set(ids.map((k) => byPos.get(Number(k))?.seniority).filter(Boolean))].join(' / ')
   const offLevel = (c, p) => (c.seniority && p?.seniority && c.seniority.toLowerCase() !== p.seniority.toLowerCase() ? `${c.seniority}, and the position is ${p.seniority}` : '')
-  const canPut = (c, p) => !p.onHold && !accepted(p) && !['in', 'acc'].includes(st(c, p))
+  const canPut = (c, p) => !p.onHold && !closed(p) && !['in', 'acc'].includes(st(c, p))
   // "Needs your attention": which positions and which candidates each one is about
   const ATT = {
     need: { p: needs }, miss: { p: (p) => !accepted(p), c: (c) => !c.tech || !c.hr },
     ready: { p: (p) => !p.onHold && !accepted(p), c: (c) => passed(c.tech) && passed(c.hr) }, late: { p: lateP, c: lateC },
     over: { p: (p) => !accepted(p), c: (c, p) => over(c, p) > 0 },
+    join: { p: joinLate },
   }
   const hit = (c, p, a) => st(c, p) === 'in' && !!ATT[a].c?.(c, p) && (a === 'late' || ATT[a].p(p))
-  const attP = (p, a) => (a === 'need' || (a === 'late' && lateP(p)) ? ATT[a].p(p) : people.some((c) => hit(c, p, a)))
+  const attP = (p, a) => (a === 'need' || a === 'join' || (a === 'late' && lateP(p)) ? ATT[a].p(p) : people.some((c) => hit(c, p, a)))
   const inPipe = (p) => free.filter((c) => c.pipe === family(p.title) && canPut(c, p) && st(c, p) !== 'rej')
   const matches = (c) => positions.filter((p) => family(p.title) === c.pipe && canPut(c, p) && st(c, p) !== 'rej').map((p) => p.id)
   const families = [...new Set([...positions.map((p) => family(p.title)), ...people.map((c) => c.pipelineTitle).filter(Boolean)])].sort()
-  return { positions, people, byPos, byId, projects: names, hue, st, on, accepted, running, hiredFor, needs, free, lateP, lateC, over, level, levelOf, offLevel, mayRemove, canPut, hit, attP, inPipe, matches, families, rules: board.rules, currency: board.currency }
+  return { positions, people, byPos, byId, projects: names, hue, st, on, accepted, more, closed, joinLate, running, hiredFor, needs, free, lateP, lateC, over, level, levelOf, offLevel, mayRemove, canPut, hit, attP, inPipe, matches, families, rules: board.rules, currency: board.currency }
 }

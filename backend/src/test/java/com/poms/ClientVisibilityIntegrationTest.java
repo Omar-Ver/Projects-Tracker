@@ -395,11 +395,11 @@ class ClientVisibilityIntegrationTest {
     @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void theDailyJobCoversEveryoneWhoeverStartsIt() throws Exception {
         long priya = employee("EMP-1003");   // leaves in 12 days, at the restricted client
-        clock.simulate(LocalDate.now().plusDays(20));
+        TestDate.set(clock, LocalDate.now().plusDays(20));
         try {
             silent("dashboard", text(outsider, get("/api/dashboard"), null, 200));   // the first request of the new day runs the job
             assertThat(jdbc.queryForObject("SELECT status FROM employees WHERE id = ?", String.class, priya)).isEqualTo("RESIGNED");
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM po_assignments WHERE employee_id = ? AND active = TRUE", Integer.class, priya)).isZero();
-        } finally { clock.reset(); }
+        } finally { TestDate.reset(clock); }
     }
 }

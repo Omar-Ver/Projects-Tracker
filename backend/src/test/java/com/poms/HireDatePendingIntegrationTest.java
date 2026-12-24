@@ -96,9 +96,9 @@ class HireDatePendingIntegrationTest {
         assertThat(call(get("/api/actions/hire-date-reminders"), null, 200).toString()).contains("Pending Person");
         call(post("/api/actions/hire-date-reminders/snooze"), Map.of("employeeIds", List.of(id)), 204);
         assertThat(call(get("/api/actions/hire-date-reminders"), null, 200).toString()).doesNotContain("Pending Person");
-        call(put("/api/system/date"), Map.of("date", today.plusDays(2).toString()), 200);
+        TestDate.set(clock, today.plusDays(2));
         assertThat(call(get("/api/actions/hire-date-reminders"), null, 200).toString()).contains("Pending Person");
-        call(delete("/api/system/date"), null, 200);
+        TestDate.reset(clock);
 
         // the profile can still be edited while the date is unknown (the date comes back empty)
         JsonNode d = call(get("/api/employees/" + id), null, 200);

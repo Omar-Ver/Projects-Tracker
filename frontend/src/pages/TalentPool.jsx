@@ -2,7 +2,7 @@
 // Hover a bubble for their profile, drag it to another globe or to the pipeline, drop a CV anywhere to add someone.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, ChevronDown, Copy, FileText, Orbit, Plus, Repeat, Table2, Volume2, X } from 'lucide-react'
 import { levelInTitle } from '../components/Seniority'
 import { api, errorText } from '../api'
@@ -15,6 +15,7 @@ import { AcceptDlg, AddDlg, AssignDlg, CompareDlg, DiscardDlg, PartyDlg, Positio
 import AddToPositionDlg from './talent/AddToPosition'
 import TableDlg from './talent/TableDlg'
 import { Pool, days, list, makeModel, pipeHue, posId, usePool } from './talent/model'
+import Farewell from './talent/Farewell'
 import { beep, calm, createScene, pop } from './talent/scene'
 import './talent/talent.css'
 
@@ -49,7 +50,8 @@ function Board({ board, load }) {
   const { can } = useAuth()
   const toast = useToast(), navigate = useNavigate()
   const canEdit = can.talentEdit, canDecide = can.talentDecide
-  const m = useMemo(() => makeModel(board), [board])
+  const [playing, setPlaying] = useState([]), [stage, setStage] = useState(null)   // farewells on screen; one whose globe isn't on the page now
+  const m = useMemo(() => makeModel(board, playing), [board, playing])
   const [view, setView] = useKept('talent-view', 'globes')
   const [q, setQ] = useKept('talent-q', ''), [fcKept, setFc] = useKept('talent-client', ''), [fpKept, setFp] = useKept('talent-project', ''), [ft, setFt] = useKept('talent-type', '')
   const [group, setGroup] = usePref('talent-group', 'project'), [small, setSmall] = usePref('talent-small', false), [keyOn, setKeyOn] = usePref('talent-key', true)
@@ -127,6 +129,8 @@ function Board({ board, load }) {
         return true
       },
       async unaccept(c, p) { const ok = await run(() => api.post(url(c, `/decision/undo-accept/${p.id}`))); if (ok) toastPool(`${c.fullName} is back in the running`); return ok },
+      async joinDate(c, p, date) { const ok = await run(() => api.put(url(c, `/decision/joining/${p.id}`), { date })); if (ok) toastPool(date ? `${c.fullName} joins on ${fmtDate(date)}` : `No joining date yet for ${c.fullName}`); return ok },
+      async more(c, p, on, reason) { const ok = await run(() => api.put(url(c, `/decision/more/${p.id}`), { open: on, reason: reason?.trim() || null })); if (ok) toastPool(on ? `${posId(p.id)} takes more candidates` : `${posId(p.id)} is closed to others again`); return ok },
       async discard(c) { const ok = await run(() => api.post(url(c, '/decision/discard'))); if (ok) toastPool(`${c.fullName} was discarded`, back(() => api.post(url(c, '/restore')))); return ok },
       async restore(c) { if (await run(() => api.post(url(c, '/restore')))) toastPool(`${c.fullName} is back in the pipeline`, canDecide ? back(() => api.post(url(c, '/decision/discard'))) : null) },
       async client(c, p, status) { const ok = await run(() => api.put(url(c, `/positions/${p.id}/client-status`), { status: status || null })); if (ok) toastPool(status ? `${c.fullName}, ${posId(p.id)}: ${status}` : `Client status cleared for ${c.fullName}`); return ok },
@@ -163,15 +167,54 @@ function Board({ board, load }) {
   const isFolded = (n) => folded.includes(n) && !q && !att
   // what needs attention among the positions the filters leave
   const count = (a) => m.people.filter((c) => within.some((p) => m.hit(c, p, a))).length
-  const attention = [['need', within.filter(m.needs).length, 'need candidates'], ['miss', count('miss'), 'missing an assessment'], ['ready', count('ready'), 'ready for a decision'], ['late', within.filter((p) => m.attP(p, 'late')).length, 'positions waiting too long'], ['over', count('over'), 'above the budget']].filter((a) => a[1] || a[0] === att)
+  const attention = [['need', within.filter(m.needs).length, 'need candidates'], ['miss', count('miss'), 'missing an assessment'], ['ready', count('ready'), 'ready for a decision'], ['late', within.filter((p) => m.attP(p, 'late')).length, 'positions waiting too long'], ['over', count('over'), 'above the budget'], ['join', within.filter(m.joinLate).length, 'not onboarded by the joining day']].filter((a) => a[1] || a[0] === att)
   const free = m.free, pipe = view === 'pipe'
   pipeNow.current = pipe   // adding while looking at the pipeline starts there
 
   // ---- the moving part
   useEffect(() => { const t = setTimeout(() => setFresh(false), 2200); scene.current = createScene(root.current); scene.current.build(); return () => { clearTimeout(t); scene.current.destroy(); scene.current = null } }, [])
   useEffect(() => { scene.current?.forget() }, [small])
+  // ---- those who joined: their globe says goodbye, once for each user, when nothing else is open
+  const told = useRef(new Set())
+  const seenBye = useCallback((ids) => api.post('/api/talent/farewells/seen', { vacancyIds: ids }).catch(() => {}), [])
+  const quiet = !dlgs.length && !taking
+  useEffect(() => {
+    const ids = board.farewells.filter((i) => !told.current.has(i))
+    if (!ids.length || !quiet) return undefined
+    // only while they are looking: not in another tab, nor under one of the app's own windows
+    const start = () => {
+      if (document.visibilityState !== 'visible' || document.querySelector('[role=dialog][aria-modal=true]')) return false
+      ids.forEach((i) => told.current.add(i))
+      if (board.watches) { setCard(null); setPlaying((x) => [...x, ...ids]) } else seenBye(ids)
+      return true
+    }
+    if (start()) return undefined
+    const t = setInterval(() => { if (start()) clearInterval(t) }, 700)
+    return () => clearInterval(t)
+  }, [board, quiet, seenBye])
+  // and when the time comes while the page is open
+  useEffect(() => {
+    const next = Math.min(...board.positions.map((p) => p.joining?.vanishIn).filter((s) => s > 0))
+    if (next * 1000 > 2e9) return undefined
+    const t = setTimeout(load, next * 1000 + 1300)   // the seconds are rounded down
+    return () => clearTimeout(t)
+  }, [board, load])
+  // the globes that are left glide to their new places
+  const places = useRef(null)
+  const vanished = useCallback((id) => {
+    places.current = new Map([...root.current.querySelectorAll('.t-g[data-p]')].map((e) => [e.dataset.p, e.getBoundingClientRect()]))
+    setStage(null); setPlaying((x) => x.filter((i) => i !== id)); seenBye([id])
+  }, [seenBye])
+  useLayoutEffect(() => {
+    const was = places.current
+    places.current = null
+    if (was && !calm()) for (const e of root.current.querySelectorAll('.t-g[data-p]')) {
+      const a = was.get(e.dataset.p), b = e.getBoundingClientRect()
+      if (a && (a.left !== b.left || a.top !== b.top)) e.animate([{ transform: `translate(${a.left - b.left}px,${a.top - b.top}px)` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.3,1.25,.4,1)' })
+    }
+  }, [playing])
   const zoomed = dlgs.find((d) => d.type === 'position')
-  useLayoutEffect(() => { scene.current?.build() }, [board, view, q, fc, fp, ft, group, small, showRej, folded, att, zoomed])
+  useLayoutEffect(() => { scene.current?.build() }, [board, view, q, fc, fp, ft, group, small, showRej, folded, att, zoomed, playing, stage])
   useEffect(() => {
     scene.current?.hold(card?.pid ? `${card.pid}-${card.cid}` : null)
     const bs = card ? [...document.querySelectorAll('.tp .t-b[data-k]')] : []
@@ -248,7 +291,7 @@ function Board({ board, load }) {
       e.preventDefault(); setDropping(false); mark(null)
       if (!L().canEdit || L().dlgs.length || document.querySelector('[role=dialog][aria-modal=true]') || !e.dataTransfer.files.length) return
       const p = L().m.byPos.get(Number(e.target.closest?.('.t-main .t-g')?.dataset.p))
-      L().add(p && !p.onHold && !L().m.accepted(p) ? [p.id] : [], [...e.dataTransfer.files])
+      L().add(p && !p.onHold && !L().m.closed(p) ? [p.id] : [], [...e.dataTransfer.files])
     }
     const on = [['pointerover', over], ['pointerout', out], ['pointerdown', press], ['pointermove', move], ['pointerup', up], ['pointercancel', end]]
     on.forEach(([n, f]) => document.addEventListener(n, f))
@@ -285,7 +328,8 @@ function Board({ board, load }) {
             <div className="t-hud">
               <div style={{ '--h': '#5cb8ff' }}><i>{m.positions.filter((p) => !p.onHold && !m.accepted(p)).length}</i>open positions</div>
               <div style={{ '--h': '#63d6a8' }}><i>{m.people.filter((c) => m.running(c).length).length}</i>candidates in the running</div>
-              <div style={{ '--h': '#ffd84d' }}><i>{m.people.filter(m.hiredFor).length}</i>accepted, waiting for onboarding</div>
+              <div style={{ '--h': '#ffd84d' }}><i>{m.positions.filter((p) => m.closed(p) && !p.joining?.gone).length}</i>accepted, until they join</div>
+              {m.positions.some(m.more) && <div style={{ '--h': '#a56bff' }}><i>{m.positions.filter(m.more).length}</i>accepted, open to more</div>}
               <button type="button" style={{ '--h': '#b9a2ff' }} aria-pressed={pipe} onClick={() => setView(pipe ? 'globes' : 'pipe')}><i>{free.length}</i>in the pipeline</button>
             </div>
             {!pipe && <div className="t-attn" role="group" aria-label="Needs your attention"><b>{attention.length ? 'Needs your attention' : 'Nothing needs your attention'}{narrowed ? ' in this filter' : ''}</b>
@@ -301,7 +345,7 @@ function Board({ board, load }) {
                 <button type="button" className="t-btn" aria-pressed={!showRej} onClick={() => setShowRej(!showRej)}>{showRej ? 'Hide rejected' : 'Show rejected'}</button></>}
               <span className="t-seg">{[['globes', 'Bubbles'], ['list', 'List'], ['pipe', 'Pipeline']].map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</span>
             </div>
-            {!pipe && <div className="t-keyb">{keyOn ? <Legend budgets={m.positions.some((p) => p.budget != null)} days={m.rules.candidateDays} onHide={() => setKeyOn(false)} /> : <button type="button" className="t-btn t-s" onClick={() => setKeyOn(true)}>Show the key</button>}
+            {!pipe && <div className="t-keyb">{keyOn ? <Legend budgets={m.positions.some((p) => p.budget != null)} days={m.rules.candidateDays} accepted={m.positions.some(m.accepted)} onHide={() => setKeyOn(false)} /> : <button type="button" className="t-btn t-s" onClick={() => setKeyOn(true)}>Show the key</button>}
               <div className="t-tools">{view === 'globes' && <span className="t-seg"><button type="button" aria-pressed={!small} onClick={() => setSmall(false)}>Large</button><button type="button" aria-pressed={small} onClick={() => setSmall(true)}>Small</button></span>}
                 <button type="button" className="t-btn t-s" onClick={foldAll}>{groups.length && groups.every((g) => folded.includes(g[0])) ? 'Unfold all' : 'Fold all'}</button></div></div>}
             <div className={fresh ? 't-fresh' : ''}>
@@ -330,6 +374,8 @@ function Board({ board, load }) {
               <ul>{free.map((c) => <li key={c.id} title={c.fullName}><Mini c={c} d={46} as="button" onClick={(e) => openCard(c.id, null, e.currentTarget)} /></li>)}</ul>
               <button type="button" className="t-xb" onClick={() => setDockOpen(false)} aria-label="Close the pipeline"><X className="t-i" /></button></section>)}
           {card && m.byId.get(card.cid) && <Card key={`${card.cid}-${card.pid}`} card={card} onClose={() => setCard(null)} stay={stay} later={later} onPicture={takePicture} />}
+          {stage && m.byPos.has(stage) && <div className="t-stage"><Globe p={m.byPos.get(stage)} R={92} /></div>}
+          {playing.length > 0 && <Farewell ids={playing} m={m} layer={layer} root={root} stage={stage} onStage={setStage} onGone={vanished} onSkip={() => { setStage(null); setPlaying([]); seenBye(playing) }} wait={fresh} sound={sound} />}
           {note && <div className="t-toast" role="status"><span>{note.text}</span>{note.undo && <button type="button" onClick={note.undo}>Undo</button>}</div>}
           {dropping && <div className="t-fdrop">Drop the CV anywhere, or on a globe</div>}
         </div>, document.body)}
@@ -363,7 +409,7 @@ function Dialog({ d, m, onClose }) {
   }
 }
 
-const ONBOARD = 'Accepted, waiting for onboarding'
+const ONBOARD = 'Accepted, until they join'
 const ORDER = (LP) => [`Open more than ${LP} days`, `Open ${LP} days or less`, 'Needs candidates', 'Has candidates', ONBOARD, 'On hold']
 function groupBy(ps, by, m) {
   const LP = m.rules.positionDays, order = ORDER(LP), map = new Map()
@@ -377,9 +423,9 @@ function groupBy(ps, by, m) {
   return [...map].sort((a, b) => (by === 'project' || by === 'type' ? 0 : order.indexOf(a[0]) - order.indexOf(b[0])) || a[0].localeCompare(b[0]))
 }
 
-function Legend({ days: n, budgets, onHide }) {
+function Legend({ days: n, budgets, accepted, onHide }) {
   return (
-    <div className="t-legend"><b>Key</b>{budgets && <span><OverCoin text="Above the budget" />Expects more than the budget</span>}
+    <div className="t-legend"><b>Key</b>{accepted && <><span><i className="t-dot t-dgold" />Gold: accepted, closed to others</span><span><i className="t-dot t-dvio" />Violet: accepted, open to more</span></>}{budgets && <span><OverCoin text="Above the budget" />Expects more than the budget</span>}
       <span><svg viewBox="0 0 24 24" stroke="var(--ok)"><path d="M10 21a9.5 9.5 0 0 1 0-18" /></svg>Left arc: technical interview</span>
       <span><svg viewBox="0 0 24 24" stroke="var(--ok)"><path d="M14 3a9.5 9.5 0 0 1 0 18" /></svg>Right arc: HR assessment</span>
       <span><svg viewBox="0 0 24 24" stroke="var(--bad)"><path d="M10 21a9.5 9.5 0 0 1 0-18" /></svg>Red: not passed</span>
@@ -399,7 +445,7 @@ function ListTable({ ps }) {
         <tr key={p.id}><td><b>{posId(p.id)}</b>{p.team && <span className="t-team">{p.team}</span>}<br />{p.title}<br /><span className="t-mut t-sm">{p.project}</span></td>
           <td>{people.length ? people.map((c) => <button key={c.id} type="button" className={`t-chip t-${m.m.st(c, p) === 'in' ? 'on' : m.m.st(c, p)}`} style={{ '--c': c.color }} data-c={c.id} data-k={`${p.id}-${c.id}`} onClick={(e) => m.openCard(c.id, p.id, e.currentTarget)}><i />{c.fullName}{m.m.over(c, p) > 0 && <OverCoin text={overText(c, p, m.m)} />}{m.m.lateC(c, p) && <span className="t-tag t-w">{c.apps[p.id].days}d</span>}</button>) : <span className="t-mut">Nobody yet</span>}</td>
           <td><Tags p={p} style={{ justifyContent: 'start', margin: 0 }} /></td>
-          <td>{m.canEdit && !p.onHold && !m.m.accepted(p) && <button type="button" className="t-btn t-s" onClick={() => m.add([p.id])}>Add</button>}</td></tr>
+          <td>{m.canEdit && !p.onHold && !m.m.closed(p) && <button type="button" className="t-btn t-s" onClick={() => m.add([p.id])}>Add</button>}</td></tr>
       )
     })}</tbody></table></div>
   )
@@ -463,7 +509,7 @@ function Card({ card, onClose, stay, later, onPicture }) {
         {st !== 'rej' && m.offLevel(c, p) && <p className="t-sm" style={{ color: 'var(--warn)', marginBottom: 6 }}>{m.offLevel(c, p)}</p>}
         {c.expectedSalary != null && <p className={p && m.over(c, p) ? 't-overline' : 't-sm'} style={{ marginBottom: 6 }}>{p && m.over(c, p) > 0 ? <><OverCoin text={overText(c, p, m)} />{overText(c, p, m)}</> : <>Expects <b>{plainAmount(c.expectedSalary)} {m.currency}</b> a month{p?.budget != null && <span className="t-mut">, within the budget</span>}</>}</p>}
         <ul className="t-apps">
-          {apps.map(([k, a]) => { const o = m.byPos.get(Number(k)); return <li key={k}><span><b>{posId(o.id)}</b> {o.title}{a.client && <><br /><span className="t-tag">{a.client}</span></>}{a.st === 'rej' && a.reason && <><br /><span className="t-mut">{a.reason}</span></>}</span><span className={`t-tag ${a.st === 'rej' ? 't-x' : m.lateC(c, o) ? 't-w' : 't-k'}`}>{a.st === 'rej' ? 'Rejected' : a.st === 'acc' ? 'Waiting for onboarding' : a.days ? `Waiting ${days(a.days)}` : 'Added today'}</span></li> })}
+          {apps.map(([k, a]) => { const o = m.byPos.get(Number(k)); return <li key={k}><span><b>{posId(o.id)}</b> {o.title}{a.client && <><br /><span className="t-tag">{a.client}</span></>}{a.st === 'rej' && a.reason && <><br /><span className="t-mut">{a.reason}</span></>}</span><span className={`t-tag ${a.st === 'rej' ? 't-x' : m.lateC(c, o) ? 't-w' : 't-k'}`}>{a.st === 'rej' ? 'Rejected' : a.st === 'acc' ? (c.hired ? 'Waiting to join' : 'Waiting for onboarding') : a.days ? `Waiting ${days(a.days)}` : 'Added today'}</span></li> })}
           {!apps.length && <li className="t-mut">Not on any position now</li>}
           {!p && !hired && <li><span>Pipeline: <b>{c.pipe}</b>{c.availableFrom && `, from ${fmtDate(c.availableFrom)}`}</span></li>}
         </ul>
@@ -473,7 +519,8 @@ function Card({ card, onClose, stay, later, onPicture }) {
         {canEdit && p && st === 'in' && <div className="t-act"><button type="button" className="t-lk t-sm" onClick={() => go('remove', { pid: p.id })}>Added by mistake? Remove</button></div>}
         {canEdit && !canDecide && !p && !hired && m.mayRemove(c, canDecide) && <div className="t-act"><button type="button" className="t-lk t-sm" onClick={() => go('remove')}>Added by mistake? Remove</button></div>}
         {canDecide && p?.onHold && st === 'in' && <p className="t-mut t-sm" style={{ marginTop: 6 }}>On hold: nobody can be accepted until it is resumed.</p>}
-        {p && st === 'acc' && <div className="t-act">{hireLink(c, p)}{canDecide && <button type="button" className="t-btn t-s t-no" onClick={() => { onClose(); act.unaccept(c, p) }}>Undo accept</button>}</div>}
+        {p && c.hired && <div className="t-act">{c.employeeId && <Link className="t-btn t-s" to={`/employees/${c.employeeId}`}>Employee profile</Link>}<button type="button" className="t-btn t-s" onClick={() => go('position', { pid: p.id })}>Joining date</button></div>}
+        {p && !c.hired && st === 'acc' && <div className="t-act">{hireLink(c, p)}{canDecide && <button type="button" className="t-btn t-s t-no" onClick={() => { onClose(); act.unaccept(c, p) }}>Undo accept</button>}</div>}
         {canDecide && !p && !hired && <div className="t-act"><button type="button" className="t-btn t-s t-no" onClick={() => go('discard')}><X className="t-i" />Discard</button></div>}
       </div>
     </>

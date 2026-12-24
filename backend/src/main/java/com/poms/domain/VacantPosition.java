@@ -139,7 +139,12 @@ public class VacantPosition {
     public Instant getCancelledAt() { return cancelledAt; }
     public String getCancelledBy() { return cancelledBy; }
 
-    public BigDecimal getPositionBudget() { return positionBudget; }
+    /** The budget set on the position; until one is, that of the person it replaces, else its PO line's. Null: none is known. */
+    public BigDecimal getPositionBudget() {
+        if (positionBudget != null) return positionBudget;
+        if (vacatedBy != null && vacatedBy.getPositionBudget() != null) return vacatedBy.getPositionBudget();
+        return lineItem == null ? null : lineItem.getPositionBudget();
+    }
     public void setPositionBudget(BigDecimal v) { this.positionBudget = v; }
     public String getNotes() { return notes; }
     public Project getProject() { return project; }
@@ -163,6 +168,8 @@ public class VacantPosition {
         this.vacatedBy = vacatedBy; this.availableFrom = availableFrom;
         // a replacement is for the same team as the person leaving
         if (vacatedBy != null) this.team = vacatedBy.getTeam();
+        // ... and on the same budget, kept from now on whatever happens to theirs later
+        if (vacatedBy != null) this.positionBudget = vacatedBy.getPositionBudget();
     }
 
     public void fill(Employee employee, LocalDate date) {

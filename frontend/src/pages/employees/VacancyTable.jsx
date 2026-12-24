@@ -7,11 +7,12 @@ import { useAuth, useSystem, useToast } from '../../context'
 import { fmtDate, money, matchesPosId, posId } from '../../format'
 import { ActionMenu, Empty, Pager, StatusBadge, useDebounced, useKept, usePaged, TableSkeleton } from '../../components/ui'
 import { AssignPoModal, PoMissingBadge, PositionModal } from '../../components/Positions'
+import { PositionBudget } from '../../components/PositionBudget'
 import { ExcelExportButton } from '../../components/ExcelExport'
 import { CancelVacancyModal, DeleteVacancyDialog, HoldVacancyModal, VacancyLinksModal } from '../../components/VacancyEdit'
 import { NO_TEAM, TeamFilter, TeamInput, teamMatches } from '../../components/Teams'
 import { sortRows, SortPicker, SortHeader, PositionFilter, facetRows, facetOptions, positionMatches, PersonLink } from './listTools'
-import { FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
+import { ClearText, FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
 import { ClientFilter, clientMatches, useClients } from '../../components/Clients'
 
 export const days = (n) => `${n ?? 0} day${n === 1 ? '' : 's'}`
@@ -117,6 +118,7 @@ export function VacancyTable() {
     positions.length > 0 && { key: 'positions', label: 'Position', value: someOf(positions), clear: () => setPositions([]) },
   ].filter(Boolean)
   const clearFilters = () => { setClient(''); setProject(''); setTeam(''); setPositions([]) }
+  const clearAll = () => { setQ(''); setField(''); setStatuses([]); clearFilters() }
 
   // the team of a position: set or changed in place
   const [teamEdit, setTeamEdit] = useState(null) // { id, value }
@@ -167,7 +169,7 @@ export function VacancyTable() {
   return (
     <div className="card">
       <FilterBar tabs={VACANCY_STATUSES.map(([key, label, dot]) => ({ key, label, dot, count: rows ? counts[key] : undefined }))} total={rows ? matching.length : undefined}
-        statuses={statuses} onStatuses={setStatuses} active={active} onClear={clearFilters}
+        statuses={statuses} onStatuses={setStatuses} active={active} onClear={clearFilters} searching={!!q} onReset={clearAll}
         sort={<SortPicker value={sort} onChange={setSort} sorts={VACANCY_SORTS} />}
         action={can.po.positions && <button className="btn-primary w-full shrink-0 justify-center whitespace-nowrap md:w-auto" onClick={() => setOpening(true)}><Plus className="h-4 w-4" />Open position</button>}
         search={(
@@ -177,8 +179,9 @@ export function VacancyTable() {
             </select>
             <div className="relative min-w-0 flex-1 border-l border-slate-200 dark:border-white/10">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input className="input !rounded-none !border-0 !bg-transparent !ring-0 pl-9" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search positions"
+              <input className="input !rounded-none !border-0 !bg-transparent !ring-0 pl-9 pr-9" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search positions"
                 placeholder={field === 'id' ? 'POS-0063, or several with commas…' : field ? `Search by ${SEARCH_FIELDS.find((f) => f.key === field)?.label}…` : 'Search ID, role, PO, person…'} />
+              <ClearText value={q} onClear={() => setQ('')} />
             </div>
           </div>
         )}>
@@ -256,7 +259,7 @@ export function VacancyTable() {
                     ? <><PoMissingBadge /><p className="mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">{v.projectName}</p></>
                     : <><p className="font-medium">{v.poNumber} · L{v.lineNumber}</p><p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.projectName} · {v.lineDescription}</p></>}
                 </td>
-                <td className="px-4 py-3 text-right text-sm tabular-nums">{can.see.unitPrice && (v.monthlyRate != null ? money(v.monthlyRate, v.currency) : '—')}{v.positionBudget != null && <p className="text-xs text-slate-500">{money(v.positionBudget, v.currency)}</p>}</td>
+                <td className="px-4 py-3 text-right text-sm tabular-nums">{can.see.unitPrice && (v.monthlyRate != null ? money(v.monthlyRate, v.currency) : <span className="text-xs text-slate-500">No rate yet</span>)}<div><PositionBudget v={v} className="text-left md:text-right" /></div></td>
                 <td className="hidden px-4 py-3 text-sm md:table-cell">
                   {v.vacatedByEmployeeId && <p className="break-words text-xs"><span className="text-slate-400">Replacing</span> <PersonLink id={v.vacatedById} name={v.vacatedByName} /> <span className="font-mono text-slate-400">{v.vacatedByEmployeeId}</span></p>}
                   {v.availableFrom && <p className="text-xs text-slate-500">from {fmtDate(v.availableFrom)}</p>}

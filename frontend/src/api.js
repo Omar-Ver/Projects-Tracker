@@ -29,7 +29,67 @@ function csrfToken() {
   return m ? decodeURIComponent(m[1]) : null
 }
 
-async function request(method, path, body, { form = false } = {}) {
+// How long to wait for the whole answer. Sending files has no limit: a slow connection is not a fault.
+const READ_LIMIT = 45000, SAVE_LIMIT = 180000
+const RETRIES = 2                       // only for reading, only when no answer came or the server is just starting
+const RESTARTING = [502, 503, 504]
+const wait = (ms) => new Promise((done) => { setTimeout(done, ms) })
+const STOPPED = new Promise(() => {})   // a caller that lost interest: neither an answer nor an error
+
+/** One attempt: { status, text }, or an ApiError when no whole answer came in time. */
+async function attempt(path, opts, limit, signal) {
+  const stop = new AbortController()
+  let late = false
+  const timer = limit ? setTimeout(() => { late = true; stop.abort() }, limit) : null
+  const cancel = () => stop.abort()
+  if (signal?.aborted) cancel()
+  signal?.addEventListener('abort', cancel)
+  try {
+    const res = await fetch(BASE + path, { ...opts, signal: stop.signal })
+    return { status: res.status, ok: res.ok, text: await res.text() }
+  } catch {
+    if (late) {
+      const e = new ApiError(0, opts.method === 'GET' ? 'The server is taking too long to answer. Try again in a moment.'
+        : 'The server took too long to answer, so it may or may not have gone through. Check before trying again.')
+      e.late = true
+      throw e
+    }
+    throw new ApiError(0, navigator.onLine === false ? 'You are offline. Check your connection.'
+      : 'Cannot reach the server. Check your connection or ask IT whether the application is running.')
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+  }
+}
+
+/** Reading only: tries again after a short, growing and slightly random pause, so everyone's pages don't come back at the same moment. */
+async function read(path, opts, signal) {
+  for (let n = 0; ; n++) {
+    let res, failed
+    try { res = await attempt(path, opts, READ_LIMIT, signal) } catch (e) { failed = e }
+    const again = failed ? !failed.late && navigator.onLine !== false : RESTARTING.includes(res.status)
+    if (signal?.aborted || !again || n >= RETRIES) {
+      if (failed) throw failed
+      return res
+    }
+    await wait(400 * 3 ** n * (0.75 + Math.random() / 2))
+  }
+}
+
+// Parts of a page that ask for the same thing at the same moment share one request (each gets its own copy of the answer).
+// Anything being changed ends the sharing, so what is asked for after a change is never answered with what was there before it.
+const reading = new Map()
+function readShared(path, opts) {
+  let going = reading.get(path)
+  if (!going) {
+    going = read(path, opts).finally(() => { if (reading.get(path) === going) reading.delete(path) })
+    reading.set(path, going)
+  }
+  return going
+}
+
+/** signal (reading only): stops the request when its answer is no longer wanted; the caller then hears nothing more. */
+async function request(method, path, body, { form = false, signal } = {}) {
   const opts = { method, headers: {}, credentials: 'same-origin' }
   if (method !== 'GET') {
     const token = csrfToken()
@@ -43,13 +103,14 @@ async function request(method, path, body, { form = false } = {}) {
     }
   }
   let res
-  try {
-    res = await fetch(BASE + path, opts)
-  } catch {
-    throw new ApiError(0, 'Cannot reach the server. Check your connection or ask IT whether the application is running.')
+  if (method === 'GET') {
+    try { res = await (signal ? read(path, opts, signal) : readShared(path, opts)) } catch (e) { if (signal?.aborted) return STOPPED; throw e }
+    if (signal?.aborted) return STOPPED
+  } else {
+    reading.clear()
+    try { res = await attempt(path, opts, form ? 0 : SAVE_LIMIT) } finally { reading.clear() }
   }
-  const text = await res.text()
-  const data = text ? safeJson(text) : null
+  const data = res.text ? safeJson(res.text) : null
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith('/api/auth/login')) onUnauthorized()
     throw new ApiError(res.status, data?.message || `Request failed (${res.status})`, data?.fieldErrors)
@@ -61,8 +122,10 @@ function safeJson(t) {
   try { return JSON.parse(t) } catch { return t }
 }
 
-/** Downloads a file: GET `path`, or POST `body` as JSON when one is given (e.g. a report definition). */
-/** Downloads a file; name (optional) overrides the server's file name (any language works this way). */
+/**
+ * Downloads a file: GET `path`, or POST `body` as JSON when one is given (e.g. a report definition).
+ * name (optional) overrides the server's file name (any language works this way).
+ */
 async function download(path, body, name) {
   const opts = { credentials: 'same-origin' }
   if (body !== undefined) {
@@ -72,7 +135,8 @@ async function download(path, body, name) {
     if (token) opts.headers['X-XSRF-TOKEN'] = token
     opts.body = JSON.stringify(body)
   }
-  const res = await fetch(BASE + path, opts)
+  let res
+  try { res = await fetch(BASE + path, opts) } catch { throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.') }
   if (res.status === 401) onUnauthorized()
   if (!res.ok) {
     const data = safeJson(await res.text().catch(() => ''))
@@ -97,7 +161,7 @@ async function download(path, body, name) {
 export const errorText = (e) => Object.values(e?.fieldErrors || {})[0] || e?.message || 'Something went wrong'
 
 export const api = {
-  get: (p) => request('GET', p),
+  get: (p, options) => request('GET', p, undefined, options),
   post: (p, b) => request('POST', p, b),
   put: (p, b) => request('PUT', p, b),
   patch: (p, b) => request('PATCH', p, b),

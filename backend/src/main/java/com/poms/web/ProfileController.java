@@ -43,6 +43,18 @@ public class ProfileController {
     @Operation(summary = "Your profile: name, HR code, email, pictures, stickers and whether the festive theme is on")
     public ProfileDto profile(Authentication auth) { return profiles.get(auth.getName()); }
 
+    @GetMapping("/api/me/festive")
+    @Operation(summary = "The festive design on today, and where you switched it off for yourself")
+    public ProfileService.FestiveDto festive(Authentication auth) { return profiles.festive(auth.getName()); }
+
+    @PutMapping("/api/me/festive")
+    @Operation(summary = "Switch a festive design on or off for yourself, or pick one of its styles: where = system | profile")
+    public ProfileService.FestiveDto festive(@RequestBody ProfileService.FestiveChoice req, Authentication auth) { return profiles.setFestive(auth.getName(), req); }
+
+    @PutMapping("/api/me/festive/seen")
+    @Operation(summary = "You have seen the short guide to a festive design: it is not shown again")
+    public ProfileService.FestiveDto festiveSeen(@RequestBody ProfileService.FestiveSeen req, Authentication auth) { return profiles.seenFestive(auth.getName(), req); }
+
     @PutMapping("/api/me/title")
     @Operation(summary = "Change your own title (needs the \"Own profile title\" permission)")
     public ProfileDto title(@jakarta.validation.Valid @RequestBody com.poms.web.dto.AuthDtos.TitleRequest req, Authentication auth) {

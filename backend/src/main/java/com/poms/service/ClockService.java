@@ -5,28 +5,30 @@ import com.poms.config.AppProperties;
 import com.poms.domain.SystemSetting;
 import com.poms.repository.SystemSettingRepository;
 import com.poms.web.dto.SystemDtos.SystemDateResponse;
-import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
- * Single source of "today" for the whole application. In demo mode the UI's System Date
- * simulator can override it (persisted in system_settings) so the daily lifecycle job can
- * be exercised without waiting for real days to pass.
+ * Single source of "today" for the whole application. In demo mode someone can move the date in the top bar for
+ * themselves: their own requests then see that day ({@link com.poms.security.SimulatedDateFilter}); everyone else, and the
+ * daily job, stay on the real one. Kept until they go back to today, sign out or the server restarts.
  */
 @Service
 public class ClockService {
 
-    static final String KEY = "simulated_system_date";
-
     private final SystemSettingRepository settings;
     private final AppProperties props;
     private final Clock clock;
-    private volatile LocalDate override;
+    /** By username: the day they are looking at. */
+    private final Map<String, LocalDate> simulated = new ConcurrentHashMap<>();
+    /** The day the current request is worked out for. */
+    private final ThreadLocal<LocalDate> viewing = new ThreadLocal<>();
 
     @Autowired
     public ClockService(SystemSettingRepository settings, AppProperties props) {
@@ -37,16 +39,19 @@ public class ClockService {
         this.settings = settings; this.props = props; this.clock = clock;
     }
 
-    @PostConstruct
-    void load() {
-        if (!simulationAllowed()) { override = null; return; }
-        override = settings.findById(KEY).map(SystemSetting::getValue)
-                .filter(v -> v != null && !v.isBlank()).map(LocalDate::parse).orElse(null);
-    }
-
-    public LocalDate today() { return override != null ? override : realToday(); }
+    public LocalDate today() { LocalDate d = viewing.get(); return d != null ? d : realToday(); }
 
     public LocalDate realToday() { return LocalDate.now(clock); }
+
+    /** Is the current request worked out for a simulated day? */
+    public boolean isViewing() { return viewing.get() != null; }
+
+    /** Do this as if today were that day. */
+    <T> T viewing(LocalDate date, Supplier<T> work) {
+        LocalDate before = viewing.get();
+        viewing.set(date);
+        try { return work.get(); } finally { if (before == null) viewing.remove(); else viewing.set(before); }
+    }
 
     /** Server switch (ALLOW_DATE_SIMULATION) AND the admin's Settings toggle. */
     public boolean simulationAllowed() {
@@ -54,22 +59,25 @@ public class ClockService {
         return !"false".equals(settings.findById(SettingsService.DATE_SIMULATION).map(SystemSetting::getValue).orElse(null));
     }
 
+    /** The day this user moved to; null = the real one. */
+    public LocalDate simulatedBy(String user) {
+        LocalDate d = simulated.get(user);
+        return d == null || !simulationAllowed() ? null : d;
+    }
+
+    /** As the signed-in user sees it. */
     public SystemDateResponse describe() {
-        return new SystemDateResponse(today(), realToday(), override != null, simulationAllowed());
+        LocalDate mine = simulatedBy(AuditService.currentUser());
+        return new SystemDateResponse(mine != null ? mine : realToday(), realToday(), mine != null, simulationAllowed());
     }
 
-    @Transactional
-    public void simulate(LocalDate date) {
+    public void simulate(String user, LocalDate date) {
         if (!simulationAllowed()) throw ApiException.rule("The System Date simulator is turned off (Settings → System).");
-        SystemSetting s = settings.findById(KEY).orElseGet(() -> new SystemSetting(KEY, null));
-        s.setValue(date.toString());
-        settings.save(s);
-        override = date;
+        if (date.equals(realToday())) simulated.remove(user); else simulated.put(user, date);
     }
 
-    @Transactional
-    public void reset() {
-        settings.deleteById(KEY);
-        override = null;
-    }
+    public void reset(String user) { simulated.remove(user); }
+
+    /** The simulator was turned off. */
+    public void resetEveryone() { simulated.clear(); }
 }

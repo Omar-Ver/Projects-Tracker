@@ -105,6 +105,18 @@ public class TalentController {
     @PostMapping("/candidates/{id}/decision/undo-accept/{vacancyId}")
     public void unaccept(@PathVariable Long id, @PathVariable Long vacancyId) { service.unaccept(id, vacancyId); }
 
+    @PutMapping("/candidates/{id}/decision/joining/{vacancyId}")
+    @Operation(summary = "When the accepted candidate joins; without a date: not known yet. Once onboarded it is the employee's hiring date")
+    public void joining(@PathVariable Long id, @PathVariable Long vacancyId, @Valid @RequestBody JoinDateRequest r) { service.joinDate(id, vacancyId, r.date()); }
+
+    @PutMapping("/candidates/{id}/decision/more/{vacancyId}")
+    @Operation(summary = "The exception: candidates may still be added although this one is accepted")
+    public void more(@PathVariable Long id, @PathVariable Long vacancyId, @Valid @RequestBody MoreRequest r) { service.more(id, vacancyId, r); }
+
+    @PostMapping("/farewells/seen")
+    @Operation(summary = "The user has seen these positions vanish: not shown to them again")
+    public void seen(@Valid @RequestBody SeenRequest r) { service.farewellsSeen(r.vacancyIds()); }
+
     @PostMapping("/candidates/{id}/decision/discard")
     public void discard(@PathVariable Long id) { service.discard(id); }
 

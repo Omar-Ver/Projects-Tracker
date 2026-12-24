@@ -34,8 +34,10 @@ public class ClientVisibilityConfig implements WebMvcConfigurer {
     @Bean
     static BeanPostProcessor clientVisibilityOnRepositories(ObjectProvider<ClientVisibility> visibility) {
         MethodInterceptor filter = call -> {
-            Object result = call.proceed();
             String name = call.getMethod().getName();
+            // a whole table is read once per read-only transaction; what the user may see is taken out below, for each caller
+            Object result = name.startsWith("find") && call.getArguments().length == 0
+                    ? com.poms.repository.ReadOnce.list(List.of(call.getThis(), name), call::proceed) : call.proceed();
             return name.startsWith("find") && !UNIQUE.contains(name) ? visible(result, visibility) : result;
         };
         return new BeanPostProcessor() {

@@ -51,6 +51,27 @@ public class AppUser {
     public String getLoginName() { return loginName; }
     public void setLoginName(String loginName) { this.loginName = loginName; }
 
+    /** The festive looks they switched off for this season: "where:design-season", separated by commas. */
+    @Column(length = 200)
+    private String festiveOff;
+
+    public String getFestiveOff() { return festiveOff; }
+    public void setFestiveOff(String festiveOff) { this.festiveOff = festiveOff; }
+
+    /** The styles they picked of festive designs that have several: "where:design:style", separated by commas. */
+    @Column(length = 200)
+    private String festiveStyle;
+
+    public String getFestiveStyle() { return festiveStyle; }
+    public void setFestiveStyle(String festiveStyle) { this.festiveStyle = festiveStyle; }
+
+    /** The festive designs whose guide they have seen, separated by commas. */
+    @Column(length = 200)
+    private String festiveSeen;
+
+    public String getFestiveSeen() { return festiveSeen; }
+    public void setFestiveSeen(String festiveSeen) { this.festiveSeen = festiveSeen; }
+
     public String getHrCode() { return hrCode; }
     public void setHrCode(String hrCode) { this.hrCode = hrCode; }
     public String getEmail() { return email; }

@@ -5,7 +5,8 @@ import { Link } from 'react-router-dom'
 import { AlertTriangle, FileWarning, Link2, Plus, Trash2, UserPlus } from 'lucide-react'
 import { api, errorText } from '../api'
 import { useAuth, useSystem, useToast } from '../context'
-import { fmtDate, plainAmount, posId } from '../format'
+import { fmtDate, money, plainAmount, posId } from '../format'
+import { PositionBudget } from './PositionBudget'
 import { Field, IconButton, Modal } from './ui'
 import { DeleteVacancyDialog } from './VacancyEdit'
 import { TeamInput } from './Teams'
@@ -109,11 +110,17 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
     const po = pos.find((p) => String(p.id) === String(presetPo))
     const li = po?.lineItems.find((l) => String(l.id) === String(presetLine))
     if (li) setF((s) => ({ ...s, projectId: s.projectId || String(po.projectId), monthlyRate: s.monthlyRate || String(li.monthlyRate),
-      positionBudget: s.positionBudget || (li.positionBudget != null ? String(li.positionBudget) : ''), role: s.role || li.description }))
+      ...lineBudgetFor(s, li), role: s.role || li.description }))
   }, [open, pos]) // eslint-disable-line
 
+  // the line's budget is filled in until one is typed; another line then brings its own
+  const lineBudgetFor = (s, li) => {
+    if (s.positionBudget !== '' && s.positionBudget !== s.autoBudget) return {}
+    const next = li?.positionBudget != null ? String(li.positionBudget) : ''
+    return { positionBudget: next, autoBudget: next }
+  }
   const pickLine = (id, li) => setDup(null) || setF((s) => ({ ...s, lineItemId: id, monthlyRate: li ? String(li.monthlyRate) : s.monthlyRate,
-    positionBudget: li && li.positionBudget != null && !s.positionBudget ? String(li.positionBudget) : s.positionBudget, role: s.role || li?.description || '' }))
+    ...lineBudgetFor(s, li), role: s.role || li?.description || '' }))
   const noPo = !f.lineItemId
 
   const save = async (allowDuplicate = false) => {
@@ -172,7 +179,7 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
           )}
         </div>
         <PoLinePicker pos={pos} projectId={f.projectId} poId={f.poId} lineId={f.lineItemId} allowNone errors={errors}
-          onPo={(v) => setF((s) => ({ ...s, poId: v, lineItemId: '' }))} onLine={pickLine} />
+          onPo={(v) => setF((s) => ({ ...s, poId: v, lineItemId: '', ...lineBudgetFor(s, null) }))} onLine={pickLine} />
         {noPo && (
           <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -185,7 +192,7 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
             <input type="number" min="0" step="0.01" className="input" value={f.monthlyRate} onChange={(e) => set('monthlyRate', e.target.value)} />
           </Field>
           {can.see.budget && (
-            <Field label="Position budget" error={errors.positionBudget} hint="Optional">
+            <Field label="Position budget" error={errors.positionBudget} hint={noPo ? 'Can be set now: when the PO arrives you keep it or change it' : 'Taken from the PO line when it has one; change if different'}>
               <input type="number" min="0" step="0.01" className="input" value={f.positionBudget} onChange={(e) => set('positionBudget', e.target.value)} />
             </Field>
           )}
@@ -204,19 +211,30 @@ export function PositionModal({ open, onClose, onSaved, projectId: presetProject
 /** Put a "PO missing" position on a PO line once the PO has arrived. */
 export function AssignPoModal({ vacancy, onClose, onSaved }) {
   const toast = useToast()
+  const { can } = useAuth()
   const { refresh } = useSystem()
   const open = !!vacancy
   const { pos } = usePickData(open)
   const [poId, setPoId] = useState('')
   const [lineId, setLineId] = useState('')
   const [rate, setRate] = useState('')
+  const [budget, setBudget] = useState('')
+  const [autoBudget, setAutoBudget] = useState('')   // what the chosen line filled in, replaced by the next line's unless it was changed
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
-  useEffect(() => { if (open) { setPoId(''); setLineId(''); setRate(vacancy.monthlyRate != null ? String(vacancy.monthlyRate) : ''); setErrors({}) } }, [open]) // eslint-disable-line
+  useEffect(() => { if (open) { setPoId(''); setLineId(''); setRate(vacancy.monthlyRate != null ? String(vacancy.monthlyRate) : ''); setBudget(vacancy.positionBudget != null ? String(vacancy.positionBudget) : ''); setAutoBudget(''); setErrors({}) } }, [open]) // eslint-disable-line
   // someone already works on it without a PO: from now on they are billed the line's own price, not the temporary one
   const hired = vacancy?.filledByName
   const po = pos.find((p) => String(p.id) === String(poId))
   const line = po?.lineItems.find((l) => String(l.id) === String(lineId))
+  // the position keeps its budget; with none, the line's is used. Either can be changed here (someone already hired has their own)
+  const ownBudget = vacancy?.positionBudget ?? null, lineBudget = line?.positionBudget ?? null
+  const pickBudget = can.see.budget && !hired
+  const fromLine = (li) => {
+    if (ownBudget != null || (budget !== '' && budget !== autoBudget)) return
+    const next = li?.positionBudget != null ? String(li.positionBudget) : ''
+    setBudget(next); setAutoBudget(next)
+  }
   // only one PO on the project: pick it
   const own = useMemo(() => (open && vacancy.projectId ? pos.filter((p) => onProject(p, vacancy.projectId)) : []), [pos, open]) // eslint-disable-line
   useEffect(() => { if (own.length === 1 && !poId) setPoId(String(own[0].id)) }, [own]) // eslint-disable-line
@@ -225,7 +243,8 @@ export function AssignPoModal({ vacancy, onClose, onSaved }) {
     if (!lineId) { setErrors({ lineItemId: 'Choose the PO line' }); return }
     setSaving(true)
     try {
-      const v = await api.put(`/api/vacancies/${vacancy.vacancyId ?? vacancy.id}/po`, { lineItemId: Number(lineId), monthlyRate: hired || rate === '' ? null : Number(rate) })
+      const v = await api.put(`/api/vacancies/${vacancy.vacancyId ?? vacancy.id}/po`, { lineItemId: Number(lineId), monthlyRate: hired || rate === '' ? null : Number(rate),
+        positionBudget: !pickBudget || budget === '' ? null : Number(budget) })
       toast.success('PO assigned', `${v.role} · PO ${v.poNumber} line ${v.lineNumber}. ${hired ? `${hired} is on it now, at the line's price.` : 'You can now hire onto it.'}`)
       onClose(); onSaved?.(v); refresh()
     } catch (err) { setErrors(err.fieldErrors || {}); toast.error('Could not assign PO', errorText(err)) } finally { setSaving(false) }
@@ -244,7 +263,7 @@ export function AssignPoModal({ vacancy, onClose, onSaved }) {
           {pos.length === 0
             ? <p className="text-sm text-slate-500">There are no active POs yet. Create the PO on the Purchase orders page first.</p>
             : <PoLinePicker pos={pos} projectId={vacancy.projectId} poId={poId} lineId={lineId} errors={errors}
-                onPo={(v) => { setPoId(v); setLineId('') }} onLine={(id, li) => { setLineId(id); if (li && (rate === '' || vacancy.monthlyRate == null)) setRate(String(li.monthlyRate)) }} />}
+                onPo={(v) => { setPoId(v); setLineId(''); fromLine(null) }} onLine={(id, li) => { setLineId(id); if (li && (rate === '' || vacancy.monthlyRate == null)) setRate(String(li.monthlyRate)); fromLine(li) }} />}
           {hired ? (line && (
             <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm dark:bg-white/[.04]">
               {line.monthlyRate != null && <p><b>{hired}</b> will be billed the line's price: <b className="tabular-nums">{plainAmount(line.monthlyRate)} / month</b>
@@ -255,9 +274,26 @@ export function AssignPoModal({ vacancy, onClose, onSaved }) {
               )}
             </div>
           )) : (
-            <Field label="Monthly rate" error={errors.monthlyRate} hint="Billed on this line from when someone fills the position">
-              <input type="number" min="0" step="0.01" className="input max-w-xs" value={rate} onChange={(e) => setRate(e.target.value)} />
-            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Monthly rate" error={errors.monthlyRate} hint="Billed on this line from when someone fills the position">
+                <input type="number" min="0" step="0.01" className="input" value={rate} onChange={(e) => setRate(e.target.value)} />
+              </Field>
+              {pickBudget && (
+                <div>
+                  <Field label="Position budget" error={errors.positionBudget}
+                    hint={ownBudget != null ? (budget === '' ? `Empty: it keeps ${money(ownBudget, po?.currency)}` : Number(budget) === Number(ownBudget) ? "The position's own budget: keep it or change it" : `It was ${money(ownBudget, po?.currency)}`)
+                      : lineBudget != null && (budget === '' || Number(budget) === Number(lineBudget)) ? (budget === '' ? `Empty: the line's ${money(lineBudget, po.currency)} is used` : 'From the PO line; change if different') : 'Optional'}>
+                    <input type="number" min="0" step="0.01" className="input" value={budget} onChange={(e) => setBudget(e.target.value)} />
+                  </Field>
+                  {ownBudget != null && lineBudget != null && Number(ownBudget) !== Number(lineBudget) && (
+                    <button type="button" className="mt-1 text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      onClick={() => setBudget(String(Number(budget) === Number(lineBudget) ? ownBudget : lineBudget))}>
+                      {Number(budget) === Number(lineBudget) ? `Keep the position's ${money(ownBudget, po.currency)}` : `Use the line's ${money(lineBudget, po.currency)}`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -289,6 +325,7 @@ export function OpenPositionsList({ rows, onAssign, compact }) {
               {posId(v.id)}{!compact && v.projectName ? ` · ${v.projectName}` : ''}{v.availableFrom ? ` · needed from ${fmtDate(v.availableFrom)}` : ''}
               {v.monthlyRate != null ? ` · ${plainAmount(v.monthlyRate)}/mo` : ''}{v.vacatedByEmployeeId ? ` · replaces ${v.vacatedByEmployeeId}` : ''}
             </p>
+            <PositionBudget v={v} className="mt-0.5 text-left" />
             {v.notes && <p className="text-xs text-slate-500 [overflow-wrap:anywhere]">{v.notes}</p>}
           </div>
           {v.poMissing

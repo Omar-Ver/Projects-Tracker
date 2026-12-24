@@ -1,0 +1,88 @@
+/* The Christmas look of the whole system (WinterNight.jsx). On only while <html data-look="winter">; data-look-page is
+   "full" on ordinary pages and "frame" where the page has a design of its own (profile, Talent Pool). Never printed. */
+@media screen {
+  [data-look=winter] { --wn-side: 11 25 54; --wn-card: 20 38 76; --wn-raised: 34 56 102; --wn-line: 40 62 108; }
+
+  /* ---------------------------------------------- behind the page */
+  [data-look=winter][data-look-page=full] body { background: #0c1b3a; }
+  .wn-sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: linear-gradient(#0a1530 0%, #15305f 48%, #3a5f97 78%, #8fb0d6 100%); }
+  .wn-sky i { position: absolute; }
+  .wn-snow { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .wn-forest { left: 0; right: 0; bottom: 0; height: 62%; background-size: cover; background-position: 50% 60%; opacity: .9; -webkit-mask-image: linear-gradient(transparent, #000 45%); mask-image: linear-gradient(transparent, #000 45%); }
+  .wn-stars { inset: 0 0 45%; opacity: .8; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+    background: radial-gradient(#fff 1px, transparent 1.5px) 0 0 / 131px 97px, radial-gradient(#cfe0ff .8px, transparent 1.3px) 40px 60px / 83px 113px, radial-gradient(#fff .7px, transparent 1.2px) 71px 20px / 57px 71px; }
+  .wn-moon { left: 57%; top: 92px; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 38% 36%, #fffdf2, #dfe8f7 60%, #b7c9e6); box-shadow: 0 0 60px 22px rgba(200, 220, 255, .35); }
+  @media (min-width: 1100px) { .wn-moon { left: 54%; width: 54px; height: 54px; } }
+
+  /* ---------------------------------------------- menu and top bar: night blue (they carry the class "dark") */
+  [data-look=winter] aside.dark, [data-look=winter] #top-bar.dark, [data-look=winter].dark {
+    --surface-side: var(--wn-side); --surface-page: var(--wn-side); --surface-card: var(--wn-card); --surface-raised: var(--wn-raised);
+    --slate-700: 58 82 132; --slate-800: var(--wn-line); --slate-900: var(--wn-card); --slate-950: 14 28 60;
+    --cyan-300: 143 216 255; --cyan-400: 120 205 255; --rose-300: 255 160 168; --rose-400: 255 140 150;
+  }
+  [data-look=winter] aside.dark { color: #e4edfb; background: linear-gradient(rgba(10, 21, 48, .97), rgba(18, 40, 82, .95)) !important; border-color: rgba(160, 195, 245, .2) !important; }
+  [data-look=winter] #top-bar.dark { color: #e4edfb; }
+  [data-look=winter] #top-bar > header { background: rgba(11, 25, 54, .96); border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  [data-look=winter] aside nav a[aria-current=page] { background: rgba(125, 190, 255, .17); color: #fff; }
+  [data-look=winter] #top-bar > header { position: relative; z-index: 1; }   /* its menus open over the lights */
+  .wn-lights { position: relative; height: 18px; pointer-events: none; background: linear-gradient(rgba(11, 25, 54, .96), rgba(11, 25, 54, .8) 55%, transparent); }
+  .wn-lights svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .wn-lights path { fill: none; stroke: #3d5a3f; stroke-width: 1.3; }
+  .wn-lights b { position: absolute; width: 6px; height: 8px; margin-left: -3px; border-radius: 50% 50% 60% 60%; background: var(--c); box-shadow: 0 0 7px 2px var(--c), 0 0 16px 5px color-mix(in srgb, var(--c) 35%, transparent); animation: festive-twinkle 4s ease-in-out infinite; }
+
+  /* ---------------------------------------------- what is written straight on the page, not on a card (light theme):
+     the text colours turn light on the page, and back to normal on anything that has a background of its own */
+  [data-look=winter]:not(.dark) {
+    --wn-4: var(--slate-400); --wn-5: var(--slate-500); --wn-6: var(--slate-600); --wn-7: var(--slate-700); --wn-8: var(--slate-800); --wn-9: var(--slate-900);
+    --wn-b5: var(--brand-500); --wn-b6: var(--brand-600); --wn-b7: var(--brand-700); --wn-b8: var(--brand-800);
+  }
+  [data-look=winter][data-look-page=full]:not(.dark) main {
+    color: #f1f6ff;
+    --slate-400: 190 206 230; --slate-500: 205 219 240; --slate-600: 216 228 246; --slate-700: 228 237 251; --slate-800: 241 246 255; --slate-900: 255 255 255;
+    --brand-500: 125 205 255; --brand-600: 143 216 255; --brand-700: 170 226 255; --brand-800: 200 236 255;
+  }
+  /* :where: any colour an element sets for itself still wins */
+  :where([data-look=winter][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) {
+    color: rgb(var(--wn-9));
+    --slate-400: var(--wn-4); --slate-500: var(--wn-5); --slate-600: var(--wn-6); --slate-700: var(--wn-7); --slate-800: var(--wn-8); --slate-900: var(--wn-9);
+    --brand-500: var(--wn-b5); --brand-600: var(--wn-b6); --brand-700: var(--wn-b7); --brand-800: var(--wn-b8);
+  }
+
+  /* buttons and links take over the colour around them, so they need it said once more */
+  :is(button, a, input, select, textarea):where([data-look=winter][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) { color: rgb(var(--wn-9)); }
+  [data-look=winter][data-look-page=full]:not(.dark) main [class*="text-cyan-"]:not(.card *, [class^="bg-"], [class*=" bg-"], [class^="bg-"] *, [class*=" bg-"] *) { color: #8fd8ff; }
+
+  /* ---------------------------------------------- dark theme: the greys and the purple turn night blue too */
+  [data-look=winter] #top-bar.dark [class*="dark:bg-[#5865f2]"], [data-look=winter].dark .btn-primary { background-color: #1b7fc2; }
+  [data-look=winter] #top-bar.dark [class*="dark:bg-[#5865f2]"]:hover, [data-look=winter].dark .btn-primary:hover { background-color: #2590d8; }
+  [data-look=winter].dark .btn-secondary { background-color: #2b4478; }
+  [data-look=winter].dark .btn-secondary:hover { background-color: #365391; }
+  [data-look=winter].dark .input { background-color: #0d1a3a; }
+
+  /* a soft shadow behind what is written straight on the page; see-through notices get a back */
+  [data-look=winter][data-look-page=full] main { text-shadow: 0 1px 6px rgba(5, 14, 35, .75); }
+  :where([data-look=winter][data-look-page=full] main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"])) { text-shadow: none; }
+  [data-look=winter][data-look-page=full].dark main [class*="dark:bg-"][class*="/10"]:not(.card, .card *, button) { background-image: linear-gradient(rgba(20, 38, 76, .9), rgba(20, 38, 76, .9)); }
+
+  /* ---------------------------------------------- cards: snow along the top edge, drawn as a picture border outside
+     the card (so it also shows on cards that clip their content); the thin line becomes a ring */
+  [data-look=winter][data-look-page=full] main .card { box-shadow: 0 0 0 1px rgba(214, 228, 245, .9), 0 6px 16px rgba(4, 12, 32, .24); }
+  [data-look=winter][data-look-page=full].dark main .card { box-shadow: 0 0 0 1px rgba(120, 155, 215, .28), 0 6px 16px rgba(4, 12, 32, .3); }
+  [data-look=winter][data-look-page=full] main .card::before { background: transparent; }
+  [data-look=winter][data-look-page=full] main .card:not(.absolute, .card .card) {
+    border-style: solid;
+    border-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='20' viewBox='0 0 300 20'%3E%3Cpath fill='%23fff' d='M4 14Q6 8 16 7L24 6C44 1 62 1 84 6S118 8 136 5 176 0 200 5 256 11 276 6L284 7Q294 8 296 14Q290 11 280 11H20Q10 11 4 14Z'/%3E%3C/svg%3E") 14 24 0 24 fill / 14px 24px 0 24px / 9px 0 0 0 round;
+  }
+
+  /* ---------------------------------------------- the foot of the page: from the menu to the right edge, however wide
+     the screen, and at the bottom of the window when the page is short */
+  [data-look=winter][data-look-page=full] .look-shell { display: flex; flex-direction: column; }
+  [data-look=winter][data-look-page=full] .look-shell > main { width: 100%; min-width: 0; }
+  .wn-foot { position: relative; flex: none; height: 230px; margin-top: auto; overflow: hidden; pointer-events: none; --tree-h: 215px; --tree-w: calc(var(--tree-h) * 352 / 720); --tree-ratio: 352 / 720; }
+  .wn-foot > svg { position: absolute; inset: auto 0 0; width: 100%; height: 110px; }
+  .wn-foot .festive-tree { display: block; right: 6%; bottom: 4px; }
+  @media (min-width: 640px) { .wn-foot { height: 310px; --tree-h: 290px; } }
+  @media (min-width: 1500px) { .wn-foot { --tree-w: calc(var(--tree-h) * 580 / 720); --tree-ratio: 580 / 720; } }
+}
+@media print { .wn-sky, .wn-lights, .wn-foot { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .wn-lights b { animation: none; } }

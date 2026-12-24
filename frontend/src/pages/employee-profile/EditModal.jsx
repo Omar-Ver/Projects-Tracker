@@ -6,6 +6,8 @@ import { contractEndFromHire } from '../../format'
 import { Field, Modal } from '../../components/ui'
 import { linkedinUrl } from '../../components/TakePicture'
 import { TeamInput } from '../../components/Teams'
+import PhoneInput, { usePhoneProblem } from '../../components/PhoneInput'
+import { phoneProblem } from '../../lib/phone'
 
 export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   const toast = useToast()
@@ -27,6 +29,7 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
       setEndFollows(true); setEndChanged(false)
     }
   }, [open, emp])
+  const [phoneBad, phoneBox] = usePhoneProblem(f?.phone, emp.phone)
   if (!f) return null
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   // changing the hire date moves the contract end with it (one-year terms), unless it was set by hand here
@@ -51,6 +54,7 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
   }
   const save = async () => {
     if (f.linkedin.trim() && !linkedinUrl(f.linkedin)) { setErrors({ linkedin: 'Enter a profile address, like linkedin.com/in/their-name.' }); toast.error('Check the LinkedIn address'); return }
+    if (phoneProblem(f.phone, emp.phone)) { setErrors({ phone: phoneProblem(f.phone, emp.phone) }); toast.error('Check the phone number'); return }
     try {
       const resignedOn = f.resignedOn === leavingOn ? (emp.resignedOn ?? null) : (f.resignedOn || null)
       // the work e-mail has its own save (checked for duplicates first, so nothing else is saved if it is taken)
@@ -87,7 +91,7 @@ export function EditModal({ open, onClose, emp, onSaved, focusId = false }) {
         {can.see.contacts && <>
           <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Email" error={errors.email}><input className={`input ${err('email')}`} value={f.email} onChange={set('email')} /></Field></fieldset>
           <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Work e-mail" error={errors.workEmail}><input type="email" className={`input ${err('workEmail')}`} value={f.workEmail} onChange={set('workEmail')} placeholder="name@company.com" /></Field></fieldset>
-          <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Phone" error={errors.phone}><input className={`input ${err('phone')}`} value={f.phone} onChange={set('phone')} /></Field></fieldset>
+          <fieldset disabled={!can.edit.contacts} className="contents"><Field label="Phone" error={errors.phone || phoneBad}><PhoneInput label="Phone" value={f.phone} onChange={(phone) => setF((x) => ({ ...x, phone }))} invalid={errors.phone || phoneBad} {...phoneBox} /></Field></fieldset>
         </>}
         <fieldset disabled={!mayLinkedin} className="contents"><Field label="LinkedIn profile" error={errors.linkedin} className="sm:col-span-2">
           <div className="flex gap-2"><input className={`input ${err('linkedin')}`} value={f.linkedin} onChange={set('linkedin')} placeholder="linkedin.com/in/their-name" />

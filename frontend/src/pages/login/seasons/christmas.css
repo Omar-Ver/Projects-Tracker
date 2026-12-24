@@ -1,0 +1,49 @@
+/* The Christmas sign-in page; everything hangs on .xm, so without it the page is exactly the everyday one. */
+.xm-sky{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.xm-sky>*{position:absolute}
+.xm-snow,.xm-dust{inset:0;width:100%;height:100%}
+.xm-aurora{left:-6%;top:-6%;width:112%;height:62%;filter:blur(15px) saturate(1.25);opacity:.62;-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent);mix-blend-mode:screen}
+.xm-moon{right:9.5%;top:11%;width:clamp(74px,15vmin,150px);aspect-ratio:1;border-radius:50%;box-shadow:0 0 70px 18px rgba(255,240,205,.24),0 0 190px 70px rgba(190,214,255,.14)}
+.xm-moon canvas{display:block;width:100%;height:100%;border-radius:50%}
+.xm-piece{left:-60px;top:-60px;width:120px;height:90px;overflow:visible;opacity:0;color:#160d12;transform-origin:60px 60px;will-change:transform}
+.xm-legs-a{animation:xm-step .34s steps(1) infinite}.xm-legs-b{animation:xm-step .34s steps(1) -.17s infinite}
+.xm:not([data-intro=playing]) :is(.xm-legs-a,.xm-legs-b){animation-play-state:paused}
+@keyframes xm-step{0%{opacity:1}50%,100%{opacity:0}}
+/* the lights at the ends of the thin lines */
+.xm .lgn-panels circle{filter:drop-shadow(0 0 5px currentColor)}
+.xm .lgn-panels circle:nth-child(1){fill:#ffcf6b;color:#ffcf6b}.xm .lgn-panels circle:nth-child(2){fill:#ff6a5e;color:#ff6a5e}.xm .lgn-panels circle:nth-child(3){fill:#74e89b;color:#74e89b}
+
+/* the film: gold light instead of blue */
+.xm .lgn-veil{background:rgba(3,9,20,.94)}.xm[data-intro=idle] .lgn-veil{background:var(--bg)}
+.xm .lgn-halo{background:radial-gradient(circle,rgba(255,196,96,.36),rgba(226,130,50,.1) 40%,transparent 66%)}
+.xm .lgn-edge{background:conic-gradient(from -30deg,transparent calc(var(--wipe) - 58deg),rgba(255,196,92,.8) calc(var(--wipe) - 16deg),#fffbe6 calc(var(--wipe) - 3deg),transparent var(--wipe))}
+.xm-wish{position:fixed;z-index:21;left:0;right:0;bottom:13vh;text-align:center;font:italic 500 clamp(24px,3.2vw,42px)/1.2 'Cormorant Garamond',Georgia,serif;color:#ffe2a6;text-shadow:0 0 22px rgba(255,180,80,.5);opacity:0;pointer-events:none}
+.xm[data-intro=playing] .xm-wish{animation:xm-wish 1.7s 2.15s ease both}
+@keyframes xm-wish{0%{opacity:0;transform:translateY(12px);letter-spacing:.06em}35%,78%{opacity:1;transform:none;letter-spacing:.015em}100%{opacity:0;letter-spacing:.015em}}
+
+/* the festive sky moves enough by itself */
+.xm .lgn-streak{animation:none;opacity:0}.xm .lgn-badge :is(.cz-sway,.cz-spark){animation:none}
+/* the card: no blur of what moves behind it (it would be worked out again for every frame), a denser colour instead */
+.xm .lgn-card{-webkit-backdrop-filter:none;backdrop-filter:none;background:linear-gradient(180deg,rgb(8 24 43/.9),rgb(5 15 31/.95))}
+.xm .lgn-login{padding-top:88px}
+.xm .lgn-card{box-shadow:0 0 70px -6px rgba(255,170,70,.2),0 0 60px -8px rgba(8,127,234,.34),0 34px 80px -24px rgba(0,0,0,.85),inset 0 1px 0 rgba(186,230,253,.08)}
+.xm-cap{position:absolute;left:0;top:-20px;width:100%;overflow:visible;pointer-events:none}
+.xm-snowcap{transform-box:fill-box;transform-origin:50% 60%}
+.xm .xm-snowcap{transition:transform 1.9s cubic-bezier(.3,.7,.2,1),opacity 1s}
+.xm:not([data-intro=completed]) .xm-snowcap{transform:scaleY(.05);opacity:0;transition:none}
+.xm-bulb path{fill:var(--c);filter:drop-shadow(0 0 3px var(--c)) drop-shadow(0 0 8px var(--c));transition:fill .35s,filter .35s;transition-delay:var(--d)}
+.xm[data-intro=completed] .xm-lights{animation:xm-twinkle 4.6s ease-in-out var(--t) infinite}
+.xm:not([data-intro=completed]) .xm-bulb path{fill:#2a3445;filter:none;transition:none}
+@keyframes xm-twinkle{0%,100%,62%{opacity:1}80%{opacity:.62}}
+/* the logo sits inside the wreath of the Christmas profile, half above the card */
+.xm .lgn-badge{width:104px;height:104px;margin:-80px auto 32px;border-radius:50%;border-color:rgba(255,214,140,.4);background:radial-gradient(circle at 50% 42%,#1d3a5c,#081a33 78%);box-shadow:0 0 34px 2px rgba(255,186,92,.3)}
+.xm .lgn-badge .lgn-mark{position:relative;z-index:2;left:5%;width:62px;height:62px}
+.xm .lgn-badge .cz-wreath{position:absolute;inset:auto;left:50%;top:50%;width:156px;height:156px;z-index:1}
+.xm .lgn-foot{text-shadow:0 0 5px #030914,0 0 6px #030914,0 0 12px #030914}
+@media(max-height:900px) and (min-width:641px){.xm .lgn-login{padding:76px 16px 12px;gap:14px}.xm .lgn-card{padding-block:28px 18px}.xm .lgn-badge{width:88px;height:88px;margin:-72px auto 26px}.xm .lgn-badge .lgn-mark{width:53px;height:53px}.xm .lgn-badge .cz-wreath{width:134px;height:134px}}
+@media(max-height:700px) and (min-width:641px){.xm .lgn-login{padding:52px 16px 8px;gap:8px}.xm .lgn-card{padding-block:18px 12px}.xm .lgn-badge{width:68px;height:68px;margin:-52px auto 18px}.xm .lgn-badge .lgn-mark{width:41px;height:41px}.xm .lgn-badge .cz-wreath{width:104px;height:104px}}
+@media(max-width:640px){.xm .lgn-login{padding-top:72px}.xm .lgn-badge{width:88px;height:88px;margin:-62px auto 28px}.xm .lgn-badge .lgn-mark{width:53px;height:53px}.xm .lgn-badge .cz-wreath{width:134px;height:134px}.xm-moon{right:7%;top:12px;width:56px}.xm-aurora{height:50%}.xm-wish{bottom:17vh}}
+@media(prefers-reduced-motion:reduce){.xm-legs-b{display:none}.xm-legs-a,.xm .xm-lights,.xm[data-intro=playing] .xm-wish{animation:none}.xm .xm-snowcap{transition:none}}
+
+/* the sky wakes with the film, not before it */
+.xm-sky{transition:opacity 1.2s ease-out}.xm[data-intro=idle] .xm-sky{opacity:0}

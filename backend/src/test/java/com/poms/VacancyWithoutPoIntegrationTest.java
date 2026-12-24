@@ -149,7 +149,7 @@ class VacancyWithoutPoIntegrationTest {
         String base = "/api/vacancies/" + vid;
         try {
             send(post(base + "/resume"), Map.of(), 422);                       // not on hold yet
-            clock.simulate(start.plusDays(10));
+            TestDate.set(clock, start.plusDays(10));
             JsonNode held = send(post(base + "/hold"), Map.of("reason", "Client paused hiring"), 200);
             assertThat(held.get("status").asText()).isEqualTo("ON_HOLD");
             assertThat(held.get("holdReason").asText()).isEqualTo("Client paused hiring");
@@ -162,7 +162,7 @@ class VacancyWithoutPoIntegrationTest {
             send(post("/api/employees"), Map.of("autoGenerateId", true, "fullName", "Held Hire", "email", "held.hire@example.test",
                     "phone", "+201000000601", "role", "Dev", "hireDate", start.plusDays(10).toString(), "vacancyId", vid), 422);
 
-            clock.simulate(start.plusDays(16));
+            TestDate.set(clock, start.plusDays(16));
             JsonNode listed = null;
             for (JsonNode x : fetch("/api/vacancies?status=ON_HOLD")) if (x.get("id").asLong() == vid) listed = x;
             assertThat(listed).isNotNull();
@@ -174,7 +174,7 @@ class VacancyWithoutPoIntegrationTest {
             assertThat(resumed.get("daysOnHold").asInt()).isEqualTo(6);
             assertThat(hireOption(vid)).isTrue();
 
-            clock.simulate(start.plusDays(20));
+            TestDate.set(clock, start.plusDays(20));
             JsonNode later = fetch("/api/vacancies?status=OPEN");
             for (JsonNode x : later) if (x.get("id").asLong() == vid) {
                 assertThat(x.get("daysOpen").asInt()).isEqualTo(14);            // 10 + 4 after resuming
@@ -183,12 +183,12 @@ class VacancyWithoutPoIntegrationTest {
 
             // a held vacancy can be cancelled; the hold days stop there
             send(post(base + "/hold"), Map.of(), 200);
-            clock.simulate(start.plusDays(23));
+            TestDate.set(clock, start.plusDays(23));
             JsonNode cancelled = send(post(base + "/cancel"), Map.of("reason", "No longer needed"), 200);
             assertThat(cancelled.get("status").asText()).isEqualTo("CANCELLED");
             assertThat(cancelled.get("daysOnHold").asInt()).isEqualTo(9);
         } finally {
-            clock.reset();
+            TestDate.reset(clock);
         }
     }
 }

@@ -6,13 +6,15 @@ import { BrandName, Mark, MOTTO } from './login/Brand'
 import IntroStage from './login/IntroStage'
 import Scene from './login/Scene'
 import SignInForm from './login/SignInForm'
-import { createIntro } from './login/intro'
+import { createIntro, reducedMotion } from './login/intro'
+import { restWhenIdle } from './login/rest'
+import { Decor, useSeason } from './login/seasons'
 import './login/login.css'
 
 const INTRO_KEY = 'poms.intro.played'   // once per browser session
 const introPlayed = () => { try { return sessionStorage.getItem(INTRO_KEY) === '1' } catch { return true } }
 const markPlayed = () => { try { sessionStorage.setItem(INTRO_KEY, '1') } catch { /* storage unavailable */ } }
-const WAIT = 900, WAIT_SERVER = 3000   // ms the opening film waits at most: for picture and fonts; for the company name and logo
+const WAIT = 900, WAIT_SERVER = 3000   // ms the opening film waits at most: for picture and fonts; for the company name, logo and festive design
 
 export default function Login() {
   const { login, fingerprintLogin, demoLogin, expired } = useAuth()
@@ -27,6 +29,8 @@ export default function Login() {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [demo, setDemo] = useState([])
+  // the festive design that is on (Settings -> Festive designs), if it has one for this page
+  const { design, ready } = useSeason(settings?.festive, () => root.current?.dataset.intro === 'playing')
 
   useEffect(() => { api.get('/api/auth/demo-accounts').then(setDemo).catch(() => setDemo([])) }, [])
 
@@ -37,9 +41,15 @@ export default function Login() {
     const timer = auto && setTimeout(() => { markPlayed(); film.begin() }, WAIT_SERVER)
     return () => { clearTimeout(timer); film.destroy() }
   }, [auto])
-  // sooner once the company name and logo are here (never before: the logo must not change during the film)
+  useEffect(() => restWhenIdle(root.current), [])
+  // what moves in the design; it follows the film by itself
   useEffect(() => {
-    if (!auto || !settings) return undefined
+    if (!design) return undefined
+    try { return design.run(root.current, reducedMotion()) } catch { return undefined }
+  }, [design])
+  // sooner once the company name, logo and design are here (never before: they must not change during the film)
+  useEffect(() => {
+    if (!auto || !settings || !ready) return undefined
     let current = true
     const start = () => { markPlayed(); intro.current?.begin() }
     const timer = setTimeout(start, WAIT)
@@ -47,7 +57,7 @@ export default function Login() {
     Promise.all([...images, document.fonts?.load('700 40px Manrope'), document.fonts?.load('500 14px Inter')])
       .then(() => { if (current) start() }).catch(() => { /* it starts after WAIT */ })
     return () => { current = false; clearTimeout(timer) }
-  }, [auto, settings])
+  }, [auto, settings, ready])
 
   /** false when it failed; the message is shown above the fields. */
   const run = async (fn) => {
@@ -60,13 +70,15 @@ export default function Login() {
 
   return (
     // data-intro is only the starting state: intro.js changes it from here on
-    <div ref={root} className="lgn" data-intro={auto ? 'idle' : 'completed'} style={logo ? { '--logo': `url("${logo}")` } : undefined}>
+    <div ref={root} className={`lgn ${design?.className || ''}`} data-intro={auto ? 'idle' : 'completed'} style={logo ? { '--logo': `url("${logo}")` } : undefined}>
       <Scene logo={logo} />
+      <Decor key={`sky ${design?.className}`} of={design?.Sky} />
 
       <main className="lgn-login" data-i="login">
         <section className="lgn-card" data-i="card" aria-label="Sign in">
+          <Decor key={`top ${design?.className}`} of={design?.CardTop} />
           <header className="lgn-brand">
-            <div className="lgn-badge"><Mark logo={logo} name={name} data-i="card-logo" /></div>
+            <div className="lgn-badge"><Decor key={`badge ${design?.className}`} of={design?.Badge} /><Mark logo={logo} name={name} data-i="card-logo" /></div>
             <h1 className="lgn-name" data-i="card-name"><BrandName name={name} /></h1>
             <p className="lgn-tag" data-i="item">{MOTTO.join(' · ')}</p>
           </header>
@@ -99,6 +111,7 @@ export default function Login() {
       </main>
 
       <IntroStage name={name} logo={logo} sound={sound} onSound={() => intro.current?.toggleSound()} onStop={() => intro.current?.stop()} onSkip={() => intro.current?.skip()} />
+      <Decor key={`greeting ${design?.className}`} of={design?.Greeting} />
     </div>
   )
 }

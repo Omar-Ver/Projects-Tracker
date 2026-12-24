@@ -1,6 +1,7 @@
 package com.poms.web;
 
 import com.poms.service.AuditService;
+import com.poms.service.SeasonThemeService;
 import com.poms.service.SettingsService;
 import com.poms.web.dto.SettingsDtos.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,14 +18,15 @@ public class SettingsController {
 
     private final SettingsService settings;
     private final AuditService audit;
+    private final SeasonThemeService seasons;
 
-    public SettingsController(SettingsService settings, AuditService audit) {
-        this.settings = settings; this.audit = audit;
+    public SettingsController(SettingsService settings, AuditService audit, SeasonThemeService seasons) {
+        this.settings = settings; this.audit = audit; this.seasons = seasons;
     }
 
     @GetMapping("/settings/public")
-    @Operation(summary = "Company name, logo and colour for the sign-in page (no sign-in needed)")
-    public PublicSettings publicSettings() { return settings.publicSettings(); }
+    @Operation(summary = "Company name, logo, colour and today's festive design for the sign-in page (no sign-in needed)")
+    public PublicSettings publicSettings() { return settings.publicSettings(seasons.shownKey()); }
 
     @GetMapping("/settings")
     public SettingsDto get() { return settings.get(); }

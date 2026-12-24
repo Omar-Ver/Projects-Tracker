@@ -1,0 +1,83 @@
+/* The Ramadan look of the profile page (Ramadan.jsx): a majlis whose lanterns come on one after another, and cards
+   dressed in sewn tent fabric and brass. Nothing here depends on the system's own look, which may be off or another. */
+
+/* ---------------------------------------------- lanterns */
+.rk-lamp { position: absolute; aspect-ratio: 230 / 675; background: 50% 0 / 100% 100% no-repeat; pointer-events: none; animation: rk-lamp-on 1.4s linear var(--at) backwards; }
+.rk-lamp-1 { background-image: url(./majlis/lantern-1.webp); } .rk-lamp-2 { background-image: url(./majlis/lantern-2.webp); } .rk-lamp-3 { background-image: url(./majlis/lantern-3.webp); }
+.rk-lamp::after { content: ""; position: absolute; left: -90%; right: -90%; top: 32%; bottom: -26%; background: radial-gradient(closest-side, rgba(255, 190, 90, .34), rgba(255, 160, 60, .1) 55%, transparent); animation: rk-candle 3.4s ease-in-out infinite, rk-glow-on 1.4s linear var(--at) backwards; }
+.rk-lamp.rk-swing { transform-origin: 50% 0; animation: rk-swing 6s ease-in-out var(--sway, 0s) infinite, rk-lamp-on 1.4s linear var(--at) backwards; }
+
+/* ---------------------------------------------- the room */
+.rk-scene { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #1a0d08; }
+.rk-stage { position: absolute; right: 0; bottom: 0; width: max(100vw, 177.78vh); aspect-ratio: 16 / 9; }
+.rk-stage > img, .rk-stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.rk-lit, .rk-glow { opacity: 0; }
+.look-shell:has(.rk-scene) { overflow-x: clip; }   /* the lanterns' light reaches past the edge of a phone */
+/* outside the windows, behind the picture: its panes are see-through */
+.rk-out { position: absolute; left: 16%; right: 6%; top: 9%; height: 43%; overflow: hidden; background: linear-gradient(#0c1a35, #1d3560 55%, #4a5f86); }
+.rk-out i { position: absolute; }
+.rk-stars { inset: 0 0 45%; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent); animation: rk-stars 5s ease-in-out infinite;
+  background: radial-gradient(#fff 1px, transparent 1.5px) 0 0 / 131px 97px, radial-gradient(#cfe0ff .8px, transparent 1.3px) 40px 60px / 83px 113px, radial-gradient(#fff .7px, transparent 1.2px) 71px 20px / 57px 71px; }
+.rk-city { left: 12.8%; top: 0; width: 115.4%; aspect-ratio: 16 / 9; margin-top: -6%; background: url(./majlis/city.webp) 0 0 / 100% 100%; }
+.rk-out::after { content: ""; position: absolute; left: 0; bottom: 0; width: 13%; height: 60%; background: url(./majlis/city.webp) 22% 62% / 700% auto; }
+.rk-crescent { left: 80.5%; top: 20%; width: 4.2%; aspect-ratio: 1; border-radius: 50%; box-shadow: inset -.55vw .3vw 0 0 #ffeec4; transform: rotate(38deg); filter: drop-shadow(0 0 12px rgba(255, 225, 160, .75)); animation: rk-rise 6s cubic-bezier(.2, .7, .2, 1) .3s backwards; }
+.rk-shoot { left: 93%; top: 7%; width: 9%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #fff, rgba(200, 220, 255, .5) 30%, transparent); transform-origin: 0 50%; opacity: 0; animation: rk-shoot 13s linear 8s infinite; }
+.rk-shade { position: absolute; inset: 0; background: linear-gradient(rgba(18, 8, 5, .66), rgba(18, 8, 5, .5) 27%, rgba(18, 8, 5, .12) 46%, rgba(18, 8, 5, 0) 60%); }
+.rk-edges { position: absolute; inset: 0; background: radial-gradient(ellipse at 62% 55%, transparent 52%, rgba(10, 4, 2, .5) 100%); }
+.rk-motes i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #ffd48a; box-shadow: 0 0 7px 2px rgba(255, 180, 80, .5); opacity: 0; animation: rk-mote 14s linear infinite; }
+/* the card's lanterns and the sky wait for the room's pictures, so everything lights up together */
+body:has(.rk-wait) :is(.rk-lamp, .rk-crescent, .rk-shoot, .rk-art, .rk-shine), body:has(.rk-wait) .rk-lamp::after { animation-play-state: paused !important; }
+
+/* ---------------------------------------------- the cards */
+.rk-glass { position: relative; isolation: isolate; color: #f8efe4; background: linear-gradient(165deg, rgba(47, 34, 34, .95) 0%, rgba(35, 25, 27, .95) 45%, rgba(20, 33, 26, .95) 100%); border: 1px solid rgba(217, 168, 90, .4); box-shadow: 0 24px 60px rgba(4, 2, 4, .6), inset 0 1px 0 rgba(255, 226, 170, .16), inset 0 0 60px rgba(255, 170, 80, .05); }
+.rk-glass .btn-primary { background-color: #1f7a50; color: #fff; } .rk-glass .btn-primary:hover { background-color: #28905f; }
+/* every card but the first, which has its own frame, hangs from a strip of the fabric */
+.rk-beside > .rk-glass::before { content: ""; position: absolute; left: -6px; right: -6px; top: -13px; height: 30px; z-index: 2; pointer-events: none; background: url(./majlis/fabric.svg) 0 0 / 46px 30px; background-repeat: round no-repeat; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .45)); }
+.rk-beside > .rk-glass { padding-top: 1.75rem; }
+.rk-frame { position: absolute; inset: 0; z-index: 20; pointer-events: none; }
+.rk-top { position: absolute; left: -10px; right: -10px; top: -26px; height: 70px; background: url(./majlis/fabric.svg) 0 0 / 108px 70px; background-repeat: round no-repeat; filter: drop-shadow(0 7px 6px rgba(0, 0, 0, .5)); transform-origin: 50% 0; animation: rk-breeze 7s ease-in-out infinite; }
+.rk-bottom { position: absolute; left: -10px; right: -10px; bottom: -12px; height: 24px; border-radius: 7px; background: url(./majlis/strip.svg) 0 0 / 48px 24px; background-repeat: round no-repeat; box-shadow: 0 8px 16px rgba(0, 0, 0, .5); }
+.rk-medal { position: absolute; left: 50%; top: -50px; width: 104px; margin-left: -52px; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .55)); }
+.rk-frame .rk-lamp { top: -14px; height: 132px; } .rk-frame .rk-lamp-3 { left: -26px; } .rk-frame .rk-lamp-1 { right: -26px; }
+
+/* the cover: a brass crescent on green, or, over someone's own picture, only the lantern */
+.rk-cover { background: linear-gradient(90deg, #14241b, #1d3527 45%, #2a4431); }
+.rk-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.rk-cover > .rk-art { animation: rk-dawn 2.4s ease-out 1.8s backwards; }
+.rk-cover > .rk-art::before { content: ""; position: absolute; inset: 0; background: url(./majlis/lattice.svg); opacity: .2; -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, .55), #000); mask-image: linear-gradient(90deg, rgba(0, 0, 0, .55), #000); }
+.rk-art > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rk-art .rk-lamp { right: 19.5%; top: -4px; height: 56%; }
+.rk-spark { transform-box: fill-box; transform-origin: 50% 50%; animation: rk-spark 4.4s ease-in-out infinite; }
+.rk-dangle { transform-box: fill-box; transform-origin: 50% -200%; animation: rk-swing 5s ease-in-out infinite; }
+.rk-shine { transform: rotate(18deg); animation: rk-shine 9s ease-in-out 4.5s infinite backwards; }
+
+/* around the picture */
+.rk-ring { position: absolute; left: 50%; top: 50%; width: 151.5%; height: 151.5%; transform: translate(-50%, -50%); pointer-events: none; }
+.rk-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .55)); }
+.rk-ring .rk-lamp { left: -3%; bottom: 0; height: 56%; }
+
+/* wide screens: the cards leave the lanterns and the tray in view */
+@media (min-width: 1280px) { .rk-beside { max-width: min(64rem, calc(100% - 23vw)); margin-left: max(0px, min(calc((100% - 64rem) / 2), calc(100% - 64rem - 23vw))); margin-right: auto; } }
+@media (max-width: 640px) {
+  .rk-top { height: 50px; top: -18px; background-size: 77px 50px; } .rk-medal { width: 72px; margin-left: -36px; top: -34px; }
+  .rk-frame .rk-lamp { height: 92px; } .rk-frame .rk-lamp-3 { left: -14px; } .rk-frame .rk-lamp-1 { right: -14px; }
+}
+
+@keyframes rk-swing { 0%, 100% { transform: rotate(-2.4deg); } 50% { transform: rotate(2.4deg); } }
+@keyframes rk-breeze { 0%, 100% { transform: skewX(-.5deg); } 50% { transform: skewX(.5deg) scaleY(1.03); } }
+@keyframes rk-candle { 0%, 100% { opacity: .75; } 30% { opacity: 1; } 55% { opacity: .62; } 78% { opacity: .95; } }
+@keyframes rk-spark { 0%, 62%, 100% { opacity: 0; transform: scale(.2); } 80% { opacity: 1; transform: scale(1) rotate(24deg); } }
+@keyframes rk-mote { 0% { opacity: 0; transform: translate(0, 40px); } 20% { opacity: .7; } 60% { opacity: .35; } 100% { opacity: 0; transform: translate(26px, -110px); } }
+@keyframes rk-rise { 0% { transform: translateY(260%) rotate(38deg); opacity: 0; } 25% { opacity: .5; } 100% { transform: rotate(38deg); opacity: 1; } }
+@keyframes rk-stars { 0%, 100% { opacity: .95; } 50% { opacity: .55; } }
+@keyframes rk-shoot { 0% { opacity: 0; transform: rotate(-24deg) scaleX(.2); } .8% { opacity: 1; } 5% { opacity: .9; transform: rotate(-24deg) translateX(-130%) scaleX(1); } 6.5%, 100% { opacity: 0; transform: rotate(-24deg) translateX(-190%) scaleX(.5); } }
+@keyframes rk-lamp-on { 0% { filter: brightness(.22) saturate(.5); } 14% { filter: brightness(.85); } 22% { filter: brightness(.3); } 34% { filter: brightness(1.25); } 44% { filter: brightness(.5); } 60%, 100% { filter: none; } }
+@keyframes rk-glow-on { 0%, 30% { opacity: 0; } 100% { opacity: .75; } }
+@keyframes rk-dawn { 0% { filter: brightness(.38) saturate(.7); } 100% { filter: none; } }
+@keyframes rk-shine { 0% { transform: rotate(18deg) translateX(0); } 22%, 100% { transform: rotate(18deg) translateX(330px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-lamp, .rk-lamp.rk-swing, .rk-lamp::after, .rk-stars, .rk-crescent, .rk-top, .rk-cover > .rk-art, .rk-spark, .rk-dangle { animation: none; }
+  .rk-shoot, .rk-shine, .rk-motes { display: none; }
+}
+@media print { .rk-scene { display: none; } }

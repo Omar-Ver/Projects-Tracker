@@ -142,14 +142,14 @@ class DelegationIntegrationTest {
 
         // after the last day it is gone by itself
         call(byB, s, post("/api/me/acting-for/" + id), null, 200);
-        call(admin, null, put("/api/system/date"), Map.of("date", t.plusDays(4).toString()), 200);
+        TestDate.set(clock, t.plusDays(4));
         call(byB, s, put("/api/employees/" + pk), retitle(d, "Too Late"), 403);
         assertThat(meHas(byB, s, "EDIT_HR")).isFalse();
         call(byB, s, post("/api/me/acting-for/" + id), null, 422);
         // over: gone from both profiles, still listed for administrators
         assertThat(call(byB, s, get("/api/me/delegations"), null, 200).get("received").size()).isZero();
         assertThat(call(byA, null, get("/api/me/delegations"), null, 200).get("given").size()).isZero();
-        call(admin, null, delete("/api/system/date"), null, 200);
+        TestDate.reset(clock);
 
         // ended early by A: gone on B's next click
         call(byB, s, post("/api/me/acting-for/" + id), null, 200);
@@ -172,7 +172,10 @@ class DelegationIntegrationTest {
         LocalDate t = clock.today();
         call(as("qa-sim-no"), null, put("/api/system/date"), Map.of("date", t.plusDays(1).toString()), 403);
         call(as("qa-sim-yes"), null, put("/api/system/date"), Map.of("date", t.plusDays(1).toString()), 200);
-        assertThat(clock.today()).isEqualTo(t.plusDays(1));
+        assertThat(call(as("qa-sim-yes"), null, get("/api/system/date"), null, 200).get("systemDate").asText()).isEqualTo(t.plusDays(1).toString());
+        // theirs only
+        assertThat(clock.today()).isEqualTo(t);
+        assertThat(call(as("qa-sim-no"), null, get("/api/system/date"), null, 200).get("systemDate").asText()).isEqualTo(t.toString());
         call(as("qa-sim-yes"), null, delete("/api/system/date"), null, 200);
         call(as("qa-sim-no"), null, get("/api/system/date"), null, 200);
     }

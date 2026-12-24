@@ -9,6 +9,8 @@ import { contractEndFromHire, fmtDate, money, posId } from '../format'
 import { Field, PageHeader, useDebounced } from '../components/ui'
 import { TeamInput } from '../components/Teams'
 import { BlacklistedAddDialog, sendForApproval } from '../components/Blacklist'
+import PhoneInput, { usePhoneProblem } from '../components/PhoneInput'
+import { phoneProblem } from '../lib/phone'
 
 const EMPTY = { employeeId: '', fullName: '', email: '', phone: '', linkedin: '', role: '', hireDate: '', monthlySalary: '', experienceYears: '', skills: '', shortName: '', team: '', recruiter: '', seniority: '', noticePeriod: '', positionBudget: '', contractEndDate: '', resignedOn: '' }
 
@@ -73,8 +75,9 @@ export default function AddCandidate() {
       if (gone) return
       // the position's own job title wins over the candidate's, as for every vacancy: theirs only fills an empty box
       if (!autoRole.current.role) autoRole.current.role = t.role || null
+      if (t.joinDate) setHireUnknown(false)   // the joining date set in the pool
       setTalent(t); setAllocMode('vacancy'); setVacancyId(String(t.vacancyId))
-      setForm((f) => ({ ...f, fullName: t.fullName, email: t.email || '', phone: t.phone || '', linkedin: t.linkedin || '', seniority: t.seniority || f.seniority, role: f.role || t.role || '', experienceYears: t.experienceYears ?? '', skills: t.skills || '', monthlySalary: t.expectedSalary ?? '' }))
+      setForm((f) => ({ ...f, fullName: t.fullName, email: t.email || '', phone: t.phone || '', linkedin: t.linkedin || '', seniority: t.seniority || f.seniority, role: f.role || t.role || '', hireDate: t.joinDate || f.hireDate, experienceYears: t.experienceYears ?? '', skills: t.skills || '', monthlySalary: t.expectedSalary ?? '' }))
     }).catch((e) => !gone && toast.error('Could not start from the Talent Pool', e.message))
     return () => { gone = true }
   }, [talentId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -230,10 +233,11 @@ export default function AddCandidate() {
   const roleTaken = takeOver?.role && form.role === takeOver.role
   const seniorityTaken = takeOver?.seniority && form.seniority === takeOver.seniority
   const offLevel = takeOver?.seniority && form.seniority.trim() && form.seniority.trim().toLowerCase() !== takeOver.seniority.toLowerCase()
+  const [phoneBad, phoneBox] = usePhoneProblem(form.phone), phoneWrong = !!phoneProblem(form.phone)
   const badLinkedin = !!form.linkedin.trim() && !linkedinUrl(form.linkedin)
 
   const answerMissing = (occupied && !replaces) || (leaver?.status === 'HIRED' && !leaverLwd)
-  const canSubmit = !missing.length && !badLinkedin && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
+  const canSubmit = !missing.length && !badLinkedin && !phoneWrong && !allocationMissing && !answerMissing && !hasConflicts && !checking && !submitting
 
   // ---- resume upload
   const handleFile = async (file) => {
@@ -359,7 +363,8 @@ export default function AddCandidate() {
           .catch((e) => toast.warning('Resume not saved', `${created.fullName} was added, but the resume couldn't be kept: ${e.message}`))
       }
       refresh()
-      navigate(`/employees/${created.id}`)
+      // from the Talent Pool: back there, where they now wait to join
+      navigate(talent && can.see.talent ? '/talent' : `/employees/${created.id}`)
     } catch (err) {
       // blacklisted (the live check hadn't caught it yet): ask to send it for approval
       if (err.fieldErrors?.blacklisted) {
@@ -379,7 +384,7 @@ export default function AddCandidate() {
 
       {talent && (
         <div className="mb-5 rounded-xl border border-emerald-300/70 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200">
-          <b>{talent.fullName} was accepted in the Talent Pool for {posId(talent.vacancyId)}.</b> Fill in what is missing, then onboard them: the position is filled and they count as <b>Waiting to join</b> until their hiring date. Untick “Not known yet” to give the date now. Whatever the pool has of their CV and picture goes to their employee profile.
+          <b>{talent.fullName} was accepted in the Talent Pool for {posId(talent.vacancyId)}.</b> Fill in what is missing, then onboard them: the position is filled and they count as <b>Waiting to join</b> until their hiring date. {talent.joinDate ? 'The hiring date below is the joining date set in the Talent Pool.' : 'Untick “Not known yet” to give the date now.'} Whatever the pool has of their CV and picture goes to their employee profile.
         </div>
       )}
 
@@ -456,7 +461,7 @@ export default function AddCandidate() {
             </FormSection>
             <FormSection icon={Mail} title="Contact">
               <Field label="Email address" error={errorFor('email')} hint="Compared case-insensitively, trimmed"><input type="email" className={`input ${errorFor('email') ? 'input-error' : ''}`} value={form.email} onChange={set('email')} /></Field>
-              <Field label="Phone number" error={errorFor('phone')} hint="Spaces, dashes and brackets are ignored"><input className={`input ${errorFor('phone') ? 'input-error' : ''}`} value={form.phone} onChange={set('phone')} placeholder="+1 555 010 2030" /></Field>
+              <Field label="Phone number" error={errorFor('phone') || phoneBad} hint="Country code, then the number"><PhoneInput value={form.phone} onChange={(phone) => set('phone')({ target: { value: phone } })} invalid={errorFor('phone') || phoneBad} {...phoneBox} /></Field>
               <Field label="LinkedIn profile" className="sm:col-span-2" error={badLinkedin ? 'Enter a profile address, like linkedin.com/in/their-name.' : serverErrors.linkedin} hint={form.linkedin ? 'Check that it is theirs' : 'Read from the resume when it is there'}>
                 <div className="flex gap-2"><input className={`input ${badLinkedin ? 'input-error' : ''}`} value={form.linkedin} onChange={set('linkedin')} placeholder="linkedin.com/in/their-name" />
                   {linkedinUrl(form.linkedin) && <a className="btn-secondary shrink-0 px-3" href={linkedinUrl(form.linkedin)} target="_blank" rel="noopener noreferrer" title="Open their LinkedIn profile" aria-label="Open their LinkedIn profile"><Linkedin className="h-4 w-4 text-sky-700 dark:text-sky-300" /></a>}</div></Field>
@@ -631,7 +636,7 @@ export default function AddCandidate() {
           <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
             {!canSubmit && !submitting && (
               <p className="text-xs text-slate-500">
-                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.map((k) => LABELS[k]).join(', ')}` : badLinkedin ? 'Check the LinkedIn address.' : allocationMissing ? 'Select a PO number and line item.'
+                {hasConflicts ? 'Resolve the duplicate fields to continue.' : missing.length ? `Missing: ${missing.map((k) => LABELS[k]).join(', ')}` : badLinkedin ? 'Check the LinkedIn address.' : phoneWrong ? 'Check the phone number.' : allocationMissing ? 'Select a PO number and line item.'
                   : answerMissing ? (replaces ? 'Enter the last working day of the person being replaced.' : 'Say whether this hire replaces someone on the line.') : checking ? 'Checking for duplicates…' : ''}
               </p>
             )}

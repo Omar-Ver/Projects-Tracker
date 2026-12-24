@@ -21,9 +21,12 @@ public class SystemController {
         this.clock = clock; this.lifecycle = lifecycle; this.visibility = visibility;
     }
 
-    /** The job covers everyone; the answer names only people this user may see. */
+    private static String me() { return com.poms.service.AuditService.currentUser(); }
+
+    /** For someone on a simulated date: what it would do by then. The job covers everyone; the answer names only people this user may see. */
     private LifecycleResult runJob() {
-        LifecycleResult r = lifecycle.runNow();
+        java.time.LocalDate mine = clock.simulatedBy(me());
+        LifecycleResult r = mine != null ? lifecycle.preview(mine) : lifecycle.runNow();
         return new LifecycleResult(r.runDate(), visibility.withoutHidden(r.resignedEmployeeIds()), visibility.withoutHidden(r.messages()));
     }
 
@@ -31,16 +34,16 @@ public class SystemController {
     public SystemDateResponse date() { return clock.describe(); }
 
     @PutMapping("/date")
-    @Operation(summary = "Simulate a system date and immediately run the daily lifecycle job")
+    @Operation(summary = "Look at the app as of another day, for yourself only; answers what the daily job will have done by then")
     public SystemDateChange simulate(@Valid @RequestBody SetDateRequest req) {
-        clock.simulate(req.date());
+        clock.simulate(me(), req.date());
         return new SystemDateChange(clock.describe(), runJob());
     }
 
     @DeleteMapping("/date")
-    @Operation(summary = "Return to the real calendar date")
+    @Operation(summary = "Go back to the real date")
     public SystemDateChange reset() {
-        clock.reset();
+        clock.reset(me());
         return new SystemDateChange(clock.describe(), runJob());
     }
 

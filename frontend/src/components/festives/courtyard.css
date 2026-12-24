@@ -1,0 +1,93 @@
+/* The Ramadan look of the whole system (Courtyard.jsx). On only while <html data-look="ramadan">; data-look-page is
+   "full" on ordinary pages and "frame" where the page has a design of its own (profile, Talent Pool). Never printed. */
+@media screen {
+  [data-look=ramadan] { --rm-side: 17 31 24; --rm-card: 40 29 27; --rm-raised: 58 43 37; --rm-line: 76 58 47; }
+
+  /* ---------------------------------------------- behind the page */
+  [data-look=ramadan][data-look-page=full] body { background: #14241b; }
+  .rm-sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: linear-gradient(#0b1a14 0%, #17301f 36%, #4a3a22 66%, #8a5228 86%, #a8622c 100%); }
+  .rm-sky i { position: absolute; }
+  /* the picture keeps its shape and its lower right corner, where the fountain is; its sky is see-through */
+  .rm-stage { position: absolute; right: 0; bottom: 0; width: max(110vw, 195.6vh); aspect-ratio: 16 / 9; }
+  .rm-stage > i { inset: 0; background: 0 0 / 100% 100% no-repeat; }
+  .rm-stage > .rm-night { background: radial-gradient(ellipse 60% 30% at 50% 34%, rgba(214, 140, 70, .5), transparent), linear-gradient(#0a1a2a, #14344a 22%, #2c4a4a 40%); }
+  .rm-stage > .rm-stars { inset: 0 0 62%; opacity: .8; -webkit-mask-image: linear-gradient(#000, transparent); mask-image: linear-gradient(#000, transparent);
+    background: radial-gradient(#fff 1px, transparent 1.5px) 0 0 / 131px 97px, radial-gradient(#cfe0ff .8px, transparent 1.3px) 40px 60px / 83px 113px, radial-gradient(#fff .7px, transparent 1.2px) 71px 20px / 57px 71px; }
+  .rm-stage > .rm-crescent { inset: auto; left: 58.4%; top: 25%; width: 1.9%; aspect-ratio: 1; border-radius: 50%; background: none; box-shadow: inset -.3vw .17vw 0 0 #ffeec4; transform: rotate(38deg); filter: drop-shadow(0 0 12px rgba(255, 225, 160, .75)); }
+  .rm-stage > .rm-court { background-image: url(./majlis/courtyard.webp); }
+  .rm-shade { position: absolute; inset: 0; background: linear-gradient(rgba(10, 18, 13, .66), rgba(10, 18, 13, .56) 40%, rgba(10, 18, 13, .3) 70%, transparent 88%); }
+
+  /* ---------------------------------------------- menu and top bar: dark green and wood (they carry the class "dark") */
+  [data-look=ramadan] aside.dark, [data-look=ramadan] #top-bar.dark, [data-look=ramadan].dark {
+    --surface-side: var(--rm-side); --surface-page: var(--rm-side); --surface-card: var(--rm-card); --surface-raised: var(--rm-raised);
+    --slate-700: 94 74 60; --slate-800: var(--rm-line); --slate-900: var(--rm-card); --slate-950: 16 24 19;
+    --cyan-300: 244 205 130; --cyan-400: 233 186 98; --rose-300: 255 160 168; --rose-400: 255 140 150;
+  }
+  [data-look=ramadan] aside.dark { color: #f8efe4; background: linear-gradient(rgba(15, 29, 22, .98), rgba(36, 24, 20, .97)) !important; border-color: rgba(217, 168, 90, .28) !important; }
+  [data-look=ramadan] #top-bar.dark { color: #f8efe4; }
+  [data-look=ramadan] #top-bar > header { background: rgba(15, 29, 22, .96); border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  [data-look=ramadan] aside nav a[aria-current=page] { background: rgba(226, 178, 95, .2); color: #fff; }
+  [data-look=ramadan] #top-bar > header { position: relative; z-index: 1; }   /* its menus open over the fabric */
+  /* the sewn tent fabric hanging from the bar; part of its height, so what sticks under the bar stays clear of it */
+  .rm-valance { height: 24px; pointer-events: none; background: url(./majlis/fabric.svg) 0 0 / 37px 24px; background-repeat: round no-repeat; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .4)); }
+
+  /* ---------------------------------------------- what is written straight on the page, not on a card (light theme):
+     the text colours turn light on the page, and back to normal on anything that has a background of its own */
+  [data-look=ramadan]:not(.dark) {
+    --rm-4: var(--slate-400); --rm-5: var(--slate-500); --rm-6: var(--slate-600); --rm-7: var(--slate-700); --rm-8: var(--slate-800); --rm-9: var(--slate-900);
+    --rm-b5: var(--brand-500); --rm-b6: var(--brand-600); --rm-b7: var(--brand-700); --rm-b8: var(--brand-800);
+  }
+  [data-look=ramadan][data-look-page=full]:not(.dark) main {
+    color: #fdf6ea;
+    --slate-400: 222 208 186; --slate-500: 232 220 200; --slate-600: 240 229 210; --slate-700: 246 238 222; --slate-800: 252 246 234; --slate-900: 255 255 255;
+    --brand-500: 240 196 115; --brand-600: 244 205 130; --brand-700: 248 218 158; --brand-800: 252 232 190;
+  }
+  /* :where: any colour an element sets for itself still wins */
+  :where([data-look=ramadan][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) {
+    color: rgb(var(--rm-9));
+    --slate-400: var(--rm-4); --slate-500: var(--rm-5); --slate-600: var(--rm-6); --slate-700: var(--rm-7); --slate-800: var(--rm-8); --slate-900: var(--rm-9);
+    --brand-500: var(--rm-b5); --brand-600: var(--rm-b6); --brand-700: var(--rm-b7); --brand-800: var(--rm-b8);
+  }
+
+  /* buttons and links take over the colour around them, so they need it said once more */
+  :is(button, a, input, select, textarea):where([data-look=ramadan][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) { color: rgb(var(--rm-9)); }
+  [data-look=ramadan][data-look-page=full]:not(.dark) main [class*="text-cyan-"]:not(.card *, [class^="bg-"], [class*=" bg-"], [class^="bg-"] *, [class*=" bg-"] *) { color: #f4cd82; }
+
+  /* ---------------------------------------------- dark theme: the greys and the purple turn to wood and green too */
+  [data-look=ramadan] #top-bar.dark [class*="dark:bg-[#5865f2]"], [data-look=ramadan].dark .btn-primary { background-color: #1f7a50; }
+  [data-look=ramadan] #top-bar.dark [class*="dark:bg-[#5865f2]"]:hover, [data-look=ramadan].dark .btn-primary:hover { background-color: #28905f; }
+  [data-look=ramadan].dark .btn-secondary { background-color: #4a372f; }
+  [data-look=ramadan].dark .btn-secondary:hover { background-color: #5c463b; }
+  [data-look=ramadan].dark .input { background-color: #1d1513; }
+
+  /* small grey text straight on the page: lighter, over a slightly darker courtyard */
+  [data-look=ramadan][data-look-page=full].dark main :is([class*="text-slate-4"], [class*="text-slate-5"], [class*="text-slate-6"]):not(.card *, .input, [class^="bg-"] *, [class*=" bg-"] *) { color: #dccdb4; }
+  [data-look=ramadan].dark .rm-shade { background: linear-gradient(rgba(10, 16, 12, .76), rgba(10, 16, 12, .66) 40%, rgba(10, 16, 12, .4) 70%, rgba(10, 16, 12, .12) 88%); }
+
+  /* a soft shadow behind what is written straight on the page; see-through notices get a back */
+  [data-look=ramadan][data-look-page=full] main { text-shadow: 0 1px 6px rgba(14, 8, 4, .85); }
+  :where([data-look=ramadan][data-look-page=full] main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"])) { text-shadow: none; }
+  [data-look=ramadan][data-look-page=full].dark main [class*="dark:bg-"][class*="/10"]:not(.card, .card *, button) { background-image: linear-gradient(rgba(40, 29, 27, .92), rgba(40, 29, 27, .92)); }
+
+  /* ---------------------------------------------- cards: the stepped roof edge of old Cairo along the top, drawn as a picture border outside
+     the card (so it also shows on cards that clip their content); the thin line becomes a ring */
+  [data-look=ramadan][data-look-page=full] main .card { box-shadow: 0 0 0 1px rgba(226, 190, 128, .75), 0 6px 16px rgba(4, 12, 32, .24); }
+  [data-look=ramadan][data-look-page=full].dark main .card { box-shadow: 0 0 0 1px rgba(217, 168, 90, .34), 0 6px 16px rgba(4, 12, 32, .3); }
+  [data-look=ramadan][data-look-page=full] main .card::before { background: transparent; }
+  [data-look=ramadan][data-look-page=full] main .card:not(.absolute, .card .card) {
+    border-style: solid;
+    border-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27300%27%20height%3D%2720%27%20viewBox%3D%270%200%20300%2020%27%3E%3Cpath%20fill%3D%27%23fff%27%20stroke%3D%27%23c9954a%27%20stroke-width%3D%271.200%27%20d%3D%27M24%2015V9C24%206%2029%206%2030%201.500C31%206%2036%206%2036%209V15ZM45%2015V9C45%206%2050%206%2051%201.500C52%206%2057%206%2057%209V15ZM66%2015V9C66%206%2071%206%2072%201.500C73%206%2078%206%2078%209V15ZM87%2015V9C87%206%2092%206%2093%201.500C94%206%2099%206%2099%209V15ZM108%2015V9C108%206%20113%206%20114%201.500C115%206%20120%206%20120%209V15ZM129%2015V9C129%206%20134%206%20135%201.500C136%206%20141%206%20141%209V15ZM150%2015V9C150%206%20155%206%20156%201.500C157%206%20162%206%20162%209V15ZM171%2015V9C171%206%20176%206%20177%201.500C178%206%20183%206%20183%209V15ZM192%2015V9C192%206%20197%206%20198%201.500C199%206%20204%206%20204%209V15ZM213%2015V9C213%206%20218%206%20219%201.500C220%206%20225%206%20225%209V15ZM234%2015V9C234%206%20239%206%20240%201.500C241%206%20246%206%20246%209V15ZM255%2015V9C255%206%20260%206%20261%201.500C262%206%20267%206%20267%209V15Z%27%2F%3E%3Cpath%20fill%3D%27%23fff%27%20d%3D%27M12%2011H288V20H12Z%27%2F%3E%3Cpath%20stroke%3D%27%23c9954a%27%20stroke-width%3D%271.200%27%20d%3D%27M12%2011.500H288%27%2F%3E%3C%2Fsvg%3E") 14 24 0 24 fill / 14px 24px 0 24px / 9px 0 0 0 round;
+  }
+
+  /* ---------------------------------------------- the foot of the page: from the menu to the right edge, however wide
+     the screen, and at the bottom of the window when the page is short */
+  [data-look=ramadan][data-look-page=full] .look-shell { display: flex; flex-direction: column; }
+  [data-look=ramadan][data-look-page=full] .look-shell > main { width: 100%; min-width: 0; }
+  .rm-foot { flex: none; height: 230px; margin-top: auto; pointer-events: none; }   /* room to see the fountain */
+}
+@media print { .rm-sky, .rm-valance, .rm-foot { display: none !important; } }
+
+@media screen {
+  [data-look=ramadan].dark[data-look-page=full] main .card:not(.absolute, .card .card) { border-image-source: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27300%27%20height%3D%2720%27%20viewBox%3D%270%200%20300%2020%27%3E%3Cpath%20fill%3D%27%23281d1b%27%20stroke%3D%27%23c9954a%27%20stroke-width%3D%271.200%27%20d%3D%27M24%2015V9C24%206%2029%206%2030%201.500C31%206%2036%206%2036%209V15ZM45%2015V9C45%206%2050%206%2051%201.500C52%206%2057%206%2057%209V15ZM66%2015V9C66%206%2071%206%2072%201.500C73%206%2078%206%2078%209V15ZM87%2015V9C87%206%2092%206%2093%201.500C94%206%2099%206%2099%209V15ZM108%2015V9C108%206%20113%206%20114%201.500C115%206%20120%206%20120%209V15ZM129%2015V9C129%206%20134%206%20135%201.500C136%206%20141%206%20141%209V15ZM150%2015V9C150%206%20155%206%20156%201.500C157%206%20162%206%20162%209V15ZM171%2015V9C171%206%20176%206%20177%201.500C178%206%20183%206%20183%209V15ZM192%2015V9C192%206%20197%206%20198%201.500C199%206%20204%206%20204%209V15ZM213%2015V9C213%206%20218%206%20219%201.500C220%206%20225%206%20225%209V15ZM234%2015V9C234%206%20239%206%20240%201.500C241%206%20246%206%20246%209V15ZM255%2015V9C255%206%20260%206%20261%201.500C262%206%20267%206%20267%209V15Z%27%2F%3E%3Cpath%20fill%3D%27%23281d1b%27%20d%3D%27M12%2011H288V20H12Z%27%2F%3E%3Cpath%20stroke%3D%27%23c9954a%27%20stroke-width%3D%271.200%27%20d%3D%27M12%2011.500H288%27%2F%3E%3C%2Fsvg%3E"); }
+  [data-look=ramadan][data-look-page=full]:not(.dark) .btn-primary { background-color: #1f6b47; color: #fff; } [data-look=ramadan][data-look-page=full]:not(.dark) .btn-primary:hover { background-color: #28825a; }
+}

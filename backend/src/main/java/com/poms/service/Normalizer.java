@@ -14,9 +14,12 @@ public final class Normalizer {
         return raw == null ? null : raw.trim().toLowerCase(Locale.ROOT);
     }
 
-    /** Keeps digits only; a leading '+' (international prefix) is preserved. "00" prefix is treated as '+'. */
+    /** Keeps digits only; a leading '+' (international prefix) is preserved. "00" prefix is treated as '+'.
+     *  Egyptian mobiles are the same with and without +20. */
     public static String phone(String raw) {
         if (raw == null) return null;
+        String known = Phones.canonical(raw);
+        if (known != null) return known.replace(" ", "");
         String trimmed = raw.trim();
         String digits = trimmed.replaceAll("\\D", "");
         if (trimmed.startsWith("+")) return "+" + digits;

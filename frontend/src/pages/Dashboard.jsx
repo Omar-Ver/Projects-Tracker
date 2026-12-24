@@ -43,7 +43,7 @@ const asParams = (f) => ({
   status: f.statuses.join(','), spoc: f.spocs.join(','), client: f.clients.join(','),
 })
 
-/** The top bar's height: taller while acting for someone else. */
+/** The top bar's height: taller while acting for someone else, or with the festive lights under it. */
 function useTopBar() {
   const [h, setH] = useState(68)
   useEffect(() => {
@@ -96,13 +96,13 @@ export default function Dashboard() {
   const [error, setError] = useState(null)
   useEffect(() => {
     if (!ready) return undefined
-    let cancel = false
+    const stop = new AbortController()   // the filters changed again: the earlier answer isn't wanted any more
     setLoading(true)
-    api.get('/api/dashboard' + qs(params))
-      .then((d) => { if (!cancel) { setData(d); setError(null) } })
-      .catch((e) => !cancel && setError(errorText(e)))
-      .finally(() => !cancel && setLoading(false))
-    return () => { cancel = true }
+    api.get('/api/dashboard' + qs(params), { signal: stop.signal })
+      .then((d) => { setData(d); setError(null) })
+      .catch((e) => setError(errorText(e)))
+      .finally(() => setLoading(false))
+    return () => stop.abort()
   }, [query, version, ready]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // what needs attention, dates ahead, run-out dates and empty seats: part of the summary permission

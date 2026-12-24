@@ -844,6 +844,7 @@ public class PurchaseOrderService {
         WaitingForPoService.Period waited = hiredWithoutPo == null ? null
                 : WaitingForPoService.period(v, assignments.findByEmployeeIdOrderByStartDateDesc(hiredWithoutPo.getId()));
         java.time.LocalDate startedWithoutPo = waited != null ? waited.from() : v.getFilledAt();
+        BigDecimal budgetBefore = v.getPositionBudget();
         v.setLineItem(li);
         // someone already works on it: the price until now was temporary, from here on it is the PO line's
         BigDecimal temporary = v.getStatus() == VacancyStatus.FILLED ? v.getMonthlyRate() : null;
@@ -851,9 +852,14 @@ public class PurchaseOrderService {
         else if (v.getMonthlyRate() == null || v.getStatus() == VacancyStatus.FILLED) v.setMonthlyRate(li.getMonthlyRate());
         String priceNote = temporary == null || v.getMonthlyRate() == null || temporary.compareTo(v.getMonthlyRate()) == 0 ? ""
                 : "; temporary unit price " + temporary.toPlainString() + " → " + v.getMonthlyRate().toPlainString();
-        if (v.getPositionBudget() == null) v.setPositionBudget(li.getPositionBudget());
+        // the budget it was opened with stays, unless another one is given now; with none, the line's. Someone already hired has their own.
+        if (req.positionBudget() != null && v.getStatus().isLive() && com.poms.security.Access.seesBudget()) v.setPositionBudget(req.positionBudget());
+        else v.setPositionBudget(v.getPositionBudget());
+        BigDecimal budgetNow = v.getPositionBudget();
+        String budgetNote = budgetNow == null || budgetBefore != null && budgetBefore.compareTo(budgetNow) == 0 ? ""
+                : "; position budget " + (budgetBefore == null ? "not set" : budgetBefore.toPlainString()) + " → " + budgetNow.toPlainString();
         audit.record("VACANCY_PO_ASSIGNED", "PurchaseOrder", li.getPurchaseOrder().getId(), li.getPurchaseOrder().getPoNumber() + " / line " + li.getLineNumber(),
-                "vacancy " + v.getCode() + " " + v.getRole() + " (" + v.getProject().getName() + ") now on this PO");
+                "vacancy " + v.getCode() + " " + v.getRole() + " (" + v.getProject().getName() + ") now on this PO" + budgetNote);
         if (hiredWithoutPo != null) {
             PurchaseOrder po = li.getPurchaseOrder();
             java.time.LocalDate from = ProRata.max(startedWithoutPo, po.getStartDate());

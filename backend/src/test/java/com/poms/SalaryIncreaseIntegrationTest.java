@@ -41,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 class SalaryIncreaseIntegrationTest {
 
+    @Autowired com.poms.service.ClockService clock;
     @Autowired WebApplicationContext context;
     @Autowired ObjectMapper json;
     @Autowired AppUserRepository users;
@@ -151,14 +152,14 @@ class SalaryIncreaseIntegrationTest {
         admin.perform(post("/api/salary-increases/cancel").param("id", String.valueOf(cChange))).andExpect(status().isOk());
 
         // the effective date arrives (date simulator runs the daily job)
-        admin.perform(put("/api/system/date").contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"" + in60 + "\"}")).andExpect(status().isOk());
+        TestDate.set(clock, in60);
         assertThat(salary(aPk)).isEqualByComparingTo(aSal.multiply(new BigDecimal("1.10")).setScale(2, java.math.RoundingMode.HALF_UP));
         assertThat(salary(bPk)).isEqualByComparingTo(bSal.multiply(new BigDecimal("1.05")).setScale(2, java.math.RoundingMode.HALF_UP));
         assertThat(fetch("/api/employees/" + aPk + "/salary-changes").get(0).get("status").asText()).isEqualTo("APPLIED");
         assertThat(fetch("/api/history?type=Employee&id=" + aPk).toString()).contains("SALARY_INCREASED");
 
         // moving the date back un-applies it
-        admin.perform(delete("/api/system/date")).andExpect(status().isOk());
+        TestDate.reset(clock);
         assertThat(salary(aPk)).isEqualByComparingTo(aSal);
         assertThat(fetch("/api/employees/" + aPk + "/salary-changes").get(0).get("status").asText()).isEqualTo("SCHEDULED");
 
@@ -223,15 +224,15 @@ class SalaryIncreaseIntegrationTest {
         editor.perform(post("/api/employees/" + pk + "/salary-changes").contentType(MediaType.APPLICATION_JSON).content(body.replace(from.plusDays(9).toString(), from.plusMonths(1).toString()))).andExpect(status().isForbidden());
 
         // the month arrives: exactly the amount entered
-        admin.perform(put("/api/system/date").contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"" + from + "\"}")).andExpect(status().isOk());
+        TestDate.set(clock, from);
         assertThat(salary(pk)).isEqualByComparingTo(before.add(new BigDecimal("1234")));
-        admin.perform(delete("/api/system/date")).andExpect(status().isOk());
+        TestDate.reset(clock);
         assertThat(salary(pk)).isEqualByComparingTo(before);
 
         // cancelled, it never applies
         admin.perform(post("/api/employees/" + pk + "/salary-changes/" + ch.get("id").asLong() + "/cancel")).andExpect(status().isOk());
-        admin.perform(put("/api/system/date").contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"" + from + "\"}")).andExpect(status().isOk());
+        TestDate.set(clock, from);
         assertThat(salary(pk)).isEqualByComparingTo(before);
-        admin.perform(delete("/api/system/date")).andExpect(status().isOk());
+        TestDate.reset(clock);
     }
 }

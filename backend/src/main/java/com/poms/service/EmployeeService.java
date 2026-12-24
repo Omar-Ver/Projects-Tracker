@@ -29,6 +29,8 @@ public class EmployeeService {
     private final SettingsService settings;
     private final AuditService audit;
     @org.springframework.beans.factory.annotation.Autowired
+    private com.poms.repository.TalentApplicationRepository talent;
+    @org.springframework.beans.factory.annotation.Autowired
     private WaitingForPoService waitingForPo;   // the temporary unit price of someone without a PO
     private final ProjectRepository projects;
     private final EmployeeRewardRepository rewards;
@@ -131,12 +133,11 @@ public class EmployeeService {
     public static final Set<String> SEARCH_FIELDS = Set.of("hrCode", "name", "email", "phone", "role", "po", "project", "team");
 
     private static boolean matches(EmployeeSummary s, String needle, String field) {
-        String phoneNeedle = Normalizer.phone(needle);
         if (field != null && !field.isBlank()) return switch (field) {
             case "hrCode" -> contains(s.employeeId(), needle);
             case "name" -> contains(s.fullName(), needle) || contains(s.shortName(), needle);
             case "email" -> contains(s.email(), needle) || contains(s.workEmail(), needle);
-            case "phone" -> phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle);
+            case "phone" -> Phones.finds(s.phone(), needle);
             case "role" -> contains(s.role(), needle);
             case "po" -> contains(s.currentPoNumber(), needle);
             case "project" -> contains(s.projectName(), needle);
@@ -148,7 +149,7 @@ public class EmployeeService {
                 || contains(s.projectName(), needle)
                 || contains(s.shortName(), needle) || contains(s.team(), needle)
                 // phone is optional (imported records may have none)
-                || (phoneNeedle.length() >= 3 && s.phone() != null && Normalizer.phone(s.phone()).contains(phoneNeedle));
+                || Phones.finds(s.phone(), needle);
     }
 
     /** Bulk edit of one person: only the fields given change (an empty text clears it). Resigned: administrators only. */
@@ -893,7 +894,23 @@ public class EmployeeService {
         applyExtra(e, req.extra());
         if (!seesBudget) e.setPositionBudget(budget);
         // Keep the first assignment aligned with a corrected hire date.
-        if (!oldHire.equals(hire)) {
+        if (!oldHire.equals(hire)) alignFirstAssignment(e, oldHire, hire);
+        if (settingHire != null) setHireDate(id, settingHire);
+        audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(),
+                e.getFullName() + (codeChanged ? "; Employee ID " + oldCode + " → " + newCode : ""));
+        // A resignation date entered (or changed) here is the last working day: Resigned once it has passed
+        // (Resigning until then), with the contract ending on it.
+        if (e.getResignedOn() != null && !e.getResignedOn().equals(oldResigned) && !e.getResignedOn().equals(e.getLastWorkingDay()))
+            applyResignationDate(e, e.getResignedOn());
+        // the resignation date was removed: not leaving after all, back to Hired
+        if (oldResigned != null && e.getResignedOn() == null && e.getStatus() != EmployeeStatus.HIRED)
+            return withdrawResignation(id).employee();
+        return detail(e);
+    }
+
+    /** The PO allocation that starts with their hiring date follows it. */
+    private void alignFirstAssignment(Employee e, LocalDate oldHire, LocalDate hire) {
+            Long id = e.getId();
             List<PoAssignment> all = assignments.findByEmployeeIdOrderByStartDateDesc(id);
             PoAssignment first = all.stream().filter(a -> a.getStartDate().equals(oldHire)).findFirst().orElse(null);
             PurchaseOrder firstPo = first == null ? null : first.getLineItem().getPurchaseOrder();
@@ -915,18 +932,43 @@ public class EmployeeService {
                 audit.record("EMPLOYEE_NEEDS_PO", "Employee", id, e.getEmployeeId(),
                         "Hiring date " + hire + " is after PO " + firstPo.getPoNumber() + " ends (" + firstPo.getEndDate() + "): taken off it, needs a PO line (position " + held.getCode() + ")");
             } else if (first != null) first.setStartDate(hire);
+    }
+
+    /**
+     * Set, change or clear (null = not known yet) the hiring date of someone waiting to join. Changed, their PO allocation
+     * starts with it; cleared, they come off the PO line and only hold the position, as when hired without a date.
+     */
+    @Transactional
+    public void moveHireDate(Long id, LocalDate date) {
+        Employee e = find(id);
+        LocalDate today = clock.today();
+        if (e.isHireDatePending()) { if (date != null) setHireDate(id, date); return; }
+        if (!e.isWaitingToJoin(today) && !e.getHireDate().equals(today))
+            throw ApiException.rule("They have already joined.", Map.of("hireDate", "Correct the hiring date with Edit on the profile."));
+        LocalDate old = e.getHireDate();
+        if (date != null && e.getLastWorkingDay() != null && e.getLastWorkingDay().isBefore(date))
+            throw ApiException.rule("Invalid hire date.", Map.of("hireDate", "Hire date cannot be after the last working day."));
+        boolean usualEnd = Objects.equals(e.getContractEndDate(), defaultContractEnd(old, today));   // not one agreed on its own
+        if (date != null) {
+            e.setHireDate(date);
+            alignFirstAssignment(e, old, date);
+            if (usualEnd) e.setContractEndDate(defaultContractEnd(date, today));
+        } else {
+            VacantPosition held = vacancies.findByFilledById(id).stream().filter(v -> v.getStatus() == VacancyStatus.FILLED)
+                    .max(Comparator.comparing(VacantPosition::getId)).orElseThrow(() -> ApiException.rule("They hold no position: change the date on their profile."));
+            for (PoAssignment a : assignments.findByEmployeeIdOrderByStartDateDesc(id)) {
+                if (!a.isActive() || a.getStartDate().isBefore(old)) continue;
+                if (held.getProject() == null) held.setProject(a.effectiveProject());
+                held.setMonthlyRate(a.getMonthlyRate());
+                held.setLineItem(a.getLineItem());
+                assignments.delete(a);
+            }
+            held.fill(e, today);
+            e.setHireDate(today);
+            e.setHireDatePending(true);
+            if (usualEnd) e.setContractEndDate(null);
         }
-        if (settingHire != null) setHireDate(id, settingHire);
-        audit.record("EMPLOYEE_UPDATED", "Employee", id, e.getEmployeeId(),
-                e.getFullName() + (codeChanged ? "; Employee ID " + oldCode + " → " + newCode : ""));
-        // A resignation date entered (or changed) here is the last working day: Resigned once it has passed
-        // (Resigning until then), with the contract ending on it.
-        if (e.getResignedOn() != null && !e.getResignedOn().equals(oldResigned) && !e.getResignedOn().equals(e.getLastWorkingDay()))
-            applyResignationDate(e, e.getResignedOn());
-        // the resignation date was removed: not leaving after all, back to Hired
-        if (oldResigned != null && e.getResignedOn() == null && e.getStatus() != EmployeeStatus.HIRED)
-            return withdrawResignation(id).employee();
-        return detail(e);
+        audit.record("HIRE_DATE_SET", "Employee", id, e.getEmployeeId(), e.getFullName() + ": hiring date " + old + " → " + (date == null ? "not known yet" : date) + ", from the Talent Pool");
     }
 
     // ================================================================== a hiring date that wasn't known when the position was filled
@@ -1243,6 +1285,8 @@ public class EmployeeService {
             again.setNotes(("Opened again: " + e.getFullName() + " dropped the offer (" + reason + ")").substring(0, Math.min(500,
                     ("Opened again: " + e.getFullName() + " dropped the offer (" + reason + ")").length())));
             again = vacancies.save(again);
+            // from the Talent Pool: the others there go on with the position under its new ID
+            if (filled != null) talent.moveRunning(filled.getId(), again.getId());
             messages.add("Position " + again.getCode() + " (" + again.getRole() + ") is open again"
                     + (again.getVacatedBy() != null ? ", replacing " + again.getVacatedBy().getFullName() : " as a vacant position")
                     + (again.hasPo() ? " on " + again.getLineItem().getPurchaseOrder().getPoNumber() + " / line " + again.getLineItem().getLineNumber() : "") + ".");
@@ -1583,14 +1627,37 @@ public class EmployeeService {
             v.setAvailableFrom(req.availableFrom());
         }
         // someone who can't see position budgets gets it blank in the form: keep the stored one
-        if (com.poms.security.Access.seesBudget() && !Objects.equals(strip(v.getPositionBudget()), strip(req.positionBudget()))) {
-            changes.add("position budget " + (v.getPositionBudget() == null ? "not set" : v.getPositionBudget()) + " → " + (req.positionBudget() == null ? "not set" : req.positionBudget()));
-            v.setPositionBudget(req.positionBudget());
+        if (com.poms.security.Access.seesBudget()) {
+            String budget = changeBudget(v, req.positionBudget());
+            if (budget != null) changes.add(budget);
         }
         String notes = req.notes() == null || req.notes().isBlank() ? null : req.notes().trim();
         if (!Objects.equals(notes, v.getNotes())) { changes.add("notes updated"); v.setNotes(notes); }
         if (!changes.isEmpty()) recordOnVacancy(v, "VACANCY_UPDATED", String.join("; ", changes));
         return DtoMapper.vacancy(v, clock.today());
+    }
+
+    /** Sets only the budget of an open or on-hold position, with or without a PO. Null: back to the leaver's or the line's. */
+    @Transactional
+    public VacancyDto setVacancyBudget(Long id, java.math.BigDecimal budget) {
+        VacantPosition v = vacancies.findById(id).orElseThrow(() -> ApiException.notFound("Vacancy " + id + " not found."));
+        if (!com.poms.security.Access.seesBudget())
+            throw new ApiException(org.springframework.http.HttpStatus.FORBIDDEN, "You may not set position budgets.", Map.of("positionBudget", "Ask an administrator for \"Position budget\"."));
+        if (!v.getStatus().isLive())
+            throw ApiException.rule("Only an open or on-hold position can be edited; this one is " + v.getStatus().name().toLowerCase().replace('_', ' ') + ".");
+        String change = changeBudget(v, budget);
+        if (change != null) recordOnVacancy(v, "VACANCY_UPDATED", change);
+        return DtoMapper.vacancy(v, clock.today());
+    }
+
+    /** Sets the budget and returns what changed, for the history (null: nothing did). */
+    private static String changeBudget(VacantPosition v, java.math.BigDecimal budget) {
+        java.math.BigDecimal before = v.getPositionBudget();
+        if (Objects.equals(strip(before), strip(budget))) return null;
+        v.setPositionBudget(budget);
+        java.math.BigDecimal after = v.getPositionBudget();
+        if (Objects.equals(strip(before), strip(after))) return null;
+        return "position budget " + (before == null ? "not set" : before.toPlainString()) + " → " + (after == null ? "not set" : after.toPlainString());
     }
 
     private static java.math.BigDecimal strip(java.math.BigDecimal v) { return v == null ? null : v.stripTrailingZeros(); }
@@ -2116,7 +2183,7 @@ public class EmployeeService {
         boolean noEmail = Normalizer.isBlank(email), noPhone = Normalizer.isBlank(phone);
         e.setEmail(noEmail ? null : email.trim());
         e.setEmailNormalized(noEmail ? null : Normalizer.email(email));
-        e.setPhone(noPhone ? null : phone.trim());
+        e.setPhone(Phones.entered(e.getPhone(), phone));
         e.setPhoneNormalized(noPhone ? null : Normalizer.phone(phone));
         e.setRole(role.trim());
         e.setHireDate(hire);
@@ -2136,7 +2203,7 @@ public class EmployeeService {
         need(refused, Permission.EDIT_NAME_ID, "fullName", "the name", !sameText(e.getFullName(), req.fullName()));
         need(refused, Permission.EDIT_NAME_ID, "employeeId", "the Employee ID", !newCode.equals(e.getEmployeeId()));
         need(refused, Permission.EDIT_CONTACTS, "email", "the email address", !sameText(lower(e.getEmail()), lower(email)));
-        need(refused, Permission.EDIT_CONTACTS, "phone", "the phone number", !sameText(e.getPhone(), phone));
+        need(refused, Permission.EDIT_CONTACTS, "phone", "the phone number", !sameText(Normalizer.phone(e.getPhone()), Normalizer.phone(phone)));
         need(refused, Permission.EDIT_HR, "role", "the job title", !sameText(e.getRole(), req.role()));
         need(refused, Permission.EDIT_HR, "hireDate", "the hire date", !Objects.equals(e.getHireDate(), hire) || (e.isHireDatePending() && req.hireDate() != null));
         need(refused, Permission.EDIT_SKILLS, "skills", "the skills", !sameText(e.getSkills(), req.skills()));

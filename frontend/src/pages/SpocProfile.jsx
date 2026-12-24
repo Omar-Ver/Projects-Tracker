@@ -9,6 +9,8 @@ import { fmtDate, money } from '../format'
 import { ConfirmDialog, Empty, Field, Modal, StatusBadge, useDebounced, CardSkeleton, TableSkeleton } from '../components/ui'
 import { PoDates, endsInDays, endingSoonRow } from '../components/PoTiming'
 import { SpocPositionsList, spocPositions } from '../components/SpocPositions'
+import PhoneInput, { usePhoneProblem } from '../components/PhoneInput'
+import { phoneProblem } from '../lib/phone'
 
 /** Link to a SPOC's profile page (works whether or not a profile has been created yet). */
 export const spocPath = (name) => `/spocs/${encodeURIComponent(name)}`
@@ -218,11 +220,14 @@ export function SpocProfileModal({ profile, initial = {}, onClose, onSaved }) {
     jobTitle: profile?.jobTitle ?? '', organization: profile?.organization ?? '', notes: profile?.notes ?? '',
   })
   const [errors, setErrors] = useState({})
+  const [phoneBad, phoneBox] = usePhoneProblem(form.phone, profile?.phone)
   const [saving, setSaving] = useState(false)
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const renamed = profile && form.name.trim() && !same(form.name, profile.name)
 
   const save = async () => {
+    const wrong = phoneProblem(form.phone, profile?.phone)
+    if (wrong) { setErrors({ phone: wrong }); toast.error('Check the phone number'); return }
     setSaving(true); setErrors({})
     try {
       const saved = profile ? await api.put(`/api/spocs/${profile.id}`, form) : await api.post('/api/spocs', form)
@@ -243,8 +248,8 @@ export function SpocProfileModal({ profile, initial = {}, onClose, onSaved }) {
         <Field label="Email" error={errors.email} hint="Also shown on their POs">
           <input type="email" className="input" maxLength={200} value={form.email} onChange={set('email')} />
         </Field>
-        <Field label="Phone" error={errors.phone}>
-          <input type="tel" className="input" maxLength={50} value={form.phone} onChange={set('phone')} />
+        <Field label="Phone" error={errors.phone || phoneBad}>
+          <PhoneInput label="Phone" value={form.phone} onChange={(phone) => setForm((f) => ({ ...f, phone }))} invalid={errors.phone || phoneBad} {...phoneBox} />
         </Field>
         <Field label="Job title" error={errors.jobTitle}>
           <input className="input" maxLength={150} value={form.jobTitle} onChange={set('jobTitle')} placeholder="e.g. Procurement Manager" />

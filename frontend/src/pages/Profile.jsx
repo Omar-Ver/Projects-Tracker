@@ -13,6 +13,7 @@ import ImageCropper, { openPicture } from '../components/ImageCropper'
 import StickerMaker from '../components/StickerMaker'
 import { Tilt } from '../components/Festive'
 import { FESTIVES, FESTIVE_LIST } from '../components/festives'
+import { LookToggle, useLooks } from '../components/festives/looks'
 import { DelegationPanel } from '../components/Delegation'
 import SignInOptions from '../components/SignInOptions'
 import { ExtraStar } from '../components/ExtraPermissions'
@@ -43,16 +44,18 @@ export default function Profile() {
   const previewing = can?.admin && FESTIVES[asked] ? asked : null
   const design = FESTIVES[previewing || p?.festiveKey] || null
   const seasonOn = !!design
-  // each person may switch the look off for themselves (kept on this browser, for this design this year: next time it comes back)
-  const season = `${design?.key || ''}-${new Date().getFullYear()}`
-  const offKey = `poms.festiveOff.${user?.username || ''}`
-  const [festiveOff, setFestiveOff] = useState(false)
-  useEffect(() => { try { setFestiveOff(!!design && localStorage.getItem(offKey) === season) } catch { /* private mode */ } }, [offKey, season, design])
-  const switchFestive = () => setFestiveOff((off) => {
-    try { if (off) localStorage.removeItem(offKey); else localStorage.setItem(offKey, season) } catch { /* private mode: just this visit */ }
-    return !off
-  })
-  const festive = seasonOn && !festiveOff
+  // each person may switch the look off for themselves, apart from the whole system's (festives/looks.jsx)
+  const { isOn, styleOf } = useLooks()
+  const wanted = seasonOn && isOn('profile', design.key)
+  // a design that downloads only when shown: wait for it, so the page doesn't change its clothes in front of you; without it, stay plain
+  const [packs, setPacks] = useState({})
+  const pack = design?.load ? packs[design.key] : null
+  useEffect(() => {
+    if (!wanted || !design.load || pack !== undefined) return
+    design.load().then((m) => setPacks((c) => ({ ...c, [design.key]: m })), () => setPacks((c) => ({ ...c, [design.key]: false })))
+  }, [wanted, design, pack])
+  const festive = wanted && pack !== false
+  const style = festive ? styleOf('profile', design.key) : null
 
   const saveTitle = async (e) => {
     e.preventDefault()
@@ -114,7 +117,7 @@ export default function Profile() {
   }
 
   if (error) return <div className="card p-6 text-sm text-rose-600">{error}</div>
-  if (!p) return (
+  if (!p || (festive && design.load && !pack)) return (
     <div className="space-y-6" role="status" aria-label="Loading">
       <div className="card overflow-hidden"><Skeleton className="h-40 w-full rounded-none" /><div className="flex items-center gap-4 p-5"><Skeleton className="h-20 w-20 rounded-full" /><div className="flex-1 space-y-2.5"><Skeleton className="h-5 w-48" /><Skeleton className="h-3.5 w-32" /></div></div></div>
       <CardSkeleton lines={4} />
@@ -122,51 +125,50 @@ export default function Profile() {
   )
 
   const surface = festive ? `${design.glass} rounded-2xl` : 'card'
-  const { Scene, Plate, Topper, Frame, CoverDecor, AvatarDecor } = design || {}
-  const SwitchIcon = design?.icon
+  const { Scene, Plate, Frame, CoverDecor, AvatarDecor, Hero } = { ...design, ...(festive && pack) }
   const muted = festive ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
   const firstName = (p.fullName || user?.fullName || '').split(' ')[0]
   const extraNames = (p.extraPermissions || []).map((x) => x.label).join(', ')
   const initials = (p.fullName || '?').split(' ').map((s) => s[0]).slice(0, 2).join('').toUpperCase()
 
+  const titleForm = titleDraft !== null && (
+    <form onSubmit={saveTitle} className="mt-1.5 flex max-w-md items-center gap-1.5">
+      <input className="input py-1.5" maxLength={100} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setTitleDraft(null) }}
+        placeholder="e.g. Senior Recruiter" aria-label="Your title" autoFocus />
+      <button className="btn-primary px-2.5" disabled={busy} aria-label="Save your title"><Check className="h-4 w-4" /></button>
+      <button type="button" className="btn-secondary px-2.5" onClick={() => setTitleDraft(null)} aria-label="Cancel"><X className="h-4 w-4" /></button>
+    </form>
+  )
+
   return (
-    <div className={`relative ${festive ? 'pb-16' : ''}`}>
-      {festive && <Scene />}
+    <div className={`relative ${festive ? 'pb-16' : ''}`} {...(festive && pack ? pack.attrs(style) : null)}>
+      {festive && <Scene style={style} />}
       <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" className="hidden"
         onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = '' }} />
 
-      <div className={`relative z-10 mx-auto max-w-5xl space-y-5 ${festive && design.tree ? 'festive-beside-tree' : ''}`}>
-        {/* the festive switches: this person's own on / off, and (administrators) which design to show */}
+      <div className={`relative z-10 mx-auto max-w-5xl space-y-5 ${festive ? design.beside || '' : ''}`}>
+        {/* the festive switches, faint until pointed at: this person's own on / off, and (administrators) which design to show */}
         {(seasonOn || can?.admin) && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* the season's look, on or off for this person: a quiet switch in the corner, clearer on hover */}
-          {seasonOn && (
-            <button type="button" role="switch" aria-checked={!festiveOff} onClick={switchFestive}
-              title={festiveOff ? `Turn the ${design.title} look back on` : `Turn the ${design.title} look off (just for you)`}
-              className="flex items-center gap-2 rounded-full bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-white opacity-75 shadow-lg ring-1 ring-white/15 transition hover:opacity-100 focus-visible:opacity-100">
-              <SwitchIcon className={`h-4 w-4 ${festiveOff ? 'text-slate-400' : design.switchIcon}`} />
-              <span>{design.title} look</span>
-              <span className={`relative h-4 w-7 rounded-full transition ${festiveOff ? 'bg-slate-500' : 'bg-emerald-400'}`}>
-                <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${festiveOff ? 'left-0.5' : 'left-[0.875rem]'}`} />
-              </span>
-            </button>
-          )}
-          {/* administrators: look at any festive design on this page, before or outside its days */}
-          {can?.admin && (
-            <label className="flex items-center gap-2 rounded-full bg-slate-900/80 py-1 pl-3 pr-1.5 text-xs font-semibold text-white opacity-75 shadow-lg ring-1 ring-white/15 transition hover:opacity-100 focus-within:opacity-100">
-              <Sparkles className="h-4 w-4 text-amber-200" />
-              <span>Show design</span>
-              <select className="rounded-full border-0 bg-white/10 py-0.5 pl-2 pr-7 text-xs font-semibold text-white focus:ring-1 focus:ring-amber-200 [&>option]:text-slate-900"
-                value={previewing || ''} aria-label="Show a festive design"
-                onChange={(e) => setParams((cur) => { const n = new URLSearchParams(cur); if (e.target.value) n.set('preview', e.target.value); else n.delete('preview'); return n }, { replace: true })}>
-                <option value="">{p.festiveKey ? `As scheduled (${FESTIVES[p.festiveKey]?.title || p.festiveKey})` : 'As scheduled (none today)'}</option>
-                {FESTIVE_LIST.map((d) => <option key={d.key} value={d.key}>{d.title}</option>)}
-              </select>
-            </label>
-          )}
+          <div className={`flex justify-end gap-1 ${festive ? 'absolute -top-4 right-0 z-20 text-white' : '-my-2 text-slate-600 dark:text-slate-300'}`}>
+            {/* administrators: look at any festive design on this page, before or outside its days */}
+            {can?.admin && (
+              <label className="relative grid h-10 w-6 place-items-center opacity-35 transition-opacity focus-within:opacity-100 hover:opacity-100" title="Show a festive design (administrators, only you see it)">
+                <Sparkles size={16} />
+                <select className="absolute inset-0 w-full cursor-pointer opacity-0 [&>option]:bg-white [&>option]:text-slate-900" value={previewing || ''} aria-label="Show a festive design"
+                  onChange={(e) => setParams((cur) => { const n = new URLSearchParams(cur); if (e.target.value) n.set('preview', e.target.value); else n.delete('preview'); return n }, { replace: true })}>
+                  <option value="">{p.festiveKey ? `As scheduled (${FESTIVES[p.festiveKey]?.title || p.festiveKey})` : 'As scheduled (none today)'}</option>
+                  {FESTIVE_LIST.map((d) => <option key={d.key} value={d.key}>{d.title}</option>)}
+                </select>
+              </label>
+            )}
+            {seasonOn && <LookToggle where="profile" design={design.key} />}
           </div>
         )}
-        {festive && (
+        {festive && Hero && (
+          <Hero style={style} p={p} firstName={firstName} canTitle={can?.ownTitle} titleForm={titleForm} editTitle={() => setTitleDraft(p.title || '')}
+            pick={pick} remove={(image, label) => setRemoving({ image, label })} />
+        )}
+        {festive && !Hero && (
           <div className="pt-2 text-center">
             <p className={`text-amber-200/80 ${design.eyebrowClass || 'font-serif text-sm uppercase tracking-[.35em]'}`}>{design.eyebrow}</p>
             <h1 className="festive-glow mt-1 font-serif text-3xl text-amber-50 sm:text-4xl">{design.greeting(firstName)}</h1>
@@ -175,13 +177,12 @@ export default function Profile() {
         )}
 
         {/* ---------------- header: cover, picture, details */}
-        <Tilt disabled={!festive} max={4} className={festive && Frame ? 'pb-10 pt-12' : ''}>
+        {!Hero && <Tilt disabled={!festive} max={4} className={festive && Frame ? 'pb-10 pt-12' : ''}>
           <section className={`${surface} relative overflow-hidden`}>
             {festive && Plate && !Frame && <Plate />}
-            {festive && Topper && <Topper />}
             <div className={`group relative aspect-[820/312] w-full ${p.cover ? '' : festive ? design.cover : 'bg-gradient-to-br from-[#0a2240] via-[#14507a] to-[#1fa3b8]'}`}>
               {p.cover && <img src={p.cover.url} alt="Your cover" className="h-full w-full object-cover" />}
-              {festive && <CoverDecor />}
+              {festive && <CoverDecor picture={!!p.cover} />}
               <div className="absolute bottom-3 right-3 z-10 flex gap-2">
                 <button className="flex items-center gap-1.5 rounded-lg bg-black/65 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/75" onClick={() => pick('COVER')}>
                   <Camera className="h-4 w-4" />{p.cover ? 'Change cover' : 'Add a cover'}
@@ -213,19 +214,12 @@ export default function Profile() {
                     {/* fuchsia name + symbol: they have permissions on top of their role */}
                     {p.extraPermissions?.length > 0 && <span className="ml-2 inline-block align-middle" role="img" title={`On top of the role: ${extraNames}`} aria-label={`Has permissions on top of the role: ${extraNames}`}><ExtraStar className="h-5 w-5 sm:h-6 sm:w-6" /></span>}</h2>
                   {/* the title is theirs; the role (what they may do) is said separately */}
-                  {titleDraft !== null ? (
-                    <form onSubmit={saveTitle} className="mt-1.5 flex max-w-md items-center gap-1.5">
-                      <input className="input py-1.5" maxLength={100} value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setTitleDraft(null) }}
-                        placeholder="e.g. Senior Recruiter" aria-label="Your title" autoFocus />
-                      <button className="btn-primary px-2.5" disabled={busy} aria-label="Save your title"><Check className="h-4 w-4" /></button>
-                      <button type="button" className="btn-secondary px-2.5" onClick={() => setTitleDraft(null)} aria-label="Cancel"><X className="h-4 w-4" /></button>
-                    </form>
-                  ) : (p.title || can?.ownTitle) && (
+                  {titleForm || ((p.title || can?.ownTitle) && (
                     <p className={`mt-0.5 flex items-center gap-1.5 text-sm sm:text-base ${festive ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200'}`}>
                       <span className={`[overflow-wrap:anywhere] ${p.title ? 'font-medium' : 'italic opacity-60'}`}>{p.title || 'No title yet'}</span>
                       {can?.ownTitle && <button className="shrink-0 rounded p-1 opacity-60 hover:opacity-100" onClick={() => setTitleDraft(p.title || '')} aria-label="Change your title" title="Change your title"><Pencil className="h-3.5 w-3.5" /></button>}
                     </p>
-                  )}
+                  ))}
                   <p className={`mt-1 text-sm ${muted}`}>Role: {p.roleLabel}</p>
                   {p.avatar && (
                     <button className={`mt-1 text-xs font-medium hover:underline ${festive ? 'text-slate-300' : 'text-slate-500'}`} onClick={() => setRemoving({ image: p.avatar, label: 'your profile picture' })}>Remove picture</button>
@@ -241,7 +235,7 @@ export default function Profile() {
             </div>
           </section>
           {festive && Frame && <Frame />}
-        </Tilt>
+        </Tilt>}
 
         {/* ---------------- signing in: their own username, and this device's fingerprint */}
         <SignInOptions profile={p} onProfile={setP} surface={surface} festive={festive} muted={muted} />

@@ -1,0 +1,57 @@
+/* The Halloween sign-in page; everything hangs on .hl, so without it the page is exactly the everyday one. */
+.hl-sky{position:fixed;inset:0;overflow:hidden;pointer-events:none;transition:opacity 1.2s ease-out}
+.hl[data-intro=idle] .hl-sky{opacity:0}
+.hl-sky>*{position:absolute}
+.hl-back-c,.hl-front-c{inset:0;width:100%;height:100%}
+.hl-witch{left:-66px;top:-64px;overflow:visible;opacity:0;transform-origin:66px 64px;will-change:transform}
+.hl-cloak{transform-origin:4px -10px;animation:hl-cloak .5s ease-in-out infinite alternate}
+@keyframes hl-cloak{from{transform:skewY(-5deg)}to{transform:skewY(6deg)}}
+
+/* the castle road */
+.hl .lgn-scene>*{visibility:hidden}.hl .lgn-scene *{animation:none!important}.hl:not([data-intro=playing]) .hl-cloak{animation-play-state:paused}
+.hr-stage{left:50%;top:50%;width:max(100vw,177.8vh);aspect-ratio:16/9;translate:-50% -50%;--p:-6%}
+.hr-stage>*{position:absolute}.hr-stage img{inset:0;width:100%;height:100%;max-width:none}
+.hl:not([data-intro=completed]) .hr-lit{-webkit-mask:linear-gradient(97deg,#000 calc(var(--p) - 13%),transparent var(--p));mask:linear-gradient(97deg,#000 calc(var(--p) - 13%),transparent var(--p))}
+.hr-glow{aspect-ratio:1;translate:-50% -50%;background:radial-gradient(closest-side,rgba(255,190,96,.42),rgba(255,140,50,.13) 50%,transparent);transition:opacity 1.2s;animation:hl-flame 2.6s ease-in-out var(--t) infinite}
+.hl:not([data-intro=completed]) .hr-glow{opacity:0;animation:none;transition:none}
+.hr-moon{left:82%;top:8%;width:13.5%;aspect-ratio:1}
+.hr-shade{inset:0;background:radial-gradient(46% 62% at 50% 50%,rgba(8,5,16,.74),rgba(8,5,16,.42) 60%,transparent),linear-gradient(rgba(8,5,16,.25),transparent 30%,transparent 72%,rgba(8,5,16,.55))}
+.hl .hl-back-c{opacity:.75}
+.hl .hl-wish{color:#ffd096;text-shadow:0 0 3px #08050f,0 2px 10px #08050f,0 0 26px #08050f,0 0 30px rgba(255,120,40,.5)}
+.hr-stage img{filter:saturate(1.1) contrast(1.05)}
+/* no blur of what moves behind the card (it would be worked out again for every frame), a denser colour instead */
+.hl .lgn-card{-webkit-backdrop-filter:none;backdrop-filter:none;background:linear-gradient(180deg,rgba(20,14,30,.9),rgba(9,8,20,.95))}
+
+@keyframes hl-flame{0%,100%{opacity:.8}25%{opacity:1}50%{opacity:.66}70%{opacity:.94}}
+
+/* the film: ember and violet light instead of blue */
+.hl .lgn-veil{background:rgba(3,9,20,.94)}.hl[data-intro=idle] .lgn-veil{background:var(--bg)}
+.hl .lgn-halo{background:radial-gradient(circle,rgba(160,100,255,.36),rgba(255,120,40,.1) 42%,transparent 67%)}
+.hl .lgn-edge{background:conic-gradient(from -30deg,transparent calc(var(--wipe) - 58deg),rgba(190,120,255,.8) calc(var(--wipe) - 18deg),#ffdca8 calc(var(--wipe) - 3deg),transparent var(--wipe))}
+.hl-wish{position:fixed;z-index:21;left:0;right:0;bottom:13vh;text-align:center;font:600 clamp(20px,2.7vw,36px)/1.2 Cinzel,Georgia,serif;color:#ffc27a;text-shadow:0 0 22px rgba(255,120,40,.6);opacity:0;pointer-events:none}
+.hl[data-intro=playing] .hl-wish{animation:hl-wish 1.7s 2.15s ease both}
+@keyframes hl-wish{0%{opacity:0;transform:translateY(12px);letter-spacing:.2em}35%,78%{opacity:1;transform:none;letter-spacing:.06em}100%{opacity:0;letter-spacing:.06em}}
+
+/* the card */
+.hl .lgn-login{padding-top:92px}
+.hl .lgn-card{box-shadow:0 0 70px -6px rgba(255,120,40,.2),0 0 70px -8px rgba(130,70,230,.4),0 34px 80px -24px rgba(0,0,0,.85),inset 0 1px 0 rgba(220,200,255,.1)}
+.hl .lgn-card::before{background:linear-gradient(150deg,#ff9a3d,rgba(150,95,240,.45) 26%,rgba(150,95,240,.32) 62%,#8b4fd0 88%,#ffb45e)}
+.hl-top{position:absolute;left:0;top:0;width:100%;height:0;pointer-events:none}
+.hl-top>svg{position:absolute;left:0;top:0;width:100%;overflow:visible}
+.hl-pumpkin{position:absolute;bottom:-3px;transition:transform .7s var(--d) cubic-bezier(.3,1.6,.5,1),opacity .3s var(--d)}
+.hl-pumpkin img{position:relative;width:100%;height:auto;max-width:none;filter:drop-shadow(0 3px 3px rgba(0,0,0,.6));transition:filter .5s calc(var(--d) + .7s)}
+.hl-pumpkin i{position:absolute;inset:-22% -45% -75%;background:radial-gradient(closest-side,rgba(255,160,60,.5),rgba(255,120,40,.14) 55%,transparent);transition:opacity .6s calc(var(--d) + .7s);animation:hl-flame 2.3s ease-in-out var(--t) infinite}
+.hl:not([data-intro=completed]) .hl-pumpkin{transform:translateY(-26px) scale(.7);opacity:0;transition:none}
+.hl:not([data-intro=completed]) .hl-pumpkin img{filter:brightness(.16) saturate(.6);transition:none}.hl:not([data-intro=completed]) .hl-pumpkin i{opacity:0;transition:none;animation:none}
+.hl-web{opacity:.5;transition:opacity 1.2s .5s}.hl:not([data-intro=completed]) .hl-web{opacity:0;transition:none}
+.hl-spider{transform-origin:420px 40px;animation:hl-spider 6s ease-in-out infinite}
+@keyframes hl-spider{0%,100%{transform:translateY(-10px)}50%{transform:translateY(5px)}}
+.hl .lgn-badge{width:104px;height:104px;margin:-74px auto 26px;border-radius:50%;border:0;background:radial-gradient(circle at 50% 42%,#3a2160,#140a28 78%);box-shadow:0 0 34px 2px rgba(255,140,60,.28)}
+.hl .lgn-badge .lgn-mark{position:relative;z-index:1;top:7%;width:62px;height:62px}
+.hl-badge{position:absolute;left:50%;top:50%;width:133%;overflow:visible;translate:-50% -56.5%;z-index:2}
+.hl-hat{transition:translate .7s .1s cubic-bezier(.3,1.5,.5,1),opacity .3s .1s}.hl:not([data-intro=completed]) .hl-hat{translate:0 -46px;opacity:0;transition:none}
+@media(max-height:900px) and (min-width:641px){.hl .lgn-login{padding:82px 16px 12px;gap:14px}.hl .lgn-card{padding-block:26px 18px}.hl .lgn-badge{width:86px;height:86px;margin:-62px auto 20px}.hl .lgn-badge .lgn-mark{width:52px;height:52px}}
+@media(max-height:700px) and (min-width:641px){.hl .lgn-login{padding:58px 16px 8px;gap:8px}.hl .lgn-card{padding-block:16px 12px}.hl .lgn-badge{width:64px;height:64px;margin:-42px auto 14px}.hl .lgn-badge .lgn-mark{width:38px;height:38px}}
+@media(max-width:640px){.hl .lgn-login{padding-top:82px}.hl .lgn-badge{width:84px;height:84px;margin:-58px auto 20px}.hl .lgn-badge .lgn-mark{width:51px;height:51px}.hr-stage{translate:-79.5% -50%}.hl-wish{bottom:17vh}}
+@media(prefers-reduced-motion:reduce){.hl-cloak,.hl-pumpkin i,.hr-glow,.hl-spider,.hl[data-intro=playing] .hl-wish{animation:none}.hl-pumpkin,.hl-pumpkin *,.hl-hat,.hl-web{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.hl .hl-pumpkin i{animation:none}.hl .hr-lit{-webkit-mask:none!important;mask:none!important}}

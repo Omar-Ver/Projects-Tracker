@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider, SettingsProvider, SystemProvider, ThemeProvider, ToastProvider } from './context'
+import './fonts/fonts.css'
 import './index.css'
 import { startTableStack } from './lib/tableStack'
 

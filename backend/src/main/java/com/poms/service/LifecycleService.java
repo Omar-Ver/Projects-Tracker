@@ -26,8 +26,8 @@ import java.util.List;
  *   <li>RESIGNING -> RESIGNED once today is after the Last Working Day; the active PO assignment is
  *       closed on the LWD (moves to PO history). Open replacement vacancies stay open for backfill;
  *       without a replacement the line item slot is simply released.</li>
- *   <li>Runs on a cron (default 00:05 daily), at startup, whenever the simulated system date changes,
- *       and lazily on the first API request of a new day ("state check on load").</li>
+ *   <li>Runs on a cron (default 00:05 daily), at startup and lazily on the first API request of a new day
+ *       ("state check on load"). For someone looking at a simulated date it is worked out for them alone and undone again.</li>
  * </ul>
  */
 @Service
@@ -42,6 +42,7 @@ public class LifecycleService {
     private final AuditService audit;
     private final SalaryIncreaseService salaries;
     @org.springframework.beans.factory.annotation.Autowired private org.springframework.transaction.PlatformTransactionManager transactions;
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     private volatile LocalDate lastRunFor;
 
     public LifecycleService(EmployeeRepository employees, PoAssignmentRepository assignments,
@@ -61,18 +62,54 @@ public class LifecycleService {
 
     /** Cheap guard called before reads: runs the job at most once per (system) day. */
     public void ensureCurrent() {
-        if (!clock.today().equals(lastRunFor)) runNow();
+        if (!clock.isViewing() && !clock.realToday().equals(lastRunFor)) runNow();
     }
+
+    /** One at a time: each changes, and then releases, the same rows. */
+    private final java.util.concurrent.locks.ReentrantLock simulating = new java.util.concurrent.locks.ReentrantLock(true);
+    private Boolean postgres;
+
+    /**
+     * Do this as if today were that day: the daily job's changes up to it are there for this work only, then everything is
+     * rolled back. Gives up rather than hold up someone really changing one of the same people.
+     */
+    public <T> T asOf(LocalDate date, java.util.function.Function<LifecycleResult, T> work) {
+        simulating.lock();
+        try {
+            for (int attempt = 1; ; attempt++) {
+                boolean[] started = {false};
+                try {
+                    return clock.viewing(date, () -> new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx -> {
+                        tx.setRollbackOnly();
+                        if (onPostgres()) jdbc.execute("SET LOCAL lock_timeout = '600ms'");
+                        LifecycleResult r = com.poms.security.ClientVisibility.unrestricted(() -> { LifecycleResult x = run(date); employees.flush(); return x; });
+                        started[0] = true;
+                        if (r.messages().isEmpty()) simulating.unlock();   // nothing differs by then: no rows are held
+                        return work.apply(r);
+                    }));
+                } catch (org.springframework.dao.PessimisticLockingFailureException e) {
+                    if (started[0] || attempt == 4) throw e;
+                }
+            }
+        } finally { if (simulating.isHeldByCurrentThread()) simulating.unlock(); }
+    }
+
+    private boolean onPostgres() {
+        if (postgres == null) postgres = jdbc.execute((java.sql.Connection c) -> c.getMetaData().getDatabaseProductName().startsWith("PostgreSQL"));
+        return postgres;
+    }
+
+    /** What the job would do by that day, without doing it. */
+    public LifecycleResult preview(LocalDate date) { return asOf(date, r -> r); }
 
     /** Opens its own transaction: the schedule, startup and first-request paths call this from inside the class, where @Transactional does nothing. */
     public synchronized LifecycleResult runNow() {
         // for everyone, whoever's request happens to start it (only messages for people they may see go back: see SystemController)
         return com.poms.security.ClientVisibility.unrestricted(
-                () -> new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx -> run()));
+                () -> new org.springframework.transaction.support.TransactionTemplate(transactions).execute(tx -> { LifecycleResult r = run(clock.realToday()); lastRunFor = r.runDate(); return r; }));
     }
 
-    private LifecycleResult run() {
-        LocalDate today = clock.today();
+    private LifecycleResult run(LocalDate today) {
         List<String> resigned = new ArrayList<>();
         List<String> messages = new ArrayList<>();
 
@@ -102,7 +139,6 @@ public class LifecycleService {
         // Scheduled salary increases whose date has come (and, with the simulator, ones dated after a moved-back date).
         if (props.allowDateSimulation()) messages.addAll(salaries.revertFuture(today));
         messages.addAll(salaries.applyDue(today));
-        lastRunFor = today;
         return new LifecycleResult(today, resigned, messages);
     }
 

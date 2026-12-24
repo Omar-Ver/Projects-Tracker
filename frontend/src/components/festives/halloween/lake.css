@@ -1,0 +1,89 @@
+/* Moonlit lake: deep purple and silver, over the lake and its jetty.
+   The Halloween look of the whole system, on while <html data-look="lake"> (pages.jsx); data-look-page is "full" on ordinary pages and
+   "frame" where the page has a design of its own. data-lamp=night: the person's theme is dark. Never printed. */
+@media screen {
+  [data-look=lake] { --hl-side: 24 15 44; --hl-card: 46 31 80; --hl-raised: 64 46 104; --hl-line: 86 66 130; }
+
+  /* ---------------------------------------------- behind the page */
+  [data-look=lake][data-look-page=full] body { background: #150c2a; }
+  [data-look=lake] .hl-sky { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: #150c2a; }
+  [data-look=lake] .hl-sky i { position: absolute; }
+  /* the picture keeps its shape and its lower right corner, where the lights are */
+  [data-look=lake] .hl-stage { position: absolute; right: 0; bottom: 0; width: max(110vw, 195.6vh); aspect-ratio: 16 / 9; }
+  [data-look=lake] .hl-stage > i { inset: 0; background: 0 0 / 100% 100% no-repeat; }
+  [data-look=lake] .hl-shade { position: absolute; inset: 0; background: linear-gradient(rgba(10, 18, 13, .66), rgba(10, 18, 13, .56) 40%, rgba(10, 18, 13, .3) 70%, transparent 88%); }
+
+  /* ---------------------------------------------- menu and top bar: dark (they carry the class "dark") */
+  [data-look=lake] aside.dark, [data-look=lake] #top-bar.dark, [data-look=lake].dark {
+    --surface-side: var(--hl-side); --surface-page: var(--hl-side); --surface-card: var(--hl-card); --surface-raised: var(--hl-raised);
+    --slate-700: 104 84 148; --slate-800: var(--hl-line); --slate-900: var(--hl-card); --slate-950: 18 10 34;
+    --cyan-300: 216 196 255; --cyan-400: 196 170 250; --rose-300: 255 160 168; --rose-400: 255 140 150;
+  }
+  [data-look=lake] aside.dark { color: #f4ecff; background: linear-gradient(rgba(21, 12, 42, .98), rgba(38, 20, 60, .98)) !important; border-color: rgba(205, 185, 255, .28) !important; }
+  [data-look=lake] #top-bar.dark { color: #f4ecff; }
+  [data-look=lake] #top-bar > header { background: rgba(21, 12, 42, .97); border-color: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  [data-look=lake] aside nav a[aria-current=page] { background: rgba(170, 130, 255, .24); color: #fff; }
+  [data-look=lake] #top-bar > header { position: relative; z-index: 1; }   /* its menus open over the trim */
+
+  /* ---------------------------------------------- what is written straight on the page, not on a card (light theme):
+     the text colours turn light on the page, and back to normal on anything that has a background of its own */
+  [data-look=lake]:not(.dark) {
+    --hl-4: var(--slate-400); --hl-5: var(--slate-500); --hl-6: var(--slate-600); --hl-7: var(--slate-700); --hl-8: var(--slate-800); --hl-9: var(--slate-900);
+    --hl-b5: var(--brand-500); --hl-b6: var(--brand-600); --hl-b7: var(--brand-700); --hl-b8: var(--brand-800);
+  }
+  [data-look=lake][data-look-page=full]:not(.dark) main {
+    color: #f4ecff;
+    --slate-400: 222 208 186; --slate-500: 232 220 200; --slate-600: 240 229 210; --slate-700: 246 238 222; --slate-800: 252 246 234; --slate-900: 255 255 255;
+    --brand-500: 240 196 115; --brand-600: 216 196 255; --brand-700: 248 218 158; --brand-800: 252 232 190;
+  }
+  /* :where: any colour an element sets for itself still wins */
+  :where([data-look=lake][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) {
+    color: rgb(var(--hl-9));
+    --slate-400: var(--hl-4); --slate-500: var(--hl-5); --slate-600: var(--hl-6); --slate-700: var(--hl-7); --slate-800: var(--hl-8); --slate-900: var(--hl-9);
+    --brand-500: var(--hl-b5); --brand-600: var(--hl-b6); --brand-700: var(--hl-b7); --brand-800: var(--hl-b8);
+  }
+
+  /* buttons and links take over the colour around them, so they need it said once more */
+  :is(button, a, input, select, textarea):where([data-look=lake][data-look-page=full]:not(.dark) main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"]):not(.bg-transparent)) { color: rgb(var(--hl-9)); }
+  [data-look=lake][data-look-page=full]:not(.dark) main [class*="text-cyan-"]:not(.card *, [class^="bg-"], [class*=" bg-"], [class^="bg-"] *, [class*=" bg-"] *) { color: rgb(216, 196, 255); }
+
+  /* ---------------------------------------------- dark theme: the greys and the purple take this world's colours too */
+  [data-look=lake] #top-bar.dark [class*="dark:bg-[#5865f2]"], [data-look=lake].dark .btn-primary { background-color: #7952c7; }
+  [data-look=lake] #top-bar.dark [class*="dark:bg-[#5865f2]"]:hover, [data-look=lake].dark .btn-primary:hover { background-color: #8b66d6; }
+  [data-look=lake].dark .btn-secondary { background-color: #4a3480; }
+  [data-look=lake].dark .btn-secondary:hover { background-color: #5b4298; }
+  [data-look=lake].dark .input { background-color: #1b1033; }
+
+  /* small grey text straight on the page: lighter, over a slightly darker picture */
+  [data-look=lake][data-look-page=full].dark main :is([class*="text-slate-4"], [class*="text-slate-5"], [class*="text-slate-6"]):not(.card *, .input, [class^="bg-"] *, [class*=" bg-"] *) { color: #d6cbe8; }
+  [data-look=lake].dark .hl-shade { background: linear-gradient(rgba(10, 16, 12, .76), rgba(10, 16, 12, .66) 40%, rgba(10, 16, 12, .4) 70%, rgba(10, 16, 12, .12) 88%); }
+
+  /* a soft shadow behind what is written straight on the page; see-through notices get a back */
+  [data-look=lake][data-look-page=full] main { text-shadow: 0 1px 6px rgba(14, 8, 4, .85); }
+  :where([data-look=lake][data-look-page=full] main :is(.card, .input, .chip, .btn-primary, .btn-secondary, .btn-danger, [class^="bg-"], [class*=" bg-"])) { text-shadow: none; }
+  [data-look=lake][data-look-page=full].dark main [class*="dark:bg-"][class*="/10"]:not(.card, .card *, button) { background-image: linear-gradient(rgba(46, 31, 80, .94), rgba(46, 31, 80, .94)); }
+
+  /* ---------------------------------------------- the foot of the page: from the menu to the right edge, however wide
+     the screen, and at the bottom of the window when the page is short */
+  [data-look=lake][data-look-page=full] .look-shell { display: flex; flex-direction: column; }
+  [data-look=lake][data-look-page=full] .look-shell > main { width: 100%; min-width: 0; }
+  [data-look=lake] .hl-foot { flex: none; height: 230px; margin-top: auto; pointer-events: none; }
+}
+@media print { [data-look=lake] .hl-sky, [data-look=lake] .hl-valance, [data-look=lake] .hl-foot { display: none !important; } }
+
+
+  @media screen {
+    [data-look=lake] #top-bar .animate-pulse { animation: none; }
+    [data-look=lake] .hl-trim { height: 18px; pointer-events: none; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27120%27%20height%3D%2718%27%20viewBox%3D%270%200%20120%2018%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%230e0720%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M0%201C30%204%2040%200%2060%202S100%203%20120%201%27%20stroke-width%3D%273%27%2F%3E%3Cpath%20d%3D%27M14%202C18%208%2024%208%2028%2014M20%207%2016%2012M46%201C44%207%2050%209%2048%2016M46%208%2041%2012M78%202C84%206%2082%2011%2090%2013M83%207%2080%2014M106%202C103%207%20107%209%20104%2013%27%20stroke-width%3D%271.600%27%2F%3E%3C%2Fg%3E%3Cpath%20d%3D%27M66%206a5%205%200%201%200%205%206.500A4%204%200%201%201%2066%206Z%27%20fill%3D%27%23e6dcff%27%2F%3E%3C%2Fsvg%3E") 0 0 repeat-x; background-repeat: round no-repeat; filter: drop-shadow(0 3px 3px rgba(0,0,0,.5)); }
+    [data-look=lake] .hl-pic { background-image: url(./lake/page.webp) !important; } [data-look=lake] .hl-foot { height: 250px !important; }
+    [data-look=lake] .hl-shade, [data-look=lake].dark .hl-shade { background: linear-gradient(rgba(17, 9, 34, .72), rgba(17, 9, 34, .6) 45%, rgba(17, 9, 34, .3) 72%, transparent 90%); }
+    [data-look=lake][data-look-page=full] main .card { box-shadow: 0 0 0 1px rgba(205, 185, 255, .5), 0 10px 24px rgba(0, 0, 0, .4); } [data-look=lake][data-look-page=full] main .card::before { background: transparent; }
+    [data-look=lake][data-look-page=full] main .card:not(.absolute, .card .card) { border: 1px solid transparent; border-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%2760%27%20height%3D%2760%27%3E%3Cg%20transform%3D%27translate(0%200)%20rotate(0)%27%3E%3Cpath%20d%3D%27M2%2021V9Q2%202%209%202H21%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271.600%27%2F%3E%3Cpath%20d%3D%27M2%2012Q7%2011%209%206M2%2017Q10%2015%2012%209M12%202Q11%207%206%209%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271%27%2F%3E%3Cpath%20d%3D%27M12%205.500a4.500%204.500%200%201%200%202.500%206A3.500%203.500%200%201%201%2012%205.500Z%27%20fill%3D%27%23efe7ff%27%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%27translate(60%200)%20rotate(90)%27%3E%3Cpath%20d%3D%27M2%2021V9Q2%202%209%202H21%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271.600%27%2F%3E%3Cpath%20d%3D%27M2%2012Q7%2011%209%206M2%2017Q10%2015%2012%209M12%202Q11%207%206%209%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271%27%2F%3E%3Cpath%20d%3D%27M12%205.500a4.500%204.500%200%201%200%202.500%206A3.500%203.500%200%201%201%2012%205.500Z%27%20fill%3D%27%23efe7ff%27%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%27translate(60%2060)%20rotate(180)%27%3E%3Cpath%20d%3D%27M2%2021V9Q2%202%209%202H21%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271.600%27%2F%3E%3Cpath%20d%3D%27M2%2012Q7%2011%209%206M2%2017Q10%2015%2012%209M12%202Q11%207%206%209%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271%27%2F%3E%3Cpath%20d%3D%27M12%205.500a4.500%204.500%200%201%200%202.500%206A3.500%203.500%200%201%201%2012%205.500Z%27%20fill%3D%27%23efe7ff%27%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%27translate(0%2060)%20rotate(270)%27%3E%3Cpath%20d%3D%27M2%2021V9Q2%202%209%202H21%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271.600%27%2F%3E%3Cpath%20d%3D%27M2%2012Q7%2011%209%206M2%2017Q10%2015%2012%209M12%202Q11%207%206%209%27%20fill%3D%27none%27%20stroke%3D%27%23cdbbff%27%20stroke-width%3D%271%27%2F%3E%3Cpath%20d%3D%27M12%205.500a4.500%204.500%200%201%200%202.500%206A3.500%203.500%200%201%201%2012%205.500Z%27%20fill%3D%27%23efe7ff%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 24 / 24px / 5px; }
+    [data-look=lake][data-look-page=full] main .card .card { box-shadow: 0 0 0 1px rgb(86,66,130); }
+    [data-look=lake] :is(#top-bar, main) .btn-primary, [data-look=lake] #top-bar.dark [class*="dark:bg-[#5865f2]"] { background-color: #7952c7 !important; color: #fff !important; }
+    [data-look=lake] :is(#top-bar, main) .btn-primary:hover { background-color: #8b66d6 !important; }
+    [data-look=lake][data-look-page=full] main h1 { font-family: Cinzel, Georgia, serif; font-weight: 600; letter-spacing: 0; }
+    [data-look=lake][data-look-page=full] main .card h2 { font-family: Cinzel, Georgia, serif; font-weight: 600; }
+  }
+[data-look=lake][data-lamp=night] { --hl-card: 31 20 56; }
+@media screen { [data-look=lake].dark .btn-primary { color: #fff; } }

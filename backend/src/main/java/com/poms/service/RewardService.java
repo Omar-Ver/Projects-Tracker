@@ -202,10 +202,16 @@ public class RewardService {
     @Transactional(readOnly = true)
     public List<Billable> billable(YearMonth month) {
         List<Billable> out = new ArrayList<>();
-        for (EmployeeReward r : rewards.findByBillingYearAndBillingMonth(month.getYear(), month.getMonthValue())) {
+        List<EmployeeReward> granted = rewards.findAll().stream().filter(r -> r.getBillingYear() == month.getYear() && r.getBillingMonth() == month.getMonthValue()).toList();
+        if (granted.isEmpty()) return out;
+        // everyone's PO work in one read, not one per reward: this runs for each month of the Dashboard's year
+        java.util.Map<Long, List<PoAssignment>> work = assignments.findAllWithDetails().stream()
+                .sorted(java.util.Comparator.comparing(PoAssignment::getStartDate).reversed())
+                .collect(java.util.stream.Collectors.groupingBy(a -> a.getEmployee().getId()));
+        for (EmployeeReward r : granted) {
             PoLineItem li = r.getLineItem();
             PurchaseOrder po = li.getPurchaseOrder();
-            Project project = projectOf(r);
+            Project project = projectOf(r, work.getOrDefault(r.getEmployee().getId(), List.of()));
             Employee e = r.getEmployee();
             String note = "One-time reward" + (r.getReference() == null ? "" : " · ref " + r.getReference())
                     + (r.getNote() == null ? "" : " · " + r.getNote());
@@ -218,8 +224,13 @@ public class RewardService {
 
     /** The person's own project on that PO (shared POs), otherwise the PO's project. */
     private Project projectOf(EmployeeReward r) {
+        return projectOf(r, assignments.findByEmployeeIdOrderByStartDateDesc(r.getEmployee().getId()));
+    }
+
+    /** @param work the person's PO work, latest first */
+    private static Project projectOf(EmployeeReward r, List<PoAssignment> work) {
         Long poId = r.getLineItem().getPurchaseOrder().getId();
-        return assignments.findByEmployeeIdOrderByStartDateDesc(r.getEmployee().getId()).stream()
+        return work.stream()
                 .filter(a -> a.getLineItem().getPurchaseOrder().getId().equals(poId))
                 .map(PoAssignment::effectiveProject).findFirst()
                 .orElse(r.getLineItem().getPurchaseOrder().getProject());

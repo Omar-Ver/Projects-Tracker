@@ -14,8 +14,9 @@ import { HrCode } from '../../components/FieldUpdates'
 import { SpecialPriceTag } from '../../components/UnitPrice'
 import { PoStateTag } from '../../components/PoTiming'
 import { updateBody } from '../../components/employeeUpdate'
-import { sortRows, SortPicker, SortHeader, PositionFilter, facetRows, facetOptions, positionMatches, digits } from './listTools'
-import { FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
+import { sortRows, SortPicker, SortHeader, PositionFilter, facetRows, facetOptions, positionMatches } from './listTools'
+import { phoneForms } from '../../lib/phone'
+import { ClearText, FilterBar, FilterField, FilterGroup, someOf } from './FilterBar'
 import { ClientFilter, clientMatches, useClients } from '../../components/Clients'
 
 const EMPLOYEE_TABS = [['WAITING_TO_JOIN', 'Waiting to join'], ['HIRED', 'Hired'], ['RESIGNING', 'Resigning'], ['RESIGNED', 'Resigned'], ['DROPPED', 'Dropped']]
@@ -79,12 +80,12 @@ export function searchValues(e, field) {
     case 'hrCode': return [e.employeeId]
     case 'name': return [e.fullName, e.shortName]
     case 'email': return [e.email, e.workEmail]
-    case 'phone': return [e.phone, digits(e.phone)]
+    case 'phone': return phoneForms(e.phone)
     case 'role': return [e.role]
     case 'po': return [e.currentPoNumber]
     case 'project': return [e.projectName]
     case 'team': return [e.team]
-    default: return [e.employeeId, e.fullName, e.email, e.workEmail, e.role, e.currentPoNumber, e.projectName, e.shortName, e.team, e.phone, digits(e.phone)]
+    default: return [e.employeeId, e.fullName, e.email, e.workEmail, e.role, e.currentPoNumber, e.projectName, e.shortName, e.team, ...phoneForms(e.phone)]
   }
 }
 
@@ -233,7 +234,9 @@ export function EmployeeTable() {
 
   useEffect(() => {
     // every status at once: the tabs pick here, so each can show its count
-    api.get('/api/employees' + qs({ q: dq, field })).then(setRows).catch(() => setRows([]))
+    const stop = new AbortController()   // typing on: the earlier search is stopped, so a late answer can't replace a newer one
+    api.get('/api/employees' + qs({ q: dq, field }), { signal: stop.signal }).then(setRows).catch(() => setRows([]))
+    return () => stop.abort()
   }, [dq, field, version])
 
   // a month: only people something happened to in it (and which of those things)
@@ -301,6 +304,7 @@ export function EmployeeTable() {
       value: [new Date(`${month}-01T00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), someOf(monthKinds.map((k) => EVENT[k].label))].filter(Boolean).join(' · ') },
   ].filter(Boolean)
   const clearFilters = () => { setClient(''); setProject(''); setTeam(''); setPositions([]); setMissingPicked([]); setMonth(''); setMonthKinds([]) }
+  const clearAll = () => { setQ(''); setField(''); setStatuses([]); clearFilters() }
 
   // ---- several search terms at once (commas, or a pasted column): which ones found nobody?
   const terms = useMemo(() => dq.split(/[,;|\t\r\n]+/).map((t) => t.trim()).filter(Boolean), [dq])
@@ -338,7 +342,7 @@ export function EmployeeTable() {
   return (
     <div className="card">
       <FilterBar tabs={EMPLOYEE_TABS.map(([key, label]) => ({ key, label, count: rows ? statusCounts[key] || 0 : undefined }))} total={rows ? matching.length : undefined}
-        statuses={statuses} onStatuses={setStatuses} active={active} onClear={clearFilters}
+        statuses={statuses} onStatuses={setStatuses} active={active} onClear={clearFilters} searching={!!q} onReset={clearAll}
         sort={<SortPicker value={sort} onChange={setSort} sorts={sorts} />}
         search={(
           <div className="flex overflow-hidden rounded-lg border border-slate-300 bg-white transition focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:rounded-xl dark:border-transparent dark:bg-[#1e1f22]">
@@ -347,9 +351,10 @@ export function EmployeeTable() {
             </select>
             <div className="relative min-w-0 flex-1 border-l border-slate-200 dark:border-white/10">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input className="input !rounded-none !border-0 !bg-transparent !ring-0 pl-9" aria-label="Search employees"
+              <input className="input !rounded-none !border-0 !bg-transparent !ring-0 pl-9 pr-9" aria-label="Search employees"
                 placeholder={field ? `Search by ${fieldLabel}…` : 'Search name, HR code, email, phone, role, PO or project…'}
                 value={q} onChange={(e) => setQ(e.target.value)} onPaste={onPaste} title="Several at once: separate them with commas, or paste a column from Excel" />
+              <ClearText value={q} onClear={() => setQ('')} />
             </div>
           </div>
         )}>

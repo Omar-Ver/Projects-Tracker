@@ -141,7 +141,7 @@ class PeopleSheetIntegrationTest {
         assertThat(preview.get("applied").asBoolean()).isFalse();
         assertThat(preview.get("matched").asInt()).isEqualTo(2);
         assertThat(preview.get("fieldsChanged").asInt()).isEqualTo(3);   // Mona: seniority + team; Karim: seniority
-        assertThat(preview.get("notFound").toString()).contains("01099999999");
+        assertThat(preview.get("notFound").toString()).contains("+20 1099999999");
         String w = preview.get("warnings").toString();
         assertThat(w).contains("already belongs to Karim Samy (7002)").contains("isn't a number").contains("already updated from row 2");
         assertThat(person("7001").get("seniority").isNull()).isTrue();   // preview saved nothing

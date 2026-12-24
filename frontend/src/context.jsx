@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckCircle2, AlertTriangle, Info, XCircle, X } from 'lucide-react'
 import { api, setUnauthorizedHandler } from './api'
@@ -64,11 +64,24 @@ const ThemeCtx = createContext(null)
 
 export function ThemeProvider({ children }) {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  // a festive look may need dark cards for everyone while it is shown: the person's own choice stays as it is, and is told apart
+  // by data-lamp
+  const [forced, forceDark] = useState(false)
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', dark || forced)
+    document.documentElement.dataset.lamp = dark ? 'night' : 'day'
+  }, [dark, forced])
+  // on paper there is no dark look to show: print in the person's own light theme
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark)
+    if (!forced || dark) return undefined
+    const root = document.documentElement.classList, before = () => root.remove('dark'), after = () => root.add('dark')
+    window.addEventListener('beforeprint', before); window.addEventListener('afterprint', after)
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after) }
+  }, [dark, forced])
+  useEffect(() => {
     try { localStorage.setItem('poms-theme-choice', dark ? 'dark' : 'light') } catch { /* storage unavailable */ }
   }, [dark])
-  return <ThemeCtx.Provider value={{ dark, toggle: () => setDark((d) => !d) }}>{children}</ThemeCtx.Provider>
+  return <ThemeCtx.Provider value={{ dark, toggle: () => setDark((d) => !d), forceDark }}>{children}</ThemeCtx.Provider>
 }
 
 export const useTheme = () => useContext(ThemeCtx)

@@ -61,7 +61,7 @@ class ProfileIntegrationTest {
     }
 
     @AfterEach
-    void resetClock() { clock.reset(); }
+    void resetClock() { TestDate.reset(clock); }
 
     private RequestPostProcessor as(String name) {
         AppUser u = users.findByUsername(name).orElseThrow();
@@ -180,16 +180,16 @@ class ProfileIntegrationTest {
                 .content("{\"mode\":\"DECEMBER\"}")).andExpect(status().isForbidden());
         season("{\"mode\":\"DECEMBER\"}", 200);
 
-        clock.simulate(LocalDate.of(2026, 12, 10));
+        TestDate.set(clock, LocalDate.of(2026, 12, 10));
         assertThat(festive("qa-prof-ann")).isTrue();
-        clock.simulate(LocalDate.of(2027, 1, 2));
+        TestDate.set(clock, LocalDate.of(2027, 1, 2));
         assertThat(festive("qa-prof-ann")).isFalse();
 
         // scheduled: on between the two days, both included
         season("{\"mode\":\"SCHEDULED\",\"from\":\"2026-12-20\",\"to\":\"2027-01-07\"}", 200);
-        clock.simulate(LocalDate.of(2026, 12, 19));
+        TestDate.set(clock, LocalDate.of(2026, 12, 19));
         assertThat(festive("qa-prof-ann")).isFalse();
-        clock.simulate(LocalDate.of(2027, 1, 7));
+        TestDate.set(clock, LocalDate.of(2027, 1, 7));
         assertThat(festive("qa-prof-ann")).isTrue();
         season("{\"mode\":\"SCHEDULED\",\"from\":\"2026-12-20\",\"to\":\"2026-12-01\"}", 422);
         season("{\"mode\":\"SCHEDULED\"}", 422);
@@ -202,7 +202,7 @@ class ProfileIntegrationTest {
     @Test
     void ramadanIsASecondFestiveDesignWithItsOwnSwitch() throws Exception {
         JsonNode all = read(mvc.perform(get("/api/settings/festives").with(as("qa-prof-admin"))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertThat(all.findValuesAsText("key")).containsExactly("christmas", "ramadan");
+        assertThat(all.findValuesAsText("key")).containsExactly("christmas", "ramadan", "halloween");
         mvc.perform(put("/api/settings/festives/ramadan").with(as("qa-prof-ann")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"mode\":\"RAMADAN\"}")).andExpect(status().isForbidden());
         mvc.perform(put("/api/settings/festives/diwali").with(as("qa-prof-admin")).contentType(MediaType.APPLICATION_JSON)
@@ -211,32 +211,131 @@ class ProfileIntegrationTest {
 
         // every Ramadan: the whole Hijri month, found by the server
         festive("ramadan", "{\"mode\":\"RAMADAN\"}", 200);
-        clock.simulate(LocalDate.of(2026, 12, 10));
+        TestDate.set(clock, LocalDate.of(2026, 12, 10));
         JsonNode r = read(mvc.perform(get("/api/settings/festives").with(as("qa-prof-admin"))).andReturn().getResponse().getContentAsString()).get(1);
         LocalDate first = LocalDate.parse(r.get("yearlyFrom").asText()), last = LocalDate.parse(r.get("yearlyTo").asText());
         assertThat(first).isEqualTo(LocalDate.from(java.time.chrono.HijrahDate.of(1448, 9, 1)));
         assertThat(last).isAfter(first.plusDays(27)).isBefore(first.plusDays(30));
         assertThat(shown("qa-prof-ann")).isNull();
-        clock.simulate(first.minusDays(1));
+        TestDate.set(clock, first.minusDays(1));
         assertThat(shown("qa-prof-ann")).isNull();
-        clock.simulate(first);
+        TestDate.set(clock, first);
         assertThat(shown("qa-prof-ann")).isEqualTo("ramadan");
-        clock.simulate(last);
+        TestDate.set(clock, last);
         assertThat(shown("qa-prof-ann")).isEqualTo("ramadan");
-        clock.simulate(last.plusDays(1));
+        TestDate.set(clock, last.plusDays(1));
         assertThat(shown("qa-prof-ann")).isNull();
 
         // both on the same day: a scheduled design wins over a yearly one
         season("{\"mode\":\"DECEMBER\"}", 200);
         festive("ramadan", "{\"mode\":\"SCHEDULED\",\"from\":\"2026-12-05\",\"to\":\"2026-12-15\"}", 200);
-        clock.simulate(LocalDate.of(2026, 12, 10));
+        TestDate.set(clock, LocalDate.of(2026, 12, 10));
         assertThat(shown("qa-prof-ann")).isEqualTo("ramadan");
-        clock.simulate(LocalDate.of(2026, 12, 20));
+        TestDate.set(clock, LocalDate.of(2026, 12, 20));
         assertThat(shown("qa-prof-ann")).isEqualTo("christmas");
 
         season("{\"mode\":\"OFF\"}", 200);
         festive("ramadan", "{\"mode\":\"OFF\"}", 200);
         assertThat(shown("qa-prof-ann")).isNull();
+    }
+
+    @Test
+    void eachUserSwitchesTheFestiveLookOffForThemselvesOnTheSystemAndOnTheirProfile() throws Exception {
+        TestDate.set(clock, LocalDate.of(2026, 12, 10));
+        season("{\"mode\":\"DECEMBER\"}", 200);
+        assertThat(look("qa-prof-ann", null, 200).toString()).isEqualTo("{\"key\":\"christmas\",\"off\":[],\"guide\":true,\"styles\":{}}");
+        look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"christmas\",\"on\":false}", 200);
+        assertThat(look("qa-prof-ann", null, 200).get("off").toString()).isEqualTo("[\"system:christmas\"]");
+        assertThat(look("qa-prof-admin", null, 200).get("off")).isEmpty();   // only for that user
+        assertThat(look("qa-prof-ann", "{\"where\":\"profile\",\"key\":\"christmas\",\"on\":false}", 200).get("off")).hasSize(2);
+        assertThat(look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"christmas\",\"on\":true}", 200).get("off").toString()).isEqualTo("[\"profile:christmas\"]");
+        look("qa-prof-ann", "{\"where\":\"elsewhere\",\"key\":\"christmas\",\"on\":false}", 422);
+        look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"diwali\",\"on\":false}", 404);
+        // still off after New Year, on again the next season
+        TestDate.set(clock, LocalDate.of(2027, 1, 3));
+        assertThat(look("qa-prof-ann", null, 200).get("off")).hasSize(1);
+        TestDate.set(clock, LocalDate.of(2027, 12, 3));
+        assertThat(look("qa-prof-ann", null, 200).get("off")).isEmpty();
+        season("{\"mode\":\"OFF\"}", 200);
+        assertThat(look("qa-prof-ann", null, 200).get("key").isNull()).isTrue();
+        look("qa-prof-ann", "{\"where\":\"profile\",\"key\":\"christmas\",\"on\":true}", 200);
+    }
+
+    @Test
+    void theGuideToAFestiveDesignIsShownToEachUserOnce() throws Exception {
+        TestDate.set(clock, LocalDate.of(2026, 12, 10));
+        season("{\"mode\":\"DECEMBER\"}", 200);
+        assertThat(look("qa-prof-bob", null, 200).get("guide").asBoolean()).isTrue();
+        // switching the look off is not the same as having seen the guide
+        assertThat(look("qa-prof-bob", "{\"where\":\"system\",\"key\":\"christmas\",\"on\":false}", 200).get("guide").asBoolean()).isTrue();
+        assertThat(seen("qa-prof-bob", "christmas", 200).get("guide").asBoolean()).isFalse();
+        assertThat(seen("qa-prof-bob", "christmas", 200).get("guide").asBoolean()).isFalse();
+        assertThat(look("qa-prof-bob", null, 200).get("off")).hasSize(1);
+        assertThat(look("qa-prof-admin", null, 200).get("guide").asBoolean()).isTrue();   // only for that user
+        seen("qa-prof-bob", "diwali", 404);
+        // not next year either, but a design they have not met yet has its own
+        TestDate.set(clock, LocalDate.of(2027, 12, 3));
+        assertThat(look("qa-prof-bob", null, 200).get("guide").asBoolean()).isFalse();
+        season("{\"mode\":\"OFF\"}", 200);
+        festive("ramadan", "{\"mode\":\"SCHEDULED\",\"from\":\"2027-12-01\",\"to\":\"2027-12-10\"}", 200);
+        assertThat(look("qa-prof-bob", null, 200).get("guide").asBoolean()).isTrue();
+        festive("ramadan", "{\"mode\":\"OFF\"}", 200);
+        assertThat(look("qa-prof-bob", null, 200).get("guide").asBoolean()).isFalse();   // nothing on today
+    }
+
+    @Test
+    void halloweenIsOnEveryOctoberAndEachUserPicksTheirOwnDesignOfIt() throws Exception {
+        for (var day : List.of(LocalDate.of(2027, 10, 1), LocalDate.of(2027, 10, 31))) { TestDate.set(clock, day); assertThat(shown("qa-prof-ann")).isEqualTo("halloween"); }
+        for (var day : List.of(LocalDate.of(2027, 9, 30), LocalDate.of(2027, 11, 1))) { TestDate.set(clock, day); assertThat(shown("qa-prof-ann")).isNull(); }
+        TestDate.set(clock, LocalDate.of(2027, 10, 10));
+        assertThat(look("qa-prof-ann", null, 200).get("styles")).isEmpty();
+        assertThat(look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"halloween\",\"on\":true,\"style\":\"road\"}", 200).get("styles").toString()).isEqualTo("{\"system:halloween\":\"road\"}");
+        assertThat(look("qa-prof-ann", "{\"where\":\"profile\",\"key\":\"halloween\",\"on\":true,\"style\":\"lake\"}", 200).get("styles").toString())
+                .isEqualTo("{\"profile:halloween\":\"lake\",\"system:halloween\":\"road\"}");
+        assertThat(look("qa-prof-admin", null, 200).get("styles")).isEmpty();   // only for that user
+        // switching it off keeps the choice, for when it comes back on
+        JsonNode off = look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"halloween\",\"on\":false}", 200);
+        assertThat(off.get("off").toString()).isEqualTo("[\"system:halloween\"]");
+        assertThat(off.get("styles").get("system:halloween").asText()).isEqualTo("road");
+        look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"halloween\",\"on\":true,\"style\":\"castle\"}", 422);
+        look("qa-prof-ann", "{\"where\":\"system\",\"key\":\"christmas\",\"on\":true,\"style\":\"road\"}", 422);   // Christmas has one look
+        // next year: on again, the same design
+        TestDate.set(clock, LocalDate.of(2028, 10, 10));
+        JsonNode next = look("qa-prof-ann", null, 200);
+        assertThat(next.get("off")).isEmpty();
+        assertThat(next.get("styles").get("system:halloween").asText()).isEqualTo("road");
+        // an administrator can switch the whole season off
+        festive("halloween", "{\"mode\":\"OFF\"}", 200);
+        assertThat(shown("qa-prof-ann")).isNull();
+        festive("halloween", "{\"mode\":\"OCTOBER\"}", 200);
+    }
+
+    private JsonNode seen(String who, String key, int expected) throws Exception {
+        return read(mvc.perform(put("/api/me/festive/seen").with(as(who)).contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"" + key + "\"}"))
+                .andExpect(status().is(expected)).andReturn().getResponse().getContentAsString());
+    }
+
+    /** Reads (body null) or changes a user's own festive choice. */
+    private JsonNode look(String who, String body, int expected) throws Exception {
+        var req = body == null ? get("/api/me/festive") : put("/api/me/festive").contentType(MediaType.APPLICATION_JSON).content(body);
+        return read(mvc.perform(req.with(as(who))).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void theSignInPageIsToldWhichFestiveIsOnBeforeAnyoneSignsIn() throws Exception {
+        TestDate.set(clock, LocalDate.of(2026, 12, 10));
+        season("{\"mode\":\"DECEMBER\"}", 200);
+        assertThat(signInPage()).isEqualTo("christmas");
+        season("{\"mode\":\"OFF\"}", 200);
+        assertThat(signInPage()).isEmpty();
+        festive("ramadan", "{\"mode\":\"SCHEDULED\",\"from\":\"2026-12-05\",\"to\":\"2026-12-15\"}", 200);
+        assertThat(signInPage()).isEqualTo("ramadan");
+        TestDate.set(clock, LocalDate.of(2026, 12, 16));   // it goes away by itself
+        assertThat(signInPage()).isEmpty();
+    }
+
+    private String signInPage() throws Exception {
+        return read(mvc.perform(get("/api/settings/public")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("festive").asText();
     }
 
     private String shown(String who) throws Exception {

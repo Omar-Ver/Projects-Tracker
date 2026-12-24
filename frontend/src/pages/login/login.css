@@ -157,6 +157,8 @@
   .lgn-card{padding-inline:16px}
   .lgn-card .lgn-tag{font-size:11px;letter-spacing:.05em}
 }
+/* nobody has touched the page for a minute (rest.js) */
+.lgn[data-rest] *,.lgn[data-rest] ::before,.lgn[data-rest] ::after{animation-play-state:paused!important}
 @media (prefers-reduced-motion:reduce){
   .lgn-mote{display:none}
   .lgn-streak{animation:none}

@@ -1,13 +1,13 @@
 // The top of the Employees and Opened Positions lists: status tabs with counts, then search, Filters and sort on one line,
 // and the filters in use as tags. Everything else a list can be narrowed by lives in the Filters panel.
 import { useEffect, useRef, useState } from 'react'
-import { SlidersHorizontal, X } from 'lucide-react'
+import { FilterX, SlidersHorizontal, X } from 'lucide-react'
 
 /**
  * tabs: [{ key, label, count, dot? }]; statuses: the ticked keys (none = all). total: the count of "All".
- * search / sort / action: what goes on the tools line. active: [{ key, label, value, clear }]. children: the panel's groups.
+ * search / sort / action: what goes on the tools line. searching: something is typed; onReset: clear the search, the status and the filters. active: [{ key, label, value, clear }]. children: the panel's groups.
  */
-export function FilterBar({ tabs, total, statuses, onStatuses, search, sort, action, active, onClear, children }) {
+export function FilterBar({ tabs, total, statuses, onStatuses, search, sort, action, active, onClear, searching, onReset, children }) {
   const all = !statuses.length || statuses.length === tabs.length
   const toggle = (k) => onStatuses(statuses.includes(k) ? statuses.filter((x) => x !== k) : [...statuses, k])
   const tab = (key, label, count, on, onClick, dot) => (
@@ -20,10 +20,21 @@ export function FilterBar({ tabs, total, statuses, onStatuses, search, sort, act
   )
   return (
     <div className="border-b border-slate-200 dark:border-slate-800">
-      <div role="group" aria-label="Status (pick one or several)" title="Pick one or several"
-        className="flex gap-1 overflow-x-auto border-b border-slate-200 px-3 [scrollbar-width:none] dark:border-slate-800 [&::-webkit-scrollbar]:hidden">
-        {tab('', 'All', total, all, () => onStatuses([]))}
-        {tabs.map((t) => tab(t.key, t.label, t.count, !all && statuses.includes(t.key), () => toggle(t.key), t.dot))}
+      <div className="flex">
+        <div role="group" aria-label="Status (pick one or several)" title="Pick one or several"
+          className="flex min-w-0 flex-1 gap-1 overflow-x-auto border-b border-slate-200 px-3 [scrollbar-width:none] dark:border-slate-800 [&::-webkit-scrollbar]:hidden">
+          {tab('', 'All', total, all, () => onStatuses([]))}
+          {tabs.map((t) => tab(t.key, t.label, t.count, !all && statuses.includes(t.key), () => toggle(t.key), t.dot))}
+        </div>
+        {/* here it takes no room from the search box; on a phone only its icon shows */}
+        {(searching || !all || active.length > 0) && (
+          <div className="flex shrink-0 items-center border-b border-slate-200 pl-1 pr-3 dark:border-slate-800">
+            <button type="button" onClick={onReset} aria-label="Clear all" title="Clear the search, the status and all filters"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-600 hover:bg-indigo-50 dark:text-cyan-300 dark:hover:bg-cyan-400/10">
+              <FilterX className="h-4 w-4" /><span className="hidden sm:inline">Clear all</span>
+            </button>
+          </div>
+        )}
       </div>
       <div className="relative flex flex-wrap items-center gap-2 p-4 md:flex-nowrap">
         <div className="w-full min-w-0 md:w-auto md:flex-1">{search}</div>
@@ -31,7 +42,7 @@ export function FilterBar({ tabs, total, statuses, onStatuses, search, sort, act
         <div className="min-w-0 flex-1 md:w-52 md:flex-none">{sort}</div>
         {action}
       </div>
-      <FilterTags active={active} onClear={onClear} className="-mt-1 px-4 pb-4" />
+      <FilterTags active={active} onClear={onClear} clearLabel="Clear filters" className="-mt-1 px-4 pb-4" />
     </div>
   )
 }
@@ -71,8 +82,20 @@ export function FiltersButton({ active, onClear, place = 'inset-x-4 -mt-2', chil
   )
 }
 
+/** The x at the end of a search box (its parent is positioned): empties it and leaves the cursor there. */
+export function ClearText({ value, onClear }) {
+  if (!value) return null
+  return (
+    <button type="button" aria-label="Clear the search" title="Clear the search"
+      onClick={(e) => { e.currentTarget.parentElement.querySelector('input')?.focus(); onClear() }}
+      className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-slate-100">
+      <X className="h-4 w-4" />
+    </button>
+  )
+}
+
 /** The filters in use as tags, each removable. */
-export function FilterTags({ active, onClear, className = '' }) {
+export function FilterTags({ active, onClear, clearLabel = 'Clear all', className = '' }) {
   if (!active.length) return null
   return (
     <div className={`flex flex-wrap items-center gap-2 ${className}`}>
@@ -82,7 +105,7 @@ export function FilterTags({ active, onClear, className = '' }) {
           <button type="button" onClick={a.clear} aria-label={`Remove the ${a.label.toLowerCase()} filter`} className="shrink-0 rounded p-1 hover:bg-indigo-100 dark:hover:bg-cyan-400/15"><X className="h-3.5 w-3.5" /></button>
         </span>
       ))}
-      <button type="button" onClick={onClear} className="px-1 text-[13px] font-semibold text-indigo-600 hover:underline dark:text-cyan-300">Clear all</button>
+      <button type="button" onClick={onClear} className="px-1 text-[13px] font-semibold text-indigo-600 hover:underline dark:text-cyan-300">{clearLabel}</button>
     </div>
   )
 }

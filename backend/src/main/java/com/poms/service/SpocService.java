@@ -70,7 +70,7 @@ public class SpocService {
         List<String> changes = new ArrayList<>();
         if (!before.equals(name)) changes.add("renamed from " + before);
         if (!Objects.equals(s.getEmail(), clean(req.email()))) changes.add("email " + Objects.toString(s.getEmail(), "—") + " → " + Objects.toString(clean(req.email()), "—"));
-        if (!Objects.equals(s.getPhone(), clean(req.phone()))) changes.add("phone updated");
+        if (!Objects.equals(s.getPhone(), Phones.entered(s.getPhone(), req.phone()))) changes.add("phone updated");
         if (!Objects.equals(s.getJobTitle(), clean(req.jobTitle()))) changes.add("job title updated");
         if (!Objects.equals(s.getOrganization(), clean(req.organization()))) changes.add("organization updated");
         if (!Objects.equals(s.getNotes(), cleanNotes(req.notes()))) changes.add("notes updated");
@@ -110,7 +110,7 @@ public class SpocService {
 
     private void apply(SpocProfile s, SpocProfileRequest req) {
         s.setEmail(clean(req.email()));
-        s.setPhone(clean(req.phone()));
+        s.setPhone(Phones.entered(s.getPhone(), req.phone()));
         s.setJobTitle(clean(req.jobTitle()));
         s.setOrganization(clean(req.organization()));
         s.setNotes(cleanNotes(req.notes()));

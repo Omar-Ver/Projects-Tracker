@@ -60,7 +60,7 @@ public final class EmployeeDtos {
             @Size(max = 30) String employeeId,
             @NotBlank(message = "Full name is required") @Size(max = 150) String fullName,
             @Email(message = "Invalid email address") String email,
-            @Pattern(regexp = "^$|^[+0-9()\\-\\s.]{7,25}$", message = "Invalid phone number") String phone,
+            /* checked by Phones: one saved before its rules stays as it is */ @Size(max = 40) String phone,
             @NotBlank(message = "Role is required") String role,
             /* null only while the hiring date isn't known (hireDatePending) */ LocalDate hireDate,
             @PositiveOrZero BigDecimal monthlySalary,
@@ -229,6 +229,8 @@ public final class EmployeeDtos {
     public record VacancyCancelRequest(@jakarta.validation.constraints.NotBlank(message = "Give the reason for cancelling") @Size(max = 500) String reason) {}
     public record VacancyHoldRequest(@Size(max = 500) String reason) {}
     public record VacancyTeamRequest(@Size(max = 100) String team) {}
+    public record VacancyBudgetRequest(@PositiveOrZero(message = "The budget can't be below 0")
+                                       @jakarta.validation.constraints.Digits(integer = 12, fraction = 2, message = "Enter an amount with at most 2 decimals") BigDecimal positionBudget) {}
 
     /** The details of an open or on-hold position (its PO line and rate have their own actions). */
     public record VacancyDetailsRequest(@NotBlank(message = "Job title is required") @Size(max = 150) String role,

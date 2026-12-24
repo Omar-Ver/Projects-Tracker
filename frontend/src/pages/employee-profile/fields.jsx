@@ -6,6 +6,8 @@ import { api, errorText } from '../../api'
 import { useToast } from '../../context'
 import { fmtDate } from '../../format'
 import { UpdatedTag } from '../../components/FieldUpdates'
+import PhoneInput from '../../components/PhoneInput'
+import { phoneProblem } from '../../lib/phone'
 
 /** Days from today as words: "today", "in 12 days", "3 months ago". */
 export function fromToday(d, today) {
@@ -145,6 +147,7 @@ export function QuickAdd({ emp, field, label, type = 'text', placeholder, onSave
     if (!raw) { setError('Enter a value, or press Esc'); return }
     const val = NUMERIC.includes(field) ? Number(raw) : raw
     if (NUMERIC.includes(field) && (Number.isNaN(val) || val < 0)) { setError('Enter a positive number'); return }
+    if (type === 'tel' && phoneProblem(val)) { setError(phoneProblem(val)); return }
     setSaving(true)
     try {
       const d = request ? await request(val) : await api.put(`/api/employees/${emp.id}`, updateBody(emp, { [field]: val }))
@@ -164,11 +167,13 @@ export function QuickAdd({ emp, field, label, type = 'text', placeholder, onSave
   }
   return (
     <div className="mt-1 w-full">
-      <div className="flex items-center gap-1.5">
-        <input autoFocus type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined}
+      <div className={`flex items-center gap-1.5 ${type === 'tel' ? 'flex-wrap' : ''}`}>
+        {type === 'tel' ? <PhoneInput autoFocus className="input h-8 min-w-[11rem] flex-1 text-sm" label={label} value={value} disabled={saving} invalid={error} onChange={(x) => { setValue(x); setError(null) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') { e.preventDefault(); close() } }} />
+        : <input autoFocus type={type} min={type === 'number' ? 0 : undefined} step={type === 'number' ? 'any' : undefined}
           className={`input h-8 min-w-0 flex-1 px-2 py-1 text-sm ${error ? 'input-error' : ''}`} value={value} placeholder={placeholder} disabled={saving}
           onChange={(e) => { setValue(e.target.value); setError(null) }} aria-label={label}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') { e.preventDefault(); close() } }} />
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') { e.preventDefault(); close() } }} />}
         <button type="button" className="btn-primary h-8 shrink-0 px-2.5 py-0 text-xs" onClick={save} disabled={saving}>{saving ? '…' : 'Save'}</button>
         <button type="button" className="btn-secondary h-8 shrink-0 px-2 py-0 text-xs" onClick={close} disabled={saving} aria-label="Cancel"><X className="h-3.5 w-3.5" /></button>
       </div>
